@@ -1,0 +1,48 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="pch_framework">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="RiftHandler">
+      <UniqueIdentifier>{d1bea592-abe0-44ed-a4d8-11d27e4befce}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\include">
+      <UniqueIdentifier>{3ed98f1e-3fa5-4f14-b4f4-b4792b598879}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\include\RiftHandler">
+      <UniqueIdentifier>{257d4386-d064-4f40-9e78-b6c9e43a2690}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\api">
+      <UniqueIdentifier>{48fd6aea-af0b-453b-b931-80fb4bbdd6ec}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="framework.h">
+      <Filter>pch_framework</Filter>
+    </ClInclude>
+    <ClInclude Include="pch.h">
+      <Filter>pch_framework</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftHandler\rfh_public.hpp">
+      <Filter>RiftHandler\include\RiftHandler</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="pch.cpp">
+      <Filter>pch_framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\rfh_public.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+  </ItemGroup>
+</Project>
