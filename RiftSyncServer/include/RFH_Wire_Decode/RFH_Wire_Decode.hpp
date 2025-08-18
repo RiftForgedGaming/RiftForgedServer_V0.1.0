@@ -24,6 +24,8 @@ namespace RFHWire { enum : uint8_t { RFH_BASELINE = 0x01, RFH_DELTA = 0x02 }; }
 struct RFH_T { float px{ 0 }, py{ 0 }, pz{ 0 }, yaw{ 0 }; };
 struct RFH_A { uint16_t state{ 0 }; };
 
+
+
 // Simple client‑side mirror (id‑indexed). IDs are monotonic, no reuse assumed.
 class RFHClientMirror {
 public:
@@ -54,7 +56,14 @@ public:
         }
         return h;
     }
-
+    template<class F>
+    void enumerate(F&& f) const {
+        for (uint32_t id = 0; id < ents_.size(); ++id) {
+            if (id < alive_.size() && alive_[id]) {
+                if (!std::forward<F>(f)(id, ents_[id].t, ents_[id].a)) return;
+            }
+        }
+    }
 private:
     struct E { RFH_T t{}; RFH_A a{}; };
     std::vector<E> ents_{};
