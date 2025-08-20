@@ -88,6 +88,15 @@
     <Filter Include="src\utilities\TimerResolution">
       <UniqueIdentifier>{a6fb52e5-69a5-4a13-96ae-f939f5558868}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\transport">
+      <UniqueIdentifier>{afd757a8-f6d5-482f-bdfd-3c0cf1d83ea8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core\serverimpl">
+      <UniqueIdentifier>{5fa14695-c0e0-4c6b-9f3c-1a5c6abc15a3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\transport\txengine">
+      <UniqueIdentifier>{b34fec74-daa7-4397-a907-561bcae3d6aa}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\RiftNet\RiftNet.hpp">
@@ -162,6 +171,12 @@
     <ClInclude Include="utilities\TimerResolution\TimerResolution.hpp">
       <Filter>src\utilities\TimerResolution</Filter>
     </ClInclude>
+    <ClInclude Include="src\core\serverimpl\ServerImpl.hpp">
+      <Filter>src\core\serverimpl</Filter>
+    </ClInclude>
+    <ClInclude Include="src\transport\txengine\TxEngine.hpp">
+      <Filter>src\transport\txengine</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\core\threading\Threading.cpp">
@@ -208,6 +223,12 @@
     </ClCompile>
     <ClCompile Include="src\security\secureconnection\secureconnection.cpp">
       <Filter>src\security\secureconnection</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\serverimpl\ServerImpl_win.cpp">
+      <Filter>src\core\serverimpl</Filter>
+    </ClCompile>
+    <ClCompile Include="src\transport\txengine\TxEngine.cpp">
+      <Filter>src\transport\txengine</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

@@ -1,4 +1,4 @@
-﻿// RiftTestClient.cpp — minimal 2D test client (WASD moves entity #0)
+﻿// RiftTestClient.cpp — minimal 2D test client (WASD moves *your* assigned entity)
 #define NOMINMAX
 #define SDL_MAIN_HANDLED
 
@@ -9,7 +9,7 @@
 #include "../RiftNet/utilities/TimerResolution/TimerResolution.hpp"
 
 // RFH wire decode (your single-header)
-#include "../RiftSyncServer/include/RFH_Wire_Decode/rfh_wire_decode.hpp"
+#include "../RiftSyncServer/src/core/Server/RFH_Wire_Decode/rfh_wire_decode.hpp"
 
 #include <SDL2/SDL.h>
 
@@ -28,11 +28,15 @@
 static constexpr uint16_t EVT_INPUT = 1;
 struct EvInput { uint32_t id; float mx, my; float ax, ay; uint32_t buttons; };
 
+// Control assignment packet (server → this client, on connect)
+static constexpr uint32_t CTRL_MAGIC = 0x4354524Cu; // 'CTRL'
+struct CtrlAssign { uint32_t magic; uint32_t eid; };
+
 // ─────────────────────────────────────────────────────────────
 // Small token bucket to avoid flooding the server with inputs
 struct TokenBucket {
-    double rate_per_s{ 60.0 };   // tokens added per second
-    double burst{ 8.0 };         // max tokens
+    double rate_per_s{ 60.0 };    // tokens added per second
+    double burst{ 8.0 };          // max tokens
     double tokens{ 8.0 };
     std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
 
@@ -60,9 +64,9 @@ struct ClientState {
     RFHClientMirror mirror;
 
     // input & timing
-    TokenBucket input_limiter;     // 60 pps, burst 8
-    float move_speed = 3.0f;       // units/sec on server
-    uint32_t my_entity_id = 0;     // demo: steer entity #0
+    TokenBucket input_limiter;      // 60 pps, burst 8
+    float move_speed = 3.0f;        // units/sec on server
+    std::atomic<uint32_t> my_entity_id{ 0 }; // assigned by server
 };
 
 static void OnClientEvent(const RiftEvent* ev, void* user) {
@@ -83,6 +87,7 @@ static void OnClientEvent(const RiftEvent* ev, void* user) {
     case RIFT_EVENT_PACKET_RECEIVED: {
         const RiftPacket& p = ev->data.packet;
         if (p.size == 0 || !p.data) break;
+        // Push raw payload; we’ll classify in DrainAndDecode
         std::lock_guard<std::mutex> lk(st->inbox_mtx);
         st->inbox.emplace_back(p.data, p.data + p.size);
         break;
@@ -92,7 +97,7 @@ static void OnClientEvent(const RiftEvent* ev, void* user) {
     }
 }
 
-// Decode all pending frames into the mirror
+// Decode all pending frames into the mirror; handle control packets
 static void DrainAndDecode(ClientState& st) {
     std::vector<std::vector<uint8_t>> local;
     {
@@ -100,6 +105,12 @@ static void DrainAndDecode(ClientState& st) {
         local.swap(st.inbox);
     }
     for (auto& frame : local) {
+        // Check control assignment first
+        if (frame.size() == sizeof(CtrlAssign)) {
+            CtrlAssign ca{}; std::memcpy(&ca, frame.data(), sizeof(ca));
+            if (ca.magic == CTRL_MAGIC) { st.my_entity_id.store(ca.eid, std::memory_order_release); continue; }
+        }
+        // Otherwise: treat as state frame
         uint64_t tick = 0;
         if (!RFH_apply_frame(st.mirror, frame.data(), frame.size(), tick)) {
             RF_NETWORK_WARN("RFH_apply_frame failed (len={})", (uint32_t)frame.size());
@@ -122,7 +133,7 @@ static void Render(SDL_Renderer* R, const RFHClientMirror& mirror, int W, int H,
     SDL_SetRenderDrawColor(R, 180, 220, 255, 255);
     mirror.enumerate([&](uint32_t /*id*/, const RFH_T& t, const RFH_A& /*a*/) -> bool {
         const int x = cx + int(t.px * pixels_per_unit);
-        const int y = cy - int(t.py * pixels_per_unit);     
+        const int y = cy - int(t.py * pixels_per_unit);
         SDL_Rect r{ x - 2, y - 2, 4, 4 };
         SDL_RenderFillRect(R, &r);
         return true;
@@ -181,16 +192,13 @@ int main(int argc, char** argv) {
 
     // Main loop @ ~60 FPS render; decode every frame; send inputs if any
     bool running = true;
-    bool keyW = false, keyA = false, keyS = false, keyD = false;
-    auto prev = std::chrono::steady_clock::now();
+    bool keyW = false, keyA = false, keyS = false, keyD = false, keyQ = false, keyE = false;
     const float pixels_per_unit = 50.0f;
 
-    while (running) {
-        // timing
-        auto now = std::chrono::steady_clock::now();
-        float dt = std::chrono::duration<float>(now - prev).count();
-        prev = now;
+    auto prev_time = std::chrono::steady_clock::now();
+    float dt = 1.0f / 60.0f;
 
+    while (running) {
         // events
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -203,30 +211,44 @@ int main(int argc, char** argv) {
                 case SDLK_a: keyA = down; break;
                 case SDLK_s: keyS = down; break;
                 case SDLK_d: keyD = down; break;
+                case SDLK_q: keyQ = down; break;
+                case SDLK_e: keyE = down; break;
                 default: break;
                 }
             }
         }
 
-        // drain network → update mirror
+        // drain network → update mirror / apply control packets
         DrainAndDecode(st);
 
-        // compose input delta
-        float mx = 0.0f, my = 0.0f;
-        if (keyW) my += st.move_speed * dt;
-        if (keyS) my -= st.move_speed * dt;
-        if (keyD) mx += st.move_speed * dt;
-        if (keyA) mx -= st.move_speed * dt;
+        // compose input deltas
+        float strafe = 0.f, forward = 0.f, yawRate = 0.f;
+        if (keyW) forward += 1.f;
+        if (keyS) forward -= 1.f;
+        if (keyD) strafe -= 1.f;
+        if (keyA) strafe += 1.f;
+        if (keyQ) yawRate += 1.f;   // turn left
+        if (keyE) yawRate -= 1.f;   // turn right
 
-        if ((mx != 0.0f || my != 0.0f) && st.connected.load(std::memory_order_acquire)) {
+        auto clamp1 = [](float v) { return (v < -1.f) ? -1.f : (v > 1.f) ? 1.f : v; };
+        strafe = clamp1(strafe); forward = clamp1(forward); yawRate = clamp1(yawRate);
+
+        // Only send once we have our assigned entity id
+        const uint32_t myid = st.my_entity_id.load(std::memory_order_acquire);
+        if (myid != 0 && (strafe || forward || yawRate) && st.connected.load(std::memory_order_acquire)) {
             if (st.input_limiter.consume(1.0)) {
-                EvInput in{ st.my_entity_id, mx, my, 0.0f, 0.0f, 0u };
+                EvInput in{ myid, strafe, forward, yawRate, 0.0f, 0u };
                 (void)rift_client_send(st.handle, reinterpret_cast<const uint8_t*>(&in), sizeof(in));
             }
         }
 
         // draw
         Render(rnd, st.mirror, W, H, pixels_per_unit);
+
+        // timing
+        auto current_time = std::chrono::steady_clock::now();
+        dt = std::chrono::duration<float>(current_time - prev_time).count();
+        prev_time = current_time;
     }
 
     // teardown

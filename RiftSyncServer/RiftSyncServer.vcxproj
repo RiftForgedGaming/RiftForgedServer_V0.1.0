@@ -104,14 +104,14 @@
       <ConformanceMode>true</ConformanceMode>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler\include\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\include\RiftState;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet\include\riftnet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler\include\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\include\RiftState;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet\include\riftnet;C:\users\brinn\riftforged\RiftPhys\include;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\Debug;C:\users\brinn\source\repos\RiftEncrypt\x64\debug;C:\users\brinn\source\repos\riftcompress\x64\debug;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>RiftEventBus.lib;RiftTime.lib;RiftState.lib;RiftSnapshot.lib;RiftHandler.lib;RiftNet.lib;RiftEncrypt.lib;RiftCompress.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\Debug;C:\users\brinn\source\repos\RiftEncrypt\x64\debug;C:\users\brinn\source\repos\riftcompress\x64\debug;C:\Program Files\Git\vcpkg\installed\x64-windows-static\debug\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>RiftEventBus.lib;RiftTime.lib;RiftState.lib;RiftSnapshot.lib;RiftHandler.lib;RiftNet.lib;RiftEncrypt.lib;RiftCompress.lib;RiftPhys.lib;BulletDynamics_Debug.lib;BulletCollision_Debug.lib;BulletSoftBody_Debug.lib;Bullet2FileLoader_Debug.lib;Bullet3Collision_Debug.lib;Bullet3Common_Debug.lib;Bullet3Dynamics_Debug.lib;Bullet3Geometry_Debug.lib;BulletInverseDynamics_Debug.lib;LinearMath_Debug.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -130,11 +130,22 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="RiftSyncServer.cpp" />
+    <ClCompile Include="src\commands\AdminCommands\AdminCommands.cpp" />
+    <ClCompile Include="src\commands\ServerCommands\ServerCommands.cpp" />
+    <ClCompile Include="src\core\Entities\EntityManager\EntityManager.cpp" />
+    <ClCompile Include="src\core\World\World\Eldoria\World.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="include\RFH_Wire_Decode\RFH_DecodeAdapter.hpp" />
-    <ClInclude Include="include\RFH_Wire_Decode\RFH_Wire_Decode.hpp" />
-    <ClInclude Include="include\RiftSelfCheck\RiftSelfCheck.hpp" />
+    <ClInclude Include="include\rfh_public.hpp" />
+    <ClInclude Include="src\commands\AdminCommands\AdminCommands.hpp" />
+    <ClInclude Include="src\commands\ServerCommands\ServerCommands.hpp" />
+    <ClInclude Include="src\core\Entities\EntityID\EntityID.hpp" />
+    <ClInclude Include="src\core\Entities\EntityManager\EntityManager.hpp" />
+    <ClInclude Include="src\core\Entities\Entity\Entity.hpp" />
+    <ClInclude Include="src\core\Server\RFH_Wire_Decode\RFH_DecodeAdapter.hpp" />
+    <ClInclude Include="src\core\Server\RFH_Wire_Decode\RFH_Wire_Decode.hpp" />
+    <ClInclude Include="src\core\Server\RiftSelfCheck\RiftSelfCheck.hpp" />
+    <ClInclude Include="src\core\World\World\Eldoria\World.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

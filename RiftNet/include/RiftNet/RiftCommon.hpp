@@ -27,6 +27,7 @@ extern "C" {
         RIFT_ERROR_SOCKET_BIND_FAILED = -5,
         RIFT_ERROR_CONNECTION_FAILED = -6,
         RIFT_ERROR_SEND_FAILED = -7,
+		RIFT_ERROR_IOCP_CREATION_FAILED = -8,
     } RiftResult;
 
     typedef enum RiftEventType {

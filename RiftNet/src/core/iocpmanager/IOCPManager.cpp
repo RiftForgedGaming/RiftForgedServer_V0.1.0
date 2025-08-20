@@ -11,7 +11,7 @@ namespace RiftNet::Networking {
         if (concurrentThreads > 0) {
             return concurrentThreads;
         }
-        unsigned int num_threads = std::thread::hardware_concurrency();
+        unsigned int num_threads = 6;
         return (num_threads > 0) ? num_threads : 4; // Default to 4 if hardware_concurrency is not available.
     }
 
