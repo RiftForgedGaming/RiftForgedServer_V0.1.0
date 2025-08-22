@@ -10,9 +10,10 @@
 #pragma once
 #include <cstdint>
 #include <cstddef>
+#include "../../src/core/s2c_messages/s2c_messages.hpp" // EffectParam
 
-namespace RFH {
 
+namespace RiftHandler {
     // ======================================================
     // Versioning & limits
     // ======================================================
@@ -64,10 +65,6 @@ namespace RFH {
         uint16_t entity_count; // # of EntityView entries
     };
 
-    struct EffectParam {
-        uint32_t key;
-        float    value;
-    };
 
     struct S2C_Effect_Header {
         uint64_t tick;
@@ -123,11 +120,11 @@ namespace RFH {
 
     // S2C_Effect (header + N params)
     Status encode_s2c_effect(const S2C_Effect_Header& hdr,
-        const EffectParam* params, uint8_t count,
+        const S2C::EffectParam* params, uint8_t count,
         uint8_t* out, uint32_t cap, uint32_t* out_len);
 
     Status decode_s2c_effect(const uint8_t* payload, uint32_t len,
         S2C_Effect_Header* hdr_out,
-        EffectParam* params_out, uint8_t params_cap);
+        S2C::EffectParam* params_out, uint8_t params_cap);
 
-} // namespace RFH
+}

@@ -26,7 +26,8 @@ namespace RiftPhys {
 		bool  kinematic{ false };
 		ShapeDesc shape{};
 	};
-
+	
+	struct SweepHit { uint32_t eid; float px, py, pz, nx, ny, nz, t; bool startedOverlapping; };
 	struct RayHit { uint32_t eid{ 0 }; float px{}, py{}, pz{}; float nx{}, ny{}, nz{}; float t{}; };
 	struct ContactPair { uint32_t a{ 0 }, b{ 0 }; };
 
@@ -44,6 +45,7 @@ namespace RiftPhys {
 		virtual bool raycast(const float* o, const float* d, float maxT, RayHit&) = 0;
 		virtual void fetch_contacts(std::vector<ContactPair>& out) = 0;
 		virtual bool get_pose(uint32_t eid, Pose& out) const = 0; // NEW
+		virtual bool sweep_capsule(float radius, float height, const Pose& from, const Pose& to, uint32_t ignoreEid, SweepHit& out) = 0;
 	};
 
 	enum class HeightSampleType : uint8_t { U16, F32 };

@@ -102,7 +102,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler\include\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\include\RiftState;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\RiftSyncServer\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\include\RiftState;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\RiftSyncServer\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <LanguageStandard>stdcpp20</LanguageStandard>
@@ -111,8 +111,8 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\Debug;C:\users\brinn\riftforged\RiftNet\external;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>RiftNet.lib;RiftCompress.lib;RiftEncrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\Debug;C:\users\brinn\riftforged\RiftNet\external;C:\users\brinn\source\repos\RiftEventBus\x64\Debug;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>RiftNet.lib;RiftCompress.lib;RiftEncrypt.lib;RiftHandler.lib;RiftEventBus.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">

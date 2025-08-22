@@ -1,4 +1,4 @@
-#include "pch.h"
+﻿#include "pch.h"
 #include "../../include/RiftNet/RiftServer.hpp"
 #include "../core/riftnetio/RiftNetIO.hpp"
 #include "../core/networkio/INetworkIOEvents.hpp"
@@ -13,28 +13,53 @@
 #include <vector>
 #include <stop_token>
 #include <cassert>
+#include <algorithm>
 
-// Provide a hash for NetworkEndpoint so it can be used in std::unordered_map.
+// ---------- Endpoint hashing + equality ----------
 namespace std {
     template <>
     struct hash<RiftNet::Networking::NetworkEndpoint> {
         size_t operator()(const RiftNet::Networking::NetworkEndpoint& ep) const noexcept {
+            // NOTE: ipAddress must already be canonicalized; hash both fields
             return hash<string>()(ep.ipAddress) ^ (hash<uint16_t>()(ep.port) << 1);
         }
     };
 }
 
-// The internal C++ implementation of the server.
+// Canonicalize endpoints so IPv6-mapped IPv4 and bracketed forms dedupe correctly
+static inline RiftNet::Networking::NetworkEndpoint CanonicalizeEndpoint(
+    const RiftNet::Networking::NetworkEndpoint& in)
+{
+    using RiftNet::Networking::NetworkEndpoint;
+    std::string ip = in.ipAddress;
+
+    // strip brackets: [::1] -> ::1
+    if (!ip.empty() && ip.front() == '[' && ip.back() == ']') {
+        ip = ip.substr(1, ip.size() - 2);
+    }
+    // fold IPv6-mapped IPv4: ::ffff:127.0.0.1 -> 127.0.0.1
+    const std::string v6map_lo = "::ffff:";
+    const std::string v6map_hi = "::FFFF:";
+    if (ip.rfind(v6map_lo, 0) == 0 || ip.rfind(v6map_hi, 0) == 0) {
+        ip = ip.substr(7);
+    }
+    // lowercase (IPv6 textual forms can vary)
+    std::transform(ip.begin(), ip.end(), ip.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+
+    return NetworkEndpoint{ ip, in.port };
+}
+
+// -------------------- Server internal --------------------
 class RiftServer_Internal : public RiftNet::Networking::INetworkIOEvents {
 private:
     using ConnectionPtr = std::shared_ptr<RiftNet::Protocol::Connection>;
 
 public:
     explicit RiftServer_Internal(const RiftServerConfig* config)
-        : m_config(*config)
-        , m_networkIO(std::make_unique<RiftNet::Networking::WinSocketIO>())
-        , m_isRunning(false)
-        , m_nextClientId(1) {
+        : m_config(*config),
+        m_networkIO(std::make_unique<RiftNet::Networking::WinSocketIO>()),
+        m_isRunning(false),
+        m_nextClientId(1) {
     }
 
     ~RiftServer_Internal() {
@@ -48,12 +73,11 @@ public:
         if (m_isRunning.load(std::memory_order_acquire) || m_updateThread.joinable())
             return RIFT_ERROR_GENERIC;
 
-        if (!m_networkIO->Init(m_config.host_address, m_config.port, this)) {
+        if (!m_networkIO->Init(m_config.host_address, m_config.port, this))
             return RIFT_ERROR_SOCKET_BIND_FAILED;
-        }
-        if (!m_networkIO->Start()) {
+
+        if (!m_networkIO->Start())
             return RIFT_ERROR_GENERIC;
-        }
 
         m_isRunning.store(true, std::memory_order_release);
         m_updateThread = std::jthread([this](std::stop_token st) { Update(st); });
@@ -61,7 +85,6 @@ public:
     }
 
     void Stop() {
-        // Always take the same path; no early return that could skip joining.
         m_isRunning.store(false, std::memory_order_release);
 
         if (m_updateThread.joinable()) {
@@ -74,7 +97,7 @@ public:
             if (m_networkIO) m_networkIO->Stop();
         }
 
-        // Drop connections after IO/threads are quiesced
+        // After IO is quiesced, drop connections
         {
             std::lock_guard<std::mutex> lock(m_clientMutex);
             m_clientsByEndpoint.clear();
@@ -101,13 +124,11 @@ public:
         }
     }
 
-    // =========================
-    // INetworkIOEvents
-    // =========================
+    // ============== INetworkIOEvents ==============
     void OnRawDataReceived(const RiftNet::Networking::NetworkEndpoint& sender,
         const uint8_t* data,
         uint32_t size,
-        RiftNet::Networking::OverlappedIOContext* /*context*/) override
+        RiftNet::Networking::OverlappedIOContext* /*ctx*/) override
     {
         if (!m_isRunning.load(std::memory_order_acquire)) return;
 
@@ -117,12 +138,12 @@ public:
         }
     }
 
-    void OnSendCompleted(RiftNet::Networking::OverlappedIOContext* /*context*/,
+    void OnSendCompleted(RiftNet::Networking::OverlappedIOContext* /*ctx*/,
         bool /*success*/,
         uint32_t /*bytesSent*/) override {
     }
 
-    void OnNetworkError(const std::string& /*errorMessage*/, int /*errorCode*/) override {
+    void OnNetworkError(const std::string& /*err*/, int /*code*/) override {
         // Optional: surface a server error event here
     }
 
@@ -130,7 +151,7 @@ private:
     void Update(std::stop_token st) {
         using namespace std::chrono_literals;
         const auto kTick = 100ms;
-        const auto kIdleTimeout = std::chrono::seconds(30); // give clients time; client sends keepalives
+        const auto kIdleTimeout = std::chrono::seconds(30);
 
         while (!st.stop_requested()) {
             std::this_thread::sleep_for(kTick);
@@ -155,58 +176,64 @@ private:
         }
     }
 
-    ConnectionPtr FindOrCreateConnection(const RiftNet::Networking::NetworkEndpoint& endpoint) {
+    ConnectionPtr FindOrCreateConnection(const RiftNet::Networking::NetworkEndpoint& rawEndpoint) {
+        const auto key = CanonicalizeEndpoint(rawEndpoint);
         std::lock_guard<std::mutex> lock(m_clientMutex);
 
-        if (auto it = m_clientsByEndpoint.find(endpoint); it != m_clientsByEndpoint.end()) {
-            return it->second;
+        if (auto it = m_clientsByEndpoint.find(key); it != m_clientsByEndpoint.end()) {
+            return it->second; // reuse existing
         }
 
+        // New connection object (no CONNECT event yet!)
         RiftClientId newId = m_nextClientId.fetch_add(1, std::memory_order_relaxed);
-        auto newConnection = std::make_shared<RiftNet::Protocol::Connection>(endpoint, /*isServer=*/true);
+        auto conn = std::make_shared<RiftNet::Protocol::Connection>(key, /*isServer=*/true);
 
-        newConnection->SetSendCallback([this](const RiftNet::Networking::NetworkEndpoint& ep,
-            const std::vector<uint8_t>& data) {
-                m_networkIO->SendData(ep, data.data(), static_cast<uint32_t>(data.size()));
+        conn->SetSendCallback([this](const RiftNet::Networking::NetworkEndpoint& ep,
+            const std::vector<uint8_t>& bytes) {
+                m_networkIO->SendData(ep, bytes.data(), static_cast<uint32_t>(bytes.size()));
             });
 
-        newConnection->SetAppDataCallback([this, newId](const uint8_t* data, uint32_t size) {
-            RiftEvent appEvent{};
-            appEvent.type = RIFT_EVENT_PACKET_RECEIVED;
-            appEvent.data.packet.sender_id = newId;
-            appEvent.data.packet.data = data;
-            appEvent.data.packet.size = size;
-            m_config.event_callback(&appEvent, m_config.user_data);
+        conn->SetAppDataCallback([this, newId](const uint8_t* data, uint32_t size) {
+            RiftEvent ev{};
+            ev.type = RIFT_EVENT_PACKET_RECEIVED;
+            ev.data.packet.sender_id = newId;
+            ev.data.packet.data = data;
+            ev.data.packet.size = size;
+            m_config.event_callback(&ev, m_config.user_data);
             });
 
-        m_clientsById[newId] = newConnection;
-        m_clientsByEndpoint[endpoint] = newConnection;
+        // 🔐 CONNECT only after secure session established
+        conn->SetOnSecureCallback([this, newId](RiftNet::Protocol::Connection&) {
+            RiftEvent ev{};
+            ev.type = RIFT_EVENT_CLIENT_CONNECTED;
+            ev.data.client_id = newId;
+            m_config.event_callback(&ev, m_config.user_data);
+            });
 
-        RiftEvent connectedEvent{};
-        connectedEvent.type = RIFT_EVENT_CLIENT_CONNECTED;
-        connectedEvent.data.client_id = newId;
-        m_config.event_callback(&connectedEvent, m_config.user_data);
-
-        return newConnection;
+        m_clientsById[newId] = conn;
+        m_clientsByEndpoint[key] = conn;
+        return conn;
     }
 
     void DisconnectClient(RiftClientId id) {
-        ConnectionPtr connection = nullptr;
+        ConnectionPtr conn = nullptr;
+        RiftNet::Networking::NetworkEndpoint key{};
         {
             std::lock_guard<std::mutex> lock(m_clientMutex);
             auto it = m_clientsById.find(id);
             if (it != m_clientsById.end()) {
-                connection = it->second;
-                m_clientsByEndpoint.erase(connection->GetEndpoint());
+                conn = it->second;
+                key = conn->GetEndpoint();
+                m_clientsByEndpoint.erase(key);
                 m_clientsById.erase(it);
             }
         }
 
-        if (connection) {
-            RiftEvent disconnectedEvent{};
-            disconnectedEvent.type = RIFT_EVENT_CLIENT_DISCONNECTED;
-            disconnectedEvent.data.client_id = id;
-            m_config.event_callback(&disconnectedEvent, m_config.user_data);
+        if (conn) {
+            RiftEvent ev{};
+            ev.type = RIFT_EVENT_CLIENT_DISCONNECTED;
+            ev.data.client_id = id;
+            m_config.event_callback(&ev, m_config.user_data);
         }
     }
 
@@ -220,30 +247,22 @@ private:
     std::atomic<RiftClientId> m_nextClientId;
 
     std::atomic<bool> m_isRunning;
-    std::jthread m_updateThread; // auto-joins in dtor; keep last
+    std::jthread m_updateThread;
 };
 
-// =====================================================================================
-// C-Style API Implementation
-// =====================================================================================
+// ==================== C API ====================
 #ifdef __cplusplus
 extern "C" {
 #endif
 
     RiftServerHandle rift_server_create(const RiftServerConfig* config) {
         if (!config || !config->event_callback) return nullptr;
-        try {
-            return reinterpret_cast<RiftServerHandle>(new RiftServer_Internal(config));
-        }
-        catch (...) {
-            return nullptr;
-        }
+        try { return reinterpret_cast<RiftServerHandle>(new RiftServer_Internal(config)); }
+        catch (...) { return nullptr; }
     }
 
     void rift_server_destroy(RiftServerHandle server) {
-        if (server) {
-            delete reinterpret_cast<RiftServer_Internal*>(server);
-        }
+        if (server) delete reinterpret_cast<RiftServer_Internal*>(server);
     }
 
     RiftResult rift_server_start(RiftServerHandle server) {
@@ -252,9 +271,7 @@ extern "C" {
     }
 
     void rift_server_stop(RiftServerHandle server) {
-        if (server) {
-            reinterpret_cast<RiftServer_Internal*>(server)->Stop();
-        }
+        if (server) reinterpret_cast<RiftServer_Internal*>(server)->Stop();
     }
 
     // Default to RELIABLE to feed RTT sampling / latency bench.
@@ -269,23 +286,20 @@ extern "C" {
         return RIFT_SUCCESS;
     }
 
-    // Explicit variants for benchmark/control:
+    // Explicit variants:
     RiftResult rift_server_send_reliable(RiftServerHandle server, RiftClientId client_id, const uint8_t* data, size_t size) {
         if (!server) return RIFT_ERROR_INVALID_HANDLE;
         return reinterpret_cast<RiftServer_Internal*>(server)->Send(client_id, data, size, /*reliable=*/true);
     }
-
     RiftResult rift_server_send_unreliable(RiftServerHandle server, RiftClientId client_id, const uint8_t* data, size_t size) {
         if (!server) return RIFT_ERROR_INVALID_HANDLE;
         return reinterpret_cast<RiftServer_Internal*>(server)->Send(client_id, data, size, /*reliable=*/false);
     }
-
     RiftResult rift_server_broadcast_reliable(RiftServerHandle server, const uint8_t* data, size_t size) {
         if (!server) return RIFT_ERROR_INVALID_HANDLE;
         reinterpret_cast<RiftServer_Internal*>(server)->Broadcast(data, size, /*reliable=*/true);
         return RIFT_SUCCESS;
     }
-
     RiftResult rift_server_broadcast_unreliable(RiftServerHandle server, const uint8_t* data, size_t size) {
         if (!server) return RIFT_ERROR_INVALID_HANDLE;
         reinterpret_cast<RiftServer_Internal*>(server)->Broadcast(data, size, /*reliable=*/false);

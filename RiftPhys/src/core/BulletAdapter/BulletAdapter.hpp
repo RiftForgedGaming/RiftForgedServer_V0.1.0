@@ -30,6 +30,11 @@ namespace RiftPhys {
 
         // Readback pose for state sync (no Bullet types leak)
         bool get_pose(uint32_t eid, Pose& out) const override;
+
+        bool sweep_capsule(float radius, float height,
+            const Pose& fromPose, const Pose& toPose,
+            uint32_t ignoreEid, SweepHit& out) override;
+
     private:
         struct Node {
             btCollisionObject* obj{ nullptr };

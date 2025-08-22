@@ -113,6 +113,8 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>C:\Users\brinn\source\repos\RiftEventBus\RiftEventBus;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -139,8 +141,31 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
+    <ClInclude Include="include\net\Wire_Dispatch_Client.hpp" />
+    <ClInclude Include="include\net\Wire_Dispatch_Server.hpp" />
+    <ClInclude Include="include\RiftHandler\RFH_EventAdapter.hpp" />
     <ClInclude Include="include\RiftHandler\rfh_public.hpp" />
+    <ClInclude Include="include\RiftHandler\rfh_serializer.hpp" />
+    <ClInclude Include="include\serialization\SerializeUtils.hpp" />
     <ClInclude Include="pch.h" />
+    <ClInclude Include="src\core\c2s_inputmsg\c2s_inputmsg.hpp" />
+    <ClInclude Include="src\core\c2s_messages\c2s_messages.hpp" />
+    <ClInclude Include="src\core\common_types\common_types.hpp" />
+    <ClInclude Include="src\core\handlereventtypes\HandlerEventTypes.hpp" />
+    <ClInclude Include="src\core\item_definitions\item_definitions.hpp" />
+    <ClInclude Include="src\core\packet_types\packet_types.hpp" />
+    <ClInclude Include="src\core\player_cache_state\player_cache_state.hpp" />
+    <ClInclude Include="src\core\registereventhandler\RegisterEventHandlers.hpp" />
+    <ClInclude Include="src\core\s2c_messages\s2c_messages.hpp" />
+    <ClInclude Include="src\core\serialization\client_c2s_pack_shims.hpp" />
+    <ClInclude Include="src\core\serialization\client_s2c_unpack_shims.hpp" />
+    <ClInclude Include="src\core\serialization\rfh_pack_bridge.hpp" />
+    <ClInclude Include="src\core\serialization\rfh_wire_core.hpp" />
+    <ClInclude Include="src\core\serialization\rfh_wire_endian_and_serializers.hpp" />
+    <ClInclude Include="src\core\serialization\server_c2s_unpack_shims.hpp" />
+    <ClInclude Include="src\core\serialization\server_s2c_pack_shims.hpp" />
+    <ClInclude Include="src\core\serialization\wire_c2s_pack.hpp" />
+    <ClInclude Include="src\core\serialization\wire_server_dispatch.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -150,6 +175,17 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="src\api\rfh_public.cpp" />
+    <ClCompile Include="src\api\rfh_serializer.cpp" />
+    <ClCompile Include="src\core\c2s_messages\c2s_messages.cpp" />
+    <ClCompile Include="src\core\common_types\common_types.cpp" />
+    <ClCompile Include="src\core\handlerdispatcher\HandlerDispatcher.cpp" />
+    <ClCompile Include="src\core\item_definitions\item_definitions.cpp" />
+    <ClCompile Include="src\core\packet_types\packet_types.cpp" />
+    <ClCompile Include="src\core\player_cache_state\player_cache_state.cpp" />
+    <ClCompile Include="src\core\registereventhandler\RegisterEventHandlers.cpp" />
+    <ClCompile Include="src\core\s2c_messages\s2c_messages.cpp" />
+    <ClCompile Include="src\core\serialization\rfh_wire_endian_and_serializers.cpp" />
+    <ClCompile Include="src\core\serialization\S2C_messages_serialize.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

@@ -104,8 +104,9 @@
       <ConformanceMode>true</ConformanceMode>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler\include\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\include\RiftState;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet\include\riftnet;C:\users\brinn\riftforged\RiftPhys\include;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\include\RiftState;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet\include\riftnet;C:\users\brinn\riftforged\RiftPhys\include;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>

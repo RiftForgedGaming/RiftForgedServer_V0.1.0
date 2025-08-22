@@ -31,6 +31,12 @@
     <Filter Include="src\entities\Entity">
       <UniqueIdentifier>{24592476-60c6-49f8-8e4c-dfbcc994d748}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\projectiles">
+      <UniqueIdentifier>{48f916eb-1adb-47a4-aa20-fb955a2cbc6e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\entities\ComponentManager">
+      <UniqueIdentifier>{46f1cd90-e1d4-4764-b359-12b66af3b048}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">
@@ -50,6 +56,9 @@
     </ClInclude>
     <ClInclude Include="src\entities\EntityManager\EntityManager.hpp">
       <Filter>src\entities\EntityManager</Filter>
+    </ClInclude>
+    <ClInclude Include="src\entities\ComponentManager\ComponentManager.hpp">
+      <Filter>src\entities\ComponentManager</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

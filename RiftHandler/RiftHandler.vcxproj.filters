@@ -9,10 +9,6 @@
       <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
       <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
     </Filter>
-    <Filter Include="src">
-      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
-      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
-    </Filter>
     <Filter Include="RiftHandler">
       <UniqueIdentifier>{d1bea592-abe0-44ed-a4d8-11d27e4befce}</UniqueIdentifier>
     </Filter>
@@ -22,8 +18,54 @@
     <Filter Include="RiftHandler\include\RiftHandler">
       <UniqueIdentifier>{257d4386-d064-4f40-9e78-b6c9e43a2690}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\api">
+    <Filter Include="RiftHandler\src">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="RiftHandler\src\api">
       <UniqueIdentifier>{48fd6aea-af0b-453b-b931-80fb4bbdd6ec}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core">
+      <UniqueIdentifier>{df95c8cf-0d8e-4b46-9519-4e92eaf561fd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\s2c_messages">
+      <UniqueIdentifier>{9bc05e5e-bf34-4aee-a95b-b5b89cbce13b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\c2s_messages">
+      <UniqueIdentifier>{3ec68ffc-e2d5-4f63-aea8-1c2368628c51}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\common_types">
+      <UniqueIdentifier>{a9ebacb1-b9c2-4c32-8bb4-a5778b246815}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\packet_types">
+      <UniqueIdentifier>{e6f7c472-b045-489a-83f3-bc3c2b469c62}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\item_definitions">
+      <UniqueIdentifier>{11f1a27e-90fe-4b4e-a2a0-a3390e74006d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\player_cache_state">
+      <UniqueIdentifier>{2cd42fe3-e21d-469c-8cd5-c950961076ca}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\handlerdispatcher">
+      <UniqueIdentifier>{8390dcb0-c703-4b4a-8401-22cf0385eae8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\registereventhandler">
+      <UniqueIdentifier>{882a6f69-df7c-4f11-9e7d-6ff9e1312ab0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\handlereventtypes">
+      <UniqueIdentifier>{6683535a-a9c2-46ed-8cf9-f9c545182077}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\c2s_inputmsg">
+      <UniqueIdentifier>{e2f57bf5-6299-45f3-8aa8-1800f0d7d9c8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\include\serialization">
+      <UniqueIdentifier>{db7593df-f044-4c31-acbb-ec90dc28bae6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\src\core\serialization">
+      <UniqueIdentifier>{c204f555-3f32-49e1-bc22-e2c1472fe73a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="RiftHandler\include\net">
+      <UniqueIdentifier>{1fcf842c-1036-4660-bce0-f5f6da13ff77}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -36,13 +78,115 @@
     <ClInclude Include="include\RiftHandler\rfh_public.hpp">
       <Filter>RiftHandler\include\RiftHandler</Filter>
     </ClInclude>
+    <ClInclude Include="src\core\packet_types\packet_types.hpp">
+      <Filter>RiftHandler\src\core\packet_types</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\player_cache_state\player_cache_state.hpp">
+      <Filter>RiftHandler\src\core\player_cache_state</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\s2c_messages\s2c_messages.hpp">
+      <Filter>RiftHandler\src\core\s2c_messages</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\c2s_messages\c2s_messages.hpp">
+      <Filter>RiftHandler\src\core\c2s_messages</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\common_types\common_types.hpp">
+      <Filter>RiftHandler\src\core\common_types</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\item_definitions\item_definitions.hpp">
+      <Filter>RiftHandler\src\core\item_definitions</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\handlereventtypes\HandlerEventTypes.hpp">
+      <Filter>RiftHandler\src\core\handlereventtypes</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\registereventhandler\RegisterEventHandlers.hpp">
+      <Filter>RiftHandler\src\core\registereventhandler</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftHandler\RFH_EventAdapter.hpp">
+      <Filter>RiftHandler\include\RiftHandler</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftHandler\rfh_serializer.hpp">
+      <Filter>RiftHandler\include\RiftHandler</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\c2s_inputmsg\c2s_inputmsg.hpp">
+      <Filter>RiftHandler\src\core\c2s_inputmsg</Filter>
+    </ClInclude>
+    <ClInclude Include="include\serialization\SerializeUtils.hpp">
+      <Filter>RiftHandler\include\serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="include\net\Wire_Dispatch_Server.hpp">
+      <Filter>RiftHandler\include\net</Filter>
+    </ClInclude>
+    <ClInclude Include="include\net\Wire_Dispatch_Client.hpp">
+      <Filter>RiftHandler\include\net</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\serialization\rfh_wire_endian_and_serializers.hpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\serialization\rfh_wire_core.hpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\serialization\wire_c2s_pack.hpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\serialization\wire_server_dispatch.hpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\serialization\server_c2s_unpack_shims.hpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\serialization\server_s2c_pack_shims.hpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\serialization\rfh_pack_bridge.hpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\serialization\client_c2s_pack_shims.hpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\serialization\client_s2c_unpack_shims.hpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
       <Filter>pch_framework</Filter>
     </ClCompile>
     <ClCompile Include="src\api\rfh_public.cpp">
-      <Filter>src\api</Filter>
+      <Filter>RiftHandler\src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\player_cache_state\player_cache_state.cpp">
+      <Filter>RiftHandler\src\core\player_cache_state</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\s2c_messages\s2c_messages.cpp">
+      <Filter>RiftHandler\src\core\s2c_messages</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\c2s_messages\c2s_messages.cpp">
+      <Filter>RiftHandler\src\core\c2s_messages</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\common_types\common_types.cpp">
+      <Filter>RiftHandler\src\core\common_types</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\item_definitions\item_definitions.cpp">
+      <Filter>RiftHandler\src\core\item_definitions</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\packet_types\packet_types.cpp">
+      <Filter>RiftHandler\src\core\packet_types</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\handlerdispatcher\HandlerDispatcher.cpp">
+      <Filter>RiftHandler\src\core\handlerdispatcher</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\registereventhandler\RegisterEventHandlers.cpp">
+      <Filter>RiftHandler\src\core\registereventhandler</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\rfh_serializer.cpp">
+      <Filter>RiftHandler\src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\serialization\S2C_messages_serialize.cpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\serialization\rfh_wire_endian_and_serializers.cpp">
+      <Filter>RiftHandler\src\core\serialization</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

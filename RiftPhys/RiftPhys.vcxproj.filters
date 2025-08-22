@@ -28,12 +28,6 @@
     <Filter Include="src\core\BulletAdapter\BulletShim">
       <UniqueIdentifier>{c38963b2-61ce-4d39-94f6-b9ab1f2e3665}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\terrain">
-      <UniqueIdentifier>{1d99cf6b-1e63-4298-8384-e7d22ad0374b}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\terrain\TerrainService">
-      <UniqueIdentifier>{72fbf965-e245-4433-9c0e-a5d94db9cc09}</UniqueIdentifier>
-    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">
@@ -57,8 +51,8 @@
     <ClInclude Include="include\RiftPhys\PhysBridge.hpp">
       <Filter>include\RiftPhys</Filter>
     </ClInclude>
-    <ClInclude Include="src\terrain\TerrainService\TerrainService.hpp">
-      <Filter>src\terrain\TerrainService</Filter>
+    <ClInclude Include="include\RiftPhys\RiftPhysAPI.hpp">
+      <Filter>include\RiftPhys</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -72,6 +66,9 @@
       <Filter>src\core\BulletAdapter</Filter>
     </ClCompile>
     <ClCompile Include="src\api\RiftPhysFactory.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\RiftPhysAPI.cpp">
       <Filter>src\api</Filter>
     </ClCompile>
   </ItemGroup>

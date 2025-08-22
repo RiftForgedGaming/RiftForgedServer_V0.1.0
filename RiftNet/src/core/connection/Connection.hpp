@@ -25,6 +25,9 @@ namespace RiftNet::Protocol {
     public:
         using SendCallback = std::function<void(const RiftNet::Networking::NetworkEndpoint&, const std::vector<uint8_t>&)>;
         using AppDataCallback = std::function<void(const uint8_t*, uint32_t)>;
+        using OnSecureCallback = std::function<void(Connection&)>;
+        void SetOnSecureCallback(OnSecureCallback cb) { m_onSecure = std::move(cb); }
+        bool HasRaisedConnected() const { return m_connectRaised.load(std::memory_order_acquire); }
 
         explicit Connection(const RiftNet::Networking::NetworkEndpoint& endpoint, bool isServer);
 
@@ -79,6 +82,9 @@ namespace RiftNet::Protocol {
         std::deque<PendingSend> m_pendingSends;
         size_t                  m_pendingBytes{ 0 };
         static constexpr size_t kMaxPendingBytes = 512 * 1024; // backpressure
+
+        OnSecureCallback m_onSecure{};
+        std::atomic<bool> m_connectRaised{ false };
     };
 
 } // namespace RiftNet::Protocol

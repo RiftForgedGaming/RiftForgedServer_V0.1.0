@@ -1,0 +1,7 @@
+{
+  "FileVersion": 3,
+  "VersionName": "1.0",
+  "FriendlyName": "RiftNet UE",
+  "Category": "Networking",
+  "Modules": [{ "Name": "RiftNetUE", "Type": "Runtime", "LoadingPhase": "Default" }]
+}

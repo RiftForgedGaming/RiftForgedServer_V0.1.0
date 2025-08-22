@@ -1,85 +1,64 @@
-﻿// =========================== RiftState.hpp (refactored) ===========================
+﻿// RiftState.hpp
 #pragma once
-#include <cstdint>
-#include <cstddef>
-#include <vector>
-#include <functional>
 
-namespace RFS {
+#include "../../src/entities/entity/Entity.hpp"
+#include "../../src/entities/entityID/EntityID.hpp" // Or wherever EntityID is now
+#include <string>
+#include <memory>
+#include <functional> 
 
-    // Minimal deterministic authoritative state model.
-    // Stable iteration order (creation order / ascending Entity ID).
-    // O(1) ID lookups via internal ID->slot index.
+// Forward declare component managers to hide implementation details
+namespace RF {
+    template <typename T>
+    class ComponentManager;
+    class EntityManager;
+}
 
-    struct Transform {
-        float px{ 0 }, py{ 0 }, pz{ 0 };
-        float yaw{ 0 };
+namespace RF {
+
+    // Use parameter structs for creation to keep the API clean and extensible
+    struct PlayerCreateParams {
+        ClientID owner_id;
+        std::string name;
+        Transform initial_transform;
     };
 
-    struct Anim {
-        uint16_t state{ 0 };
+    struct MonsterCreateParams {
+        ArchetypeID archetype_id;
+        Transform initial_transform;
+        int32_t level;
     };
 
-    struct Entity {
-        uint32_t id{ 0 };
-        bool     alive{ false };
-        Transform xform{}; // always present
-        Anim      anim{};  // always present
-    };
 
-    class State {
+    class RiftState {
     public:
-        State() = default;
+        RiftState();
+        ~RiftState();
 
-        // Capacity / lifecycle
-        void     reserve(size_t n);
-        void     clear();
+        EntityID create_player(const PlayerCreateParams& params);
+        EntityID create_monster(const MonsterCreateParams& params);
+        void destroy_entity(EntityID id);
+        void flush_destruction_queue();
 
-        // Entities
-        // Monotonic IDs; stable creation-order iteration.
-        uint32_t create();
-        bool     destroy(uint32_t id);
+        bool is_alive(EntityID id) const;
+        bool get_transform(EntityID id, Transform& out_transform) const;
+        bool get_stats(EntityID id, StatsComponent& out_stats) const;
 
-        // Mutators (return false if entity missing/dead)
-        bool set_transform(uint32_t id, const Transform& t);
-        bool set_anim(uint32_t id, const Anim& a);
+        bool set_transform(EntityID id, const Transform& transform);
+        bool apply_damage(EntityID target, EntityID instigator, int32_t damage);
 
-        // Access
-        size_t  alive_count() const { return alive_count_; }
-
-        // Fast access by ID (any out ptr may be nullptr to skip)
-        bool try_get(uint32_t id, Transform* out_t, Anim* out_a) const;
-
-        // Deterministic enumeration (creation order / ascending id)
-        // fn(id, xform, anim) → return false to stop early
-        bool enumerate_views(const std::function<bool(uint32_t, const Transform&, const Anim&)>& fn) const;
-
-        // Canonical FNV-1a-64 hash over (id,px,py,pz,yaw,anim.state) for all alive entities in order
-        uint64_t state_hash() const;
+        // --- ITERATION (header-only template) ---
+        template <class Fn>
+        void for_each_entity(Fn&& fn) {
+            enumerate_entities(std::forward<Fn>(fn));   // forward to non-templated impl
+        }
 
     private:
-        // ===== Storage =====
-        std::vector<Entity>   ents_;           // creation-order storage (AoS)
-        std::vector<uint32_t> index_;          // ID -> slot index (NO_SLOT if unknown)
-        uint32_t              next_id_ = 1;    // ID 0 unused
-        size_t                alive_count_ = 0;
+        // Non-templated enumerator implemented in .cpp (type-erased to avoid PIMPL/template clash)
+        void enumerate_entities(const std::function<void(EntityID)>& fn);
 
-        // Sentinel for missing IDs in index_
-        static constexpr uint32_t NO_SLOT = 0xFFFFFFFFu;
-
-        // Helpers
-        inline bool slot_for(uint32_t id, uint32_t& out_slot) const {
-            if (id >= index_.size()) return false;
-            uint32_t s = index_[id];
-            if (s == NO_SLOT) return false;
-            out_slot = s;
-            return true;
-        }
-
-        inline void ensure_index_capacity_for(uint32_t id) {
-            if (index_.empty()) index_.resize(1, NO_SLOT); // index_[0] unused; keep as NO_SLOT
-            if (id >= index_.size()) index_.resize(static_cast<size_t>(id) + 1, NO_SLOT);
-        }
+        struct Impl;
+        std::unique_ptr<Impl> m_pimpl;
     };
 
-} // namespace RFS
+} // namespace RF
