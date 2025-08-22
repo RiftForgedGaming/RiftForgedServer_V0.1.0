@@ -1,6 +1,6 @@
 // World.hpp (excerpt)
 #pragma once
-#include "../../../Entities/EntityManager/EntityManager.hpp"
+#include "../../../../../RiftState/src/Entities/EntityManager/EntityManager.hpp"
 
 namespace RF {
     struct World {

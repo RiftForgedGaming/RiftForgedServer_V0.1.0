@@ -132,20 +132,14 @@
     <ClCompile Include="RiftSyncServer.cpp" />
     <ClCompile Include="src\commands\AdminCommands\AdminCommands.cpp" />
     <ClCompile Include="src\commands\ServerCommands\ServerCommands.cpp" />
-    <ClCompile Include="src\core\Entities\EntityManager\EntityManager.cpp" />
-    <ClCompile Include="src\core\World\World\Eldoria\World.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\rfh_public.hpp" />
     <ClInclude Include="src\commands\AdminCommands\AdminCommands.hpp" />
     <ClInclude Include="src\commands\ServerCommands\ServerCommands.hpp" />
-    <ClInclude Include="src\core\Entities\EntityID\EntityID.hpp" />
-    <ClInclude Include="src\core\Entities\EntityManager\EntityManager.hpp" />
-    <ClInclude Include="src\core\Entities\Entity\Entity.hpp" />
     <ClInclude Include="src\core\Server\RFH_Wire_Decode\RFH_DecodeAdapter.hpp" />
     <ClInclude Include="src\core\Server\RFH_Wire_Decode\RFH_Wire_Decode.hpp" />
     <ClInclude Include="src\core\Server\RiftSelfCheck\RiftSelfCheck.hpp" />
-    <ClInclude Include="src\core\World\World\Eldoria\World.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

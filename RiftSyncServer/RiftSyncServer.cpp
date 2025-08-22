@@ -88,18 +88,18 @@ struct CtrlAssign { uint32_t magic; uint32_t eid; };
 namespace RFK {
     static constexpr uint32_t DT_US = 5000;       // 200 Hz
     static constexpr uint32_t ENTS = 0;
-    static constexpr uint32_t LOG_WINDOW_TICKS = 120;
+    static constexpr uint32_t LOG_WINDOW_TICKS = 200;
 
     static constexpr uint32_t BUS_CAPACITY = 200'000;
     static constexpr size_t   SNAP_RESERVE_BYTES = 8192;
 
-    static constexpr double BASELINE_SECS = 1.0;
+    static constexpr double BASELINE_SECS = 2.0;
     static constexpr float  EPS_POS = 1e-3f;
     static constexpr float  EPS_YAW = 1e-3f;
 
     static constexpr uint16_t LISTEN_PORT = 8888;
 
-    static constexpr bool DEMO_AUTOPILOT = false;
+    static constexpr bool DEMO_AUTOPILOT = true;
 
     static constexpr float TOPDOWN_PLANE_Y = 0.f;
     static constexpr float INPUT_SPEED = 4.0f;
@@ -718,7 +718,7 @@ private:
 
 // ===================== main() =====================
 int main() {
-    TimerResolutionScope _hires(20);
+    TimerResolutionScope _hires(1);
     Logger::Init();
 
     std::cout << "--- RiftSyncServer (RiftPhys integrated, top-down) ---\n";

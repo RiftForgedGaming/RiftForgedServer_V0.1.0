@@ -113,6 +113,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -141,6 +142,9 @@
     <ClInclude Include="framework.h" />
     <ClInclude Include="include\RiftState\RiftState.hpp" />
     <ClInclude Include="pch.h" />
+    <ClInclude Include="src\entities\EntityID\EntityID.hpp" />
+    <ClInclude Include="src\entities\EntityManager\EntityManager.hpp" />
+    <ClInclude Include="src\entities\Entity\Entity.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -150,6 +154,7 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="src\api\RiftState.cpp" />
+    <ClCompile Include="src\entities\EntityManager\EntityManager.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

@@ -35,7 +35,7 @@ struct CtrlAssign { uint32_t magic; uint32_t eid; };
 // ─────────────────────────────────────────────────────────────
 // Small token bucket to avoid flooding the server with inputs
 struct TokenBucket {
-    double rate_per_s{ 60.0 };    // tokens added per second
+    double rate_per_s{ 25.0 };    // tokens added per second
     double burst{ 8.0 };          // max tokens
     double tokens{ 8.0 };
     std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
@@ -151,7 +151,7 @@ int main(int argc, char** argv) {
     const uint16_t port = 8888;
 
     ClientState st;
-    st.input_limiter.rate_per_s = 60.0;
+    st.input_limiter.rate_per_s = 30.0;
     st.input_limiter.burst = 8.0;
 
     // Bring up Rift client

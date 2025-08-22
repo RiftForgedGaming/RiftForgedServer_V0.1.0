@@ -146,6 +146,7 @@
     <ClInclude Include="pch.h" />
     <ClInclude Include="src\core\BulletAdapter\BulletAdapter.hpp" />
     <ClInclude Include="src\core\BulletShim\BulletShim.hpp" />
+    <ClInclude Include="src\terrain\TerrainService\TerrainService.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">

@@ -1,0 +1,64 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="include">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="pch_framework">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="include\RiftWorld">
+      <UniqueIdentifier>{611d7314-f2f5-48ba-bf70-d51a8218c2da}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\api">
+      <UniqueIdentifier>{ed4a7251-5e4c-4f63-8aa6-661901ef5ebc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\world">
+      <UniqueIdentifier>{d73678bf-9323-480a-a1a4-90236217be83}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\terrain">
+      <UniqueIdentifier>{31d09c82-763a-48bd-81c0-5ea1f87a50bd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\terrain\TerrainService">
+      <UniqueIdentifier>{64fbbb86-5ba5-400e-8062-f67ed6de9b0d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\world\Eldoria">
+      <UniqueIdentifier>{68495f3a-9859-4d12-a390-8a80feeaf34d}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\world\Eldoria\World">
+      <UniqueIdentifier>{e31a20ee-6860-49fe-b7b1-edffe4cac798}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="framework.h">
+      <Filter>pch_framework</Filter>
+    </ClInclude>
+    <ClInclude Include="pch.h">
+      <Filter>pch_framework</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftWorld\RiftWorld.hpp">
+      <Filter>include\RiftWorld</Filter>
+    </ClInclude>
+    <ClInclude Include="src\terrain\TerrainService\TerrainService.hpp">
+      <Filter>src\terrain\TerrainService</Filter>
+    </ClInclude>
+    <ClInclude Include="src\world\Eldoria\World\World.hpp">
+      <Filter>src\world\Eldoria\World</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="pch.cpp">
+      <Filter>pch_framework</Filter>
+    </ClCompile>
+    <ClCompile Include="RiftWorld.cpp" />
+    <ClCompile Include="src\world\Eldoria\World\World.cpp">
+      <Filter>src\world\Eldoria\World</Filter>
+    </ClCompile>
+  </ItemGroup>
+</Project>

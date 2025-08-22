@@ -1,6 +1,6 @@
 ﻿// ServerCommands.cpp (excerpt)
 #include "pch.h"
-#include "../../core/World/World/Eldoria/World.hpp"
+#include "../RiftWorld/src/world/Eldoria/World/World.hpp"
 #include <sstream>
 #include <string>
 #include <string_view>

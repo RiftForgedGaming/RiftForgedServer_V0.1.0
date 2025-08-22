@@ -34,55 +34,16 @@
     <Filter Include="src\core\Server\RiftSelfCheck">
       <UniqueIdentifier>{98e4838f-a61f-4840-a3b3-69915d6b51e0}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\core\Entities">
-      <UniqueIdentifier>{85ddaf93-d26a-49a1-afc4-48c9b2b910a5}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\Entities\Entity">
-      <UniqueIdentifier>{8d9cd66c-64e1-4fd2-a3c8-be1089f7a1a3}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\Entities\EntityID">
-      <UniqueIdentifier>{0c245302-96fa-4b71-a5c4-c6ec13b4a3e2}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\Entities\EntityManager">
-      <UniqueIdentifier>{960b3a03-61bd-4a42-b036-c736d23ed39f}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\World">
-      <UniqueIdentifier>{eb10a148-647d-422b-be52-1cfd33d5c023}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\World\World">
-      <UniqueIdentifier>{114d0730-f195-4a5b-a51f-4daad6fae5af}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\World\World\RiftPoint">
-      <UniqueIdentifier>{6fdfa7fb-66ec-48a1-a76f-e68c361ff65f}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\World\World\Eldoria">
-      <UniqueIdentifier>{8065e315-9cbc-452c-b2bf-55ce57d27994}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\World\POIS">
-      <UniqueIdentifier>{7f5d3d8f-b6bf-47ae-96d1-741042202ba8}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\World\ZoneLogic">
-      <UniqueIdentifier>{852aec26-98b0-4ae7-be3b-ec108eaf7641}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\World\SpawnLogic">
-      <UniqueIdentifier>{88dbcca6-b637-488e-84e4-fee9074971e4}</UniqueIdentifier>
-    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="RiftSyncServer.cpp">
       <Filter>entry</Filter>
-    </ClCompile>
-    <ClCompile Include="src\core\Entities\EntityManager\EntityManager.cpp">
-      <Filter>src\core\Entities\EntityManager</Filter>
     </ClCompile>
     <ClCompile Include="src\commands\AdminCommands\AdminCommands.cpp">
       <Filter>src\commands\AdminCommands</Filter>
     </ClCompile>
     <ClCompile Include="src\commands\ServerCommands\ServerCommands.cpp">
       <Filter>src\commands\ServerCommands</Filter>
-    </ClCompile>
-    <ClCompile Include="src\core\World\World\Eldoria\World.cpp">
-      <Filter>src\core\World\World\Eldoria</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -95,23 +56,11 @@
     <ClInclude Include="src\core\Server\RiftSelfCheck\RiftSelfCheck.hpp">
       <Filter>src\core\Server\RiftSelfCheck</Filter>
     </ClInclude>
-    <ClInclude Include="src\core\Entities\Entity\Entity.hpp">
-      <Filter>src\core\Entities\Entity</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\Entities\EntityID\EntityID.hpp">
-      <Filter>src\core\Entities\EntityID</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\Entities\EntityManager\EntityManager.hpp">
-      <Filter>src\core\Entities\EntityManager</Filter>
-    </ClInclude>
     <ClInclude Include="src\commands\AdminCommands\AdminCommands.hpp">
       <Filter>src\commands\AdminCommands</Filter>
     </ClInclude>
     <ClInclude Include="src\commands\ServerCommands\ServerCommands.hpp">
       <Filter>src\commands\ServerCommands</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\World\World\Eldoria\World.hpp">
-      <Filter>src\core\World\World\Eldoria</Filter>
     </ClInclude>
     <ClInclude Include="include\rfh_public.hpp">
       <Filter>include</Filter>
