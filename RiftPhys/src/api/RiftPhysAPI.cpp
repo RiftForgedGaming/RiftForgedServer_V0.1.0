@@ -1,4 +1,4 @@
-// ======================== RiftPhysAPI.cpp ========================
+﻿// ======================== RiftPhysAPI.cpp ========================
 #include "pch.h"
 #include "../../include/RiftPhys/RiftPhysAPI.hpp"
 #include <BulletCollision/NarrowPhaseCollision/btRaycastCallback.h>
@@ -109,10 +109,16 @@ namespace RFPhys {
         btVector3 inertia(0, 0, 0);
         if (mass > 0.f && !isKinematic) shapePtr->calculateLocalInertia(mass, inertia);
 
-        btDefaultMotionState* motion = new btDefaultMotionState(xform);
+        auto* motion = new btDefaultMotionState(btTransform::getIdentity());
         btRigidBody::btRigidBodyConstructionInfo ci(mass, motion, shapePtr, inertia);
+        auto* body = new btRigidBody(ci);
 
-        btRigidBody* body = new btRigidBody(ci);
+        // 🔧 tie Bullet body to your game entity id:
+        body->setUserIndex(static_cast<int>(entityId));
+
+        // (optional, but nice)
+        body->setAngularFactor(btVector3(0, 0, 1));
+        body->setDamping(0.05f, 0.10f);
 
         if (isKinematic) {
             body->setCollisionFlags(body->getCollisionFlags() | btCollisionObject::CF_KINEMATIC_OBJECT);
@@ -241,6 +247,54 @@ namespace RFPhys {
         // Detect starting overlap: when sweep starts inside another shape, Bullet reports fraction=0
         out.startedOverlapping = (cb.m_closestHitFraction <= btScalar(1e-6));
         return out;
+    }
+
+    btRigidBody* RFPhys::World::getBody(uint32_t id) const {
+        auto it = m_bodies.find(id);
+        return (it == m_bodies.end()) ? nullptr : it->second;
+    }
+
+    bool RFPhys::World::setLinearVelocity(uint32_t id, float vx, float vy, float vz) {
+        if (btRigidBody* rb = getBody(id)) { rb->setLinearVelocity(btVector3(vx, vy, vz)); return true; }
+        return false;
+    }
+
+    bool RFPhys::World::getPose(uint32_t id, float3& pos, float& yawZ) const {
+        if (btRigidBody* rb = getBody(id)) {
+            const btTransform& t = rb->getWorldTransform();
+            const btVector3 o = t.getOrigin();
+            pos = { (float)o.x(), (float)o.y(), (float)o.z() };
+            const btMatrix3x3& b = t.getBasis();
+            yawZ = std::atan2((float)b[1][0], (float)b[0][0]);
+            return true;
+        }
+        return false;
+    }
+
+    bool RFPhys::World::setKinematicPose(uint32_t id, const float3& p, float yawZ) {
+        if (btRigidBody* rb = getBody(id)) {
+            btTransform t; t.setIdentity();
+            t.setOrigin(btVector3(p.x, p.y, p.z));
+            btQuaternion q; q.setEulerZYX(btScalar(yawZ), 0, 0);
+            t.setRotation(q);
+            if (rb->getMotionState()) rb->getMotionState()->setWorldTransform(t);
+            rb->setCenterOfMassTransform(t);
+            if (m_world) m_world->updateSingleAabb(rb);
+            return true;
+        }
+        return false;
+    }
+
+    bool RFPhys::World::isGrounded(uint32_t id, float probe) const {
+        if (!m_world) return false;
+        if (btRigidBody* rb = getBody(id)) {
+            btVector3 from = rb->getWorldTransform().getOrigin();
+            btVector3 to = from - btVector3(0, 0, probe);
+            btCollisionWorld::ClosestRayResultCallback cb(from, to);
+            m_world->rayTest(from, to, cb);
+            return cb.hasHit();
+        }
+        return false;
     }
 
 } // namespace RFPhys

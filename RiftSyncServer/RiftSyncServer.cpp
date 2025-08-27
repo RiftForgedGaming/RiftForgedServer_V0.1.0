@@ -1,13 +1,15 @@
-﻿// RiftSyncServer_v4_connstable.cpp — RF::RiftState + pure RWire I/O (stable ConnId, Z-up)
+﻿// RiftSyncServer_v5_fastinput.cpp — RF::RiftState + pure RWire I/O (stable ConnId, Z-up, RFPhys, fast input path)
 // Build: VS2022 (/std:c++20). Single TU, no PCH.
 
 #define NOMINMAX
 #define _CRT_SECURE_NO_WARNINGS
 
 // ===================== toggles =====================
-#define DEV_SINGLE_CLIENT_FALLBACK 1   // if raw client handles wobble, attribute packets to the only live conn
-#define LOG_UNKNOWN_RAW_ONCE       1   // log a one-time notice when fallback is used
+#define DEV_SINGLE_CLIENT_FALLBACK 1
+#define LOG_UNKNOWN_RAW_ONCE       1
 #define DISABLE_SELF_CHECK         1
+#define RF_FAST_INPUT_DECODE       1   // fast-path Movement/Turn even if dispatcher lacks mapping
+#define RF_INPUT_DEBUG             1   // throttle-logged proof lines for inputs
 
 // === C++ std ===
 #include <cstdio>
@@ -28,6 +30,7 @@
 #include <unordered_map>
 #include <vector>
 #include <algorithm>
+
 // 1) Messages
 #include "src/core/c2s_messages/c2s_messages.hpp"
 #include "src/core/s2c_messages/s2c_messages.hpp"
@@ -45,22 +48,19 @@
 // 5) Your body packers (member/free Pack for each message)
 #include "include/RiftHandler/rfh_serializer.hpp"
 
-// 6) Our S2C header+body pack shim (this answer)
+// 6) Our S2C header+body pack shim
 #include "src/core/serialization/server_s2c_pack_shims.hpp"
 
-// 6.5)
+// 6.5) Canonical forwarder: RiftHandler::Pack(out,msg) -> Wire::Pack(out,msg)
 #include "src/core/serialization/rfh_pack_bridge.hpp"
 
 // 7) Finally, the dispatcher
 #include "include/net/Wire_Dispatch_Server.hpp"
 
-
-
 // === Rift core ===
 #include "RiftTime.hpp"
 #include "RiftState.hpp"                        // RF::RiftState API
 #include "include/RiftHandler/rfh_public.hpp"   // EntityView + encode_s2c_snapshot
-
 
 // === Optional self-check ===
 #include "src/core/Server/RiftSelfCheck/RiftSelfCheck.hpp"
@@ -86,12 +86,9 @@
 // === Logger ===
 #include "../../utilities/logger/Logger.hpp"
 
-// === RiftPhys ===
-#include "RiftPhys/IRiftPhysics.hpp"
-#ifdef RIFTPHYS_CAN_PULL_POSES
-#include "RiftPhys/StateSync.hpp"
-#endif
-namespace RiftPhys { std::unique_ptr<RiftPhys::IRiftPhysics> CreateRiftPhysics(bool topDown); }
+// === RiftPhys: NEW API ===
+#include "RiftPhys/RiftPhysAPI.hpp"        // RFPhys::World
+#include <btBulletDynamicsCommon.h>
 
 // Short aliases
 namespace RH = ::RiftHandler;
@@ -99,19 +96,6 @@ namespace C2S = ::RiftHandler::C2S;
 namespace S2C = ::RiftHandler::S2C;
 namespace Shared = ::RiftHandler::Shared;
 namespace RWire = ::RiftHandler::Wire;
-
- //Minimal forward decls for RWire helpers implemented in rfh_wire_endian_and_serializers.cpp
-//namespace RiftHandler {
-//    namespace Wire {
-//        enum class Kind : uint16_t;
-//        void PackHeader(std::vector<uint8_t>& out, Kind kind, uint32_t payloadLen, uint16_t version);
-//        void Pack(std::vector<uint8_t>& out, const ::RiftHandler::S2C::S2C_RiftStepInitiatedMsg&);
-//        void Pack(std::vector<uint8_t>& out, const ::RiftHandler::S2C::S2C_BasicAttackFailedMsg&);
-//        void Pack(std::vector<uint8_t>& out, const ::RiftHandler::S2C::S2C_AbilityFailedMsg&);
-//        void Pack(std::vector<uint8_t>& out, const ::RiftHandler::S2C::S2C_PongMsg&);
-//        void Pack(std::vector<uint8_t>& out, const ::RiftHandler::S2C::S2C_JoinSuccessMsg&);
-//    }
-//}
 
 // ===================== Config =====================
 namespace RFK {
@@ -162,107 +146,43 @@ namespace Perf {
 namespace RF { struct EntityID; }
 static inline uint32_t eid_u32(RF::EntityID id) noexcept { return id.v; }
 
-// ===================== Physics bridge =====================
-class PhysBridge {
-public:
-    explicit PhysBridge(bool /*zUp*/) {}
+// ============== Snapshot frame (RWire header + RFH payload) ==============
+struct SnapshotStatsLite { uint32_t frame_bytes{ 0 }; };
 
-    void init_world() {
-        phys_ = RiftPhys::CreateRiftPhysics(false);
-        if (phys_) phys_->init();
-        if (!phys_) return;
-        RiftPhys::ShapeDesc ground{};
-        ground.kind = RiftPhys::ShapeKind::Box; ground.x = 200.f; ground.y = 200.f; ground.z = 0.25f;
-        phys_->create_static(ground, { 0.f, 0.f, -ground.z, 0.f });
-    }
+static bool build_full_snapshot_frame(RF::RiftState& s,
+    uint64_t /*tick*/, uint64_t /*last_tick_unused*/,
+    std::vector<uint8_t>& out_frame,
+    SnapshotStatsLite* stats)
+{
+    using RiftHandler::EntityView;
 
-    void on_spawn(RF::EntityID eid, const RF::Transform& t) {
-        if (!phys_) return;
-        const uint32_t key = eid_u32(eid);
-        float o[3] = { t.px, t.py, 500.0f }; float d[3] = { 0.0f, 0.0f, -1.0f };
-        RiftPhys::RayHit hit{}; float z = 1.0f;
-        if (phys_->raycast(o, d, 2000.0f, hit)) z = hit.pz + 0.5f;
-        RiftPhys::RigidBodyDesc rb{}; rb.dynamic = true; rb.mass = 1.f; rb.ccd = true; rb.kinematic = false; rb.shape.kind = RiftPhys::ShapeKind::Sphere; rb.shape.x = 0.5f;
-        RiftPhys::Pose p{ t.px, t.py, z, t.yaw };
-        const uint32_t pid = phys_->create_body(rb, p);
-        eid2pid_[key] = pid;
-        input_.erase(key);
-    }
+    std::vector<EntityView> views; views.reserve(256);
+    s.for_each_entity([&](RF::EntityID id) {
+        RF::Transform t{}; if (!s.get_transform(id, t)) return;
+        EntityView v{}; v.id = eid_u32(id); v.px = t.px; v.py = t.py; v.pz = t.pz; v.yaw = t.yaw; v.anim_state = 0;
+        views.push_back(v);
+        });
+    std::sort(views.begin(), views.end(), [](const EntityView& a, const EntityView& b) { return a.id < b.id; });
 
-    void on_destroy(RF::EntityID eid) {
-        if (!phys_) return;
-        const uint32_t key = eid_u32(eid);
-        auto it = eid2pid_.find(key);
-        if (it == eid2pid_.end()) return;
-        phys_->destroy(it->second); eid2pid_.erase(it); input_.erase(key);
-    }
+    RiftHandler::S2C_Snapshot_Header hdr{ 0u, 0u, (uint16_t)views.size() };
+    std::vector<uint8_t> payload(18u + (uint32_t)views.size() * 22u);
+    uint32_t pay_len = 0;
+    auto st = RiftHandler::encode_s2c_snapshot(hdr, views.data(), (uint16_t)views.size(),
+        payload.data(), (uint32_t)payload.size(), &pay_len);
+    if (st != RiftHandler::Status::OK) return false;
 
-    void apply_input(RF::EntityID eid, float strafe, float forward, float yawRate) {
-        const uint32_t key = eid_u32(eid);
-        auto& st = input_[key];
-        st.strafe = std::clamp(strafe, -1.f, 1.f);
-        st.forward = std::clamp(forward, -1.f, 1.f);
-        st.yawRate = yawRate;
-        st.inactive_s = 0.0f;
-    }
+    out_frame.clear(); out_frame.reserve(8 + pay_len);
+    RWire::Header hh{
+        static_cast<uint16_t>(RWire::Kind::S2C_Snapshot),
+        RWire::kVersion,
+        static_cast<uint32_t>(pay_len)
+    };
+    RWire::PackHeader(out_frame, hh);
+    out_frame.insert(out_frame.end(), payload.data(), payload.data() + pay_len);
 
-    void step(float dt_s, RF::RiftState& state) {
-        if (!phys_) return;
-
-        for (auto& kv : input_) kv.second.inactive_s += dt_s;
-        constexpr float INPUT_TIMEOUT_S = 0.100f;
-
-        // drive by last-seen inputs
-        for (const auto& kv : eid2pid_) {
-            const uint32_t key = kv.first;
-
-            RF::EntityID eid{}; bool have = false;
-            state.for_each_entity([&](RF::EntityID e) { if (eid_u32(e) == key) { eid = e; have = true; }});
-            if (!have) continue;
-
-            RF::Transform t{}; if (!state.get_transform(eid, t)) continue;
-
-            float strafe = 0.f, forward = 0.f, yawRate = 0.f;
-            if (auto itIn = input_.find(key); itIn != input_.end() && itIn->second.inactive_s < INPUT_TIMEOUT_S) {
-                strafe = itIn->second.strafe;
-                forward = itIn->second.forward;
-                yawRate = itIn->second.yawRate;
-            }
-
-            // Z-up: local (strafe,forward) → world XY with yaw
-            const float c = std::cos(t.yaw), s = std::sin(t.yaw);
-            const float vx = (c * strafe - s * forward) * RFK::INPUT_SPEED;
-            const float vy = (s * strafe + c * forward) * RFK::INPUT_SPEED;
-            phys_->set_velocity(kv.second, vx, vy, 0.f);
-
-            t.yaw += yawRate * 1.8f * dt_s;
-            if (t.yaw > 3.14159265f) t.yaw -= 6.28318531f;
-            if (t.yaw < -3.14159265f) t.yaw += 6.28318531f;
-            state.set_transform(eid, t);
-        }
-
-        phys_->step(dt_s);
-
-        // pull poses back
-        for (const auto& kv : eid2pid_) {
-            const uint32_t key = kv.first;
-            RF::EntityID eid{}; bool have = false;
-            state.for_each_entity([&](RF::EntityID e) { if (eid_u32(e) == key) { eid = e; have = true; }});
-            if (!have) continue;
-
-            RiftPhys::Pose p{}; if (!phys_->get_pose(kv.second, p)) continue;
-            RF::Transform t{}; if (!state.get_transform(eid, t)) continue;
-            t.px = p.px; t.py = p.py; t.pz = p.pz;
-            state.set_transform(eid, t);
-        }
-    }
-
-private:
-    struct InputState { float strafe{ 0 }, forward{ 0 }, yawRate{ 0 }; float inactive_s{ 999.f }; };
-    std::unique_ptr<RiftPhys::IRiftPhysics> phys_{};
-    std::unordered_map<uint32_t, uint32_t> eid2pid_;
-    std::unordered_map<uint32_t, InputState> input_;
-};
+    if (stats) stats->frame_bytes = (uint32_t)out_frame.size();
+    return true;
+}
 
 // ===================== RiftNet transport (stable ConnId) =====================
 class RiftNetTransport {
@@ -336,14 +256,13 @@ private:
         if (it != raw2conn_.end()) { resolved = true; return it->second; }
 
 #if DEV_SINGLE_CLIENT_FALLBACK
-        // If only one active conn exists, attribute packets to it.
         if (conns_active_.size() == 1) {
             resolved = false;
             return *conns_active_.begin();
         }
 #endif
         resolved = false;
-        return 0; // invalid
+        return 0;
     }
 
     void on_event(const RiftEvent* ev) {
@@ -386,7 +305,6 @@ private:
             if (p.size == 0 || p.data == nullptr) return;
 
             bool resolved = false;
-            // ❌ was: stable_from_raw(ev->data.client_id, resolved);
             ConnId cid = stable_from_raw(ev->data.packet.sender_id, resolved);
 
 #if DEV_SINGLE_CLIENT_FALLBACK && LOG_UNKNOWN_RAW_ONCE
@@ -395,12 +313,7 @@ private:
                 std::cout << "[warn] raw client handle unmapped; attributing packets to the only live connection (dev fallback).\n";
             }
 #endif
-
-            if (!cid) {
-                // If we can’t resolve this raw id and there are multiple conns, drop cleanly.
-                // (Optional: add a once-per-raw warning here)
-                return;
-            }
+            if (!cid) return;
 
             std::lock_guard<std::mutex> lk(inbox_mtx_);
             inbox_.push_back(Packet{ cid, resolved, std::vector<uint8_t>(p.data, p.data + p.size) });
@@ -428,56 +341,65 @@ private:
     std::atomic<size_t> frames_sent_{ 0 }, bytes_sent_{ 0 };
 };
 
-// ============== Snapshot frame (RWire header + RFH payload) ==============
-struct SnapshotStatsLite { uint32_t frame_bytes{ 0 }; };
-
-static bool build_full_snapshot_frame(RF::RiftState& s,
-    uint64_t /*tick*/, uint64_t /*last_tick_unused*/,
-    std::vector<uint8_t>& out_frame,
-    SnapshotStatsLite* stats)
-{
-    using RiftHandler::EntityView;
-
-    std::vector<EntityView> views; views.reserve(256);
-    s.for_each_entity([&](RF::EntityID id) {
-        RF::Transform t{}; if (!s.get_transform(id, t)) return;
-        EntityView v{}; v.id = eid_u32(id); v.px = t.px; v.py = t.py; v.pz = t.pz; v.yaw = t.yaw; v.anim_state = 0;
-        views.push_back(v);
-        });
-    std::sort(views.begin(), views.end(), [](const EntityView& a, const EntityView& b) { return a.id < b.id; });
-
-    RiftHandler::S2C_Snapshot_Header hdr{ 0u, 0u, (uint16_t)views.size() };
-    std::vector<uint8_t> payload(18u + (uint32_t)views.size() * 22u);
-    uint32_t pay_len = 0;
-    auto st = RiftHandler::encode_s2c_snapshot(hdr, views.data(), (uint16_t)views.size(),
-        payload.data(), (uint32_t)payload.size(), &pay_len);
-    if (st != RiftHandler::Status::OK) return false;
-
-    out_frame.clear(); out_frame.reserve(12 + pay_len);
-    // Use the 3-field header writer (Header{kind,version,length})
-    RWire::Header hh{
-        static_cast<uint16_t>(RWire::Kind::S2C_Snapshot),
-        RWire::kVersion,
-        static_cast<uint32_t>(pay_len)
-    };
-    out_frame.clear();
-    out_frame.reserve(8 + pay_len);        // 3-field header is 8 bytes
-    RWire::PackHeader(out_frame, hh);
-    out_frame.insert(out_frame.end(), payload.data(), payload.data() + pay_len);
-
-    if (stats) stats->frame_bytes = (uint32_t)out_frame.size();
-    return true;
+// ===================== Physics helpers (local) =====================
+// Find Bullet rigid body by entityId (stored in userIndex)
+static inline btRigidBody* FindBodyByEntity(RFPhys::World& world, uint32_t eid) {
+    auto* w = world.raw(); if (!w) return nullptr;
+    auto& arr = w->getCollisionObjectArray();
+    for (int i = 0, n = arr.size(); i < n; ++i) {
+        btCollisionObject* o = arr[i];
+        if (!o) continue;
+        if ((uint32_t)o->getUserIndex() == eid)
+            if (btRigidBody* rb = btRigidBody::upcast(o)) return rb;
+    }
+    return nullptr;
 }
 
-// ===================== Server =====================
+// === tiny 3-field header parser (LE) for fast-path ===
+static inline uint16_t rf_le16(const uint8_t* p) { return (uint16_t)p[0] | (uint16_t(p[1]) << 8); }
+static inline uint32_t rf_le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24); }
+static inline float    rf_lef32(const uint8_t* p) { uint32_t u = rf_le32(p); float f; std::memcpy(&f, &u, 4); return f; }
+struct RF_ParsedHdr { bool ok = false; uint16_t kind = 0, ver = 0; uint32_t len = 0; const uint8_t* body = nullptr; };
+static RF_ParsedHdr rf_parse_hdr_3field(const uint8_t* data, size_t n) {
+    RF_ParsedHdr H; if (n < 8) return H;
+    const uint16_t k = rf_le16(data + 0);
+    const uint16_t v = rf_le16(data + 2);
+    const uint32_t L = rf_le32(data + 4);
+    if (8ull + (uint64_t)L > n) return H;
+    H.ok = true; H.kind = k; H.ver = v; H.len = L; H.body = data + 8; return H;
+}
+
+// ============== Server =====================
 class RiftSyncServer : public RiftServerDispatch::IHandlers {
 public:
-    RiftSyncServer() : physics_(std::make_unique<PhysBridge>(true)) {}
+    RiftSyncServer() = default;
 
     bool init(uint32_t dt_us, uint64_t start_tick) {
         clock_.init(dt_us, start_tick);
         frame_.reserve(RFK::SNAP_RESERVE_BYTES);
-        physics_->init_world();
+
+        // ---- Physics world (Z-up)
+        RFPhys::World::CreateDesc physDesc{};
+        physDesc.gravity = { 0, 0, -9.81f };
+        physDesc.enableMultithread = true;
+        physDesc.solverPoolSize = 4;
+        if (!phys_.init(physDesc)) {
+            std::cerr << "[phys] init failed\n";
+            return false;
+        }
+
+        // ---- Simple static ground: 200x200x0.25 at z=-0.25
+        {
+            ground_shape_ = std::make_unique<btBoxShape>(btVector3(200, 200, 0.25f));
+            ground_obj_ = std::make_unique<btCollisionObject>();
+            ground_obj_->setCollisionShape(ground_shape_.get());
+            btTransform t; t.setIdentity();
+            t.setOrigin(btVector3(0, 0, -0.25f));
+            ground_obj_->setWorldTransform(t);
+            ground_obj_->setUserIndex(0); // environment id
+            if (auto* raw = phys_.raw()) raw->addCollisionObject(ground_obj_.get());
+        }
+
 #if RFS_HAS_SELF_CHECK
         selfcheck_.reset();
 #endif
@@ -497,7 +419,7 @@ public:
             mp.level = 1 + (i % 5);
             RF::EntityID id = state_.create_monster(mp);
             ids_.push_back(id);
-            physics_->on_spawn(id, mp.initial_transform);
+            spawn_physics_for(id, mp.initial_transform);
         }
         std::cout << "Spawned " << n << " entities\n";
     }
@@ -509,13 +431,17 @@ public:
 
         handle_conn_events();
 
-        // Drain & dispatch
+        // Drain & dispatch (fast-path Movement/Turn first)
         {
             ScopeTimer TT;
             std::vector<RiftNetTransport::Packet> packets; net_.drain_packets(packets);
             for (auto& p : packets) {
-                if (p.conn == 0) { /* no mapping, ignore */ continue; }
+                if (p.conn == 0) continue;
                 current_conn_ = p.conn;
+
+#if RF_FAST_INPUT_DECODE
+                if (try_handle_inputs_fast(p.bytes, p.conn)) continue;
+#endif
                 (void)RiftServerDispatch::DispatchC2S(p.bytes.data(), (uint32_t)p.bytes.size(), *this);
             }
             budgets_.pump.sample(TT.elapsed_ns());
@@ -524,11 +450,62 @@ public:
         if constexpr (RFK::DEMO_AUTOPILOT) {
             if (!ids_.empty()) {
                 const float ang = float(t % (RFK::LOG_WINDOW_TICKS * 10)) * 0.01f;
-                physics_->apply_input(ids_[0], 0.75f * std::cos(ang), 0.75f * std::sin(ang), 0.0f);
+                auto eid = ids_[0];
+                apply_input(eid, 0.75f * std::cos(ang), 0.75f * std::sin(ang), 0.0f);
             }
         }
 
-        { ScopeTimer TT; physics_->step(dt_s, state_); budgets_.phys.sample(TT.elapsed_ns()); }
+        // Apply inputs -> velocities, integrate yaw in state
+        {
+            for (auto& kv : input_) kv.second.inactive_s += dt_s;
+
+            state_.for_each_entity([&](RF::EntityID e) {
+                const uint32_t id = eid_u32(e);
+                RF::Transform t{}; if (!state_.get_transform(e, t)) return;
+
+                float strafe = 0.f, forward = 0.f, yawRate = 0.f;
+                auto it = input_.find(id);
+                if (it != input_.end() && it->second.inactive_s < 0.100f) {
+                    strafe = it->second.strafe;
+                    forward = it->second.forward;
+                    yawRate = it->second.yawRate;
+                }
+
+                // local (strafe,forward) -> world XY with yaw (Z-up)
+                const float c = std::cos(t.yaw), s = std::sin(t.yaw);
+                const float vx = (c * strafe - s * forward) * RFK::INPUT_SPEED;
+                const float vy = (s * strafe + c * forward) * RFK::INPUT_SPEED;
+
+                if (btRigidBody* rb = FindBodyByEntity(phys_, id)) {
+                    rb->setLinearVelocity(btVector3(vx, vy, 0.0f));
+                    if (std::fabs(vx) + std::fabs(vy) > 0.001f) rb->activate(true);
+                }
+
+                // integrate yaw in state (authoritative orientation)
+                t.yaw += yawRate * 1.8f * dt_s;
+                if (t.yaw > 3.14159265f) t.yaw -= 6.28318531f;
+                if (t.yaw < -3.14159265f) t.yaw += 6.28318531f;
+                state_.set_transform(e, t);
+                });
+        }
+
+        // Step physics
+        { ScopeTimer TT; phys_.step(dt_s, /*maxSubsteps*/1, /*fixedDt*/dt_s); budgets_.phys.sample(TT.elapsed_ns()); }
+
+        // Pull poses back
+        state_.for_each_entity([&](RF::EntityID e) {
+            const uint32_t id = eid_u32(e);
+            btRigidBody* rb = FindBodyByEntity(phys_, id);
+            if (!rb) return;
+            const btTransform& bt = rb->getWorldTransform();
+            const btVector3 o = bt.getOrigin();
+            RF::Transform t{};
+            if (!state_.get_transform(e, t)) return;
+            t.px = (float)o.x();
+            t.py = (float)o.y();
+            t.pz = (float)o.z();
+            state_.set_transform(e, t);
+            });
 
         // Build + send snapshot
         SnapshotStatsLite stats{};
@@ -550,11 +527,17 @@ public:
         clock_.step();
     }
 
-    void shutdown() {/* no-op */ }
+    void shutdown() {
+        if (auto* raw = phys_.raw()) {
+            if (ground_obj_) raw->removeCollisionObject(ground_obj_.get());
+        }
+        ground_obj_.reset();
+        ground_shape_.reset();
+        phys_.shutdown();
+    }
 
 private: // ====== C2S Handlers ======
     void On(const C2S::MovementInputMsg& m) override {
-        // Z-up: forward on local +Y
         const float strafe = m.local_direction_intent.x;
         const float forward = m.local_direction_intent.y;
 
@@ -564,19 +547,19 @@ private: // ====== C2S Handlers ======
             return;
         }
         const RF::EntityID eid = it->second.front();
-        physics_->apply_input(eid, strafe, forward, 0.0f);
+        apply_input(eid, strafe, forward, 0.0f);
     }
 
     void On(const C2S::TurnIntentMsg& m) override {
         const float delta_deg = m.turn_delta_degrees;
         const float dt_s = float(clock_.dt_us()) / 1'000'000.0f;
-        const float yawRate = (delta_deg * 3.14159265f / 180.0f) / dt_s;
+        const float yawRate = (delta_deg * 3.14159265f / 180.0f) / std::max(dt_s, 1e-6f);
 
         auto it = owned_.find(current_conn_);
         if (it == owned_.end() || it->second.empty()) return;
 
         const RF::EntityID eid = it->second.front();
-        physics_->apply_input(eid, 0.0f, 0.0f, yawRate);
+        apply_input(eid, 0.0f, 0.0f, yawRate);
     }
 
     void On(const C2S::RiftStepActivationMsg& m) override {
@@ -611,8 +594,8 @@ private: // ====== C2S Handlers ======
         net_.send_to(current_conn_, bytes.data(), (uint32_t)bytes.size());
     }
 
-    void On(const C2S::InteractMsg& m) override {
-		S2C::S2C_NPCInteractMessage out{};
+    void On(const C2S::InteractMsg& /*m*/) override {
+        // Placeholder — wire when schema is ready
     }
 
     void On(const C2S::PingMsg& m) override {
@@ -622,11 +605,8 @@ private: // ====== C2S Handlers ======
     }
 
     void On(const C2S::JoinRequestMsg& m) override {
-        // one-player-per-client policy
         auto& vec = owned_[current_conn_];
-        if (vec.empty()) {
-            (void)spawn_player_for(current_conn_);
-        }
+        if (vec.empty()) { (void)spawn_player_for(current_conn_); }
         const auto first = it_or_first_owned(current_conn_);
         const uint32_t player_id = eid_u32(first);
 
@@ -642,6 +622,74 @@ private: // ====== C2S Handlers ======
     }
 
 private: // ====== helpers ======
+    struct InputState { float strafe{ 0 }, forward{ 0 }, yawRate{ 0 }; float inactive_s{ 999.f }; };
+
+    void apply_input(RF::EntityID eid, float strafe, float forward, float yawRate) {
+        const uint32_t key = eid_u32(eid);
+        auto& st = input_[key];
+        st.strafe = std::clamp(strafe, -1.f, 1.f);
+        st.forward = std::clamp(forward, -1.f, 1.f);
+        st.yawRate = yawRate;
+        st.inactive_s = 0.0f;
+    }
+
+#if RF_FAST_INPUT_DECODE
+    bool try_handle_inputs_fast(const std::vector<uint8_t>& bytes, RiftNetTransport::ConnId conn) {
+        using K = RWire::Kind;
+        if (bytes.size() < 8) return false;
+        const auto H = rf_parse_hdr_3field(bytes.data(), bytes.size());
+        if (!H.ok || H.ver != RWire::kVersion) return false;
+
+        if (H.kind != (uint16_t)K::C2S_MovementInput && H.kind != (uint16_t)K::C2S_TurnIntent)
+            return false;
+
+        auto it = owned_.find(conn);
+        if (it == owned_.end() || it->second.empty()) return true; // handled (no owner)
+        const RF::EntityID eid = it->second.front();
+
+        static uint64_t lastLogNs = 0;
+
+        if (H.kind == (uint16_t)K::C2S_MovementInput) {
+            // Body: u64 ts, u32 seq, vec3 local_dir, vec3 aim_dir, u8 flags...
+            if (H.len < (8 + 4 + 12 + 12 + 4)) return true;
+            const float local_x = rf_lef32(H.body + 8 + 4 + 0);
+            const float local_y = rf_lef32(H.body + 8 + 4 + 4);
+            apply_input(eid, local_x, local_y, 0.0f);
+
+#if RF_INPUT_DEBUG
+            uint64_t now = Perf::ns(Perf::steady::now() - Perf::steady::time_point{});
+            if (now - lastLogNs > 250000000ull) { // ~250ms
+                lastLogNs = now;
+                if (std::fabs(local_x) + std::fabs(local_y) > 0.01f)
+                    std::cout << "[inp] move conn=" << conn << " eid=" << eid_u32(eid)
+                    << " s=" << local_x << " f=" << local_y << "\n";
+            }
+#endif
+            if (btRigidBody* rb = FindBodyByEntity(phys_, eid_u32(eid))) rb->activate(true);
+            return true;
+        }
+
+        if (H.kind == (uint16_t)K::C2S_TurnIntent) {
+            if (H.len < 12) return true;
+            const float delta_deg = rf_lef32(H.body + 8);
+            const float dt_s = float(clock_.dt_us()) / 1'000'000.0f;
+            const float yawRate = (delta_deg * 3.14159265f / 180.0f) / std::max(dt_s, 1e-6f);
+            apply_input(eid, 0.0f, 0.0f, yawRate);
+#if RF_INPUT_DEBUG
+            uint64_t now = Perf::ns(Perf::steady::now() - Perf::steady::time_point{});
+            if (now - lastLogNs > 250000000ull) {
+                lastLogNs = now;
+                if (std::fabs(delta_deg) > 0.001f)
+                    std::cout << "[inp] turn conn=" << conn << " eid=" << eid_u32(eid)
+                    << " ddeg=" << delta_deg << "\n";
+            }
+#endif
+            return true;
+        }
+        return false;
+    }
+#endif
+
     RF::EntityID it_or_first_owned(RiftNetTransport::ConnId conn) const {
         auto it = owned_.find(conn);
         if (it == owned_.end() || it->second.empty()) return RF::EntityID{};
@@ -653,24 +701,41 @@ private: // ====== helpers ======
         return { 0,0,0 };
     }
 
+    void spawn_physics_for(RF::EntityID eid, const RF::Transform& t) {
+        // Spawn a player-sized capsule
+        const float radius = 0.45f;
+        const float height = 1.0f; // cylinder only; caps are implicit
+        RFPhys::float3 p{ t.px, t.py, t.pz };
+        RFPhys::quat   q{}; // identity (we manage yaw in state)
+        (void)phys_.addCapsule(eid_u32(eid), radius, height, p, q, /*mass*/1.0f, /*group*/0x0001, /*mask*/0xFFFF, /*kinematic*/false);
+
+        if (btRigidBody* rb = FindBodyByEntity(phys_, eid_u32(eid))) {
+            rb->setActivationState(DISABLE_DEACTIVATION);
+            rb->setAngularFactor(btVector3(0, 0, 1));
+            rb->setDamping(0.05f, 0.10f);
+            rb->setUserIndex((int)eid_u32(eid));
+        }
+
+        input_.erase(eid_u32(eid));
+    }
+
     RF::EntityID spawn_player_for(RiftNetTransport::ConnId conn) {
         RF::PlayerCreateParams pp{};
-        pp.owner_id = RF::ClientID{ (uint32_t)conn }; // stable small ID ties to conn
+        pp.owner_id = RF::ClientID{ (uint32_t)conn };
         pp.initial_transform = RF::Transform{ 0.0f, RFK::TOPDOWN_PLANE_Y, 0.0f, 0.0f };
 
         RF::EntityID id = state_.create_player(pp);
-        // debug: print entity list once
+
         size_t n = 0;
         std::cout << "[dbg] entities now: ";
         state_.for_each_entity([&](RF::EntityID e) { ++n; std::cout << eid_u32(e) << " "; });
         std::cout << "(count=" << n << ")\n";
 
-        // sanity check for duplicate EIDs
         bool dup = false;
         state_.for_each_entity([&](RF::EntityID e) { if (eid_u32(e) == eid_u32(id) && e.v != id.v) dup = true; });
         if (dup) { std::cerr << "[FATAL] Duplicate EID assigned: " << eid_u32(id) << "\n"; }
 
-        physics_->on_spawn(id, pp.initial_transform);
+        spawn_physics_for(id, pp.initial_transform);
 
         auto& vec = owned_[conn];
         vec.clear();
@@ -681,7 +746,8 @@ private: // ====== helpers ======
     }
 
     void destroy_entity(RF::EntityID id) {
-        physics_->on_destroy(id);
+        phys_.removeBody(eid_u32(id));
+        input_.erase(eid_u32(id));
         state_.destroy_entity(id);
         state_.flush_destruction_queue();
         auto it = std::find_if(ids_.begin(), ids_.end(),
@@ -764,12 +830,17 @@ private:
     RF::RiftState state_{};
     std::vector<uint8_t> frame_{};
     RiftNetTransport net_{};
-    std::unique_ptr<PhysBridge> physics_{};
+
+    // NEW physics world
+    RFPhys::World phys_{};
+    std::unique_ptr<btBoxShape>        ground_shape_{};
+    std::unique_ptr<btCollisionObject> ground_obj_{};
 
     RiftNetTransport::ConnId current_conn_{ 0 };
     uint64_t last_snapshot_tick_{ 0 };
 
     std::vector<RF::EntityID> ids_{};
+    std::unordered_map<uint32_t, InputState> input_{}; // key = entityId
     std::unordered_map<RiftNetTransport::ConnId, std::vector<RF::EntityID>> owned_{};
 
     struct Counters {
@@ -790,7 +861,7 @@ private:
 int main() {
     RiftNet::Logging::Logger::Init();
     TimerResolutionScope _hires(1);
-    std::cout << "--- RiftSyncServer v4 (RF::RiftState + Wire, stable ConnId) ---\n";
+    std::cout << "--- RiftSyncServer v5 (RF::RiftState + Wire, ConnId, RFPhys, fast inputs) ---\n";
     try {
         RiftSyncServer server;
         if (!server.init(RFK::DT_US, 0)) { std::cerr << "ERROR: init failed\n"; return 1; }

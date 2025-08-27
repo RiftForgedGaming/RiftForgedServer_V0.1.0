@@ -30,9 +30,10 @@
 #include <BulletCollision/CollisionDispatch/btGhostObject.h>
 #include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
 
+//#define RIFT_BULLET_MT
 #ifdef RIFT_BULLET_MT
 #include <BulletCollision/CollisionDispatch/btCollisionDispatcherMt.h>
-#include <BulletDynamics/ConstraintSolver/btConstraintSolverPoolMt.h>
+#include <BulletDynamics/ConstraintSolver/btConstraintSolver.h>
 #include <BulletDynamics/Dynamics/btDiscreteDynamicsWorldMt.h>
 #endif
 
@@ -127,6 +128,11 @@ namespace RFPhys {
         btDiscreteDynamicsWorld* raw() { return m_world; }
         const btDiscreteDynamicsWorld* raw() const { return m_world; }
 
+        bool setLinearVelocity(uint32_t entityId, float vx, float vy, float vz);
+        bool getPose(uint32_t entityId, float3& pos, float& yawZ) const;
+        bool setKinematicPose(uint32_t entityId, const float3& pos, float yawZ);
+        bool isGrounded(uint32_t entityId, float probe = 0.18f) const;
+
     private:
         // Bullet core
         btDefaultCollisionConfiguration* m_cfg = nullptr;
@@ -144,7 +150,7 @@ namespace RFPhys {
 
         // Map entity -> rigid body
         std::unordered_map<uint32_t, btRigidBody*> m_bodies;
-
+        btRigidBody* getBody(uint32_t entityId) const;
         // Helpers
         static btVector3 toBt(const float3& v) { return { v.x, v.y, v.z }; }
         static btQuaternion toBt(const quat& q) { return { q.x, q.y, q.z, q.w }; }

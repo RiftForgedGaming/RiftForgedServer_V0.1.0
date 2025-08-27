@@ -1,36 +1,64 @@
 ﻿#pragma once
-#include "../../../include/RiftPhys/IRiftPhysics.hpp"
 
-// Adjust this include path to your exported/public header for RiftState.
-#include "../../../RiftState/include/RiftState/RiftState.hpp"
+#include "../../../include/RiftPhys/IRiftPhysics.hpp"
+#include "../../../RiftState/include/RiftState/RiftState.hpp"  // adjust path if needed
 
 #include <unordered_map>
 #include <cstdint>
 
 namespace RFPhysShim {
 
+    // 3D character controller config (tweak in game)
+    struct CC3DConfig {
+        float radius = 0.40f;   // capsule radius
+        float height = 1.20f;   // cylinder height (no hemispheres)
+        float speed = 6.00f;   // horizontal m/s
+        float gravity = 9.81f;   // m/s^2
+        float jumpSpeed = 5.50f;   // initial jump velocity (m/s)
+        float maxSlopeDeg = 52.0f;   // walkable slope limit
+        float groundSnap = 0.20f;   // snap distance each frame
+        int   maxIters = 3;       // sweep/slide iterations
+        float skin = 0.005f;  // shell to stay off surfaces
+    };
+
     class BulletShim {
     public:
-        explicit BulletShim(RiftPhys::IRiftPhysics& phys, bool topDown = true)
-            : phys_(phys), topDown_(topDown) {
+        explicit BulletShim(RiftPhys::IRiftPhysics& phys,
+            const CC3DConfig& cfg = {},
+            bool enableKinematicCapsules = true)
+            : phys_(phys), cfg_(cfg), useKinematic_(enableKinematicCapsules) {
         }
 
-        // Spawn/destroy a physics proxy for a game entity
+        // Spawns a kinematic capsule controller for an RF entity
         void on_spawn(uint32_t id, const RF::Transform& t);
+
         void on_destroy(uint32_t id);
 
-        // Very simple input → velocity (kept from your top-down example)
-        void apply_input(uint32_t id, float mx, float my);
+        // Frame controls (camera yaw in radians; input is local-space WASD in [-1..1])
+        void apply_input(uint32_t id, float inputX, float inputY, bool jumpRequested, float cameraYaw);
 
-        // Step physics and push transforms back into RiftState
+        // Step physics and write back transforms to RiftState
         void step(float dt, RF::RiftState& state);
 
     private:
-        RiftPhys::IRiftPhysics& phys_;
-        bool topDown_{ true };
+        struct Motion {
+            float vZ = 0.0f;
+            bool  grounded = false;
+        };
 
-        // Map game entity -> physics object id
-        std::unordered_map<uint32_t, uint32_t> eid2phys_;
+        RiftPhys::IRiftPhysics& phys_;
+        CC3DConfig cfg_;
+        bool useKinematic_{ true };
+
+        std::unordered_map<uint32_t, uint32_t> eid2phys_; // entity -> physics id
+        std::unordered_map<uint32_t, Motion>   move_;     // entity -> motion state
+
+        // Helpers
+        static inline RiftPhys::Pose ToPose(const RF::Transform& t);
+        static inline void FromPose(const RiftPhys::Pose& p, RF::Transform& t);
+
+        // One-frame move/slide solve using sweeps
+        void simulate_character(uint32_t id, float dt, float wishX, float wishY, bool jump, float camYaw);
     };
 
 } // namespace RFPhysShim

@@ -60,5 +60,8 @@
     <ClCompile Include="src\world\Eldoria\World\World.cpp">
       <Filter>src\world\Eldoria\World</Filter>
     </ClCompile>
+    <ClCompile Include="src\terrain\TerrainService\TerrainService.cpp">
+      <Filter>src\terrain\TerrainService</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>
