@@ -105,12 +105,14 @@ const TerrainTile& TerrainService::GetOrBuild(TerrainTileKey k) {
 TerrainTile TerrainService::BuildTile(TerrainTileKey k) {
     // Decide loading order
     if (preferRaw_) {
+		if (auto t = LoadFromRaw32(k)) return *t;
         if (auto t = LoadFromRAW16(k)) return *t;
         if (auto t = LoadFromPNG(k))   return *t;
     }
     else {
         if (auto t = LoadFromPNG(k))   return *t;
         if (auto t = LoadFromRAW16(k)) return *t;
+		if (auto t = LoadFromRaw32(k)) return *t;
     }
     // fallback: noise
     return BuildNoise(k);
@@ -207,6 +209,49 @@ std::optional<TerrainTile> TerrainService::LoadFromRAW16(TerrainTileKey k) const
     return t;
 }
 
+std::optional<TerrainTile> TerrainService::LoadFromRaw32(TerrainTileKey k) const {
+    namespace fs = std::filesystem;
+
+    // Build the file path from the pattern WITHOUT adding an extension.
+    // Example pattern: "hm_{x}_{y}"  ->  "root/hm_12_5"
+    const fs::path path = PathFor(rawPattern_, k);
+
+    const int W = W_;
+    const int H = H_;
+    const size_t want_bytes = static_cast<size_t>(W) * static_cast<size_t>(H) * sizeof(float);
+
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return std::nullopt;
+
+    // Strict size check (exactly W*H floats)
+    f.seekg(0, std::ios::end);
+    const std::streamsize sz = f.tellg();
+    if (sz < 0 || static_cast<size_t>(sz) != want_bytes) {
+        return std::nullopt;
+    }
+    f.seekg(0, std::ios::beg);
+
+    std::vector<float> heights(static_cast<size_t>(W) * static_cast<size_t>(H));
+    if (!f.read(reinterpret_cast<char*>(heights.data()), want_bytes)) {
+        return std::nullopt;
+    }
+
+    TerrainTile t;
+    t.W = W;
+    t.H = H;
+    t.metersPerSample = mps_;
+    t.heights = std::move(heights);
+
+    // World-space origin for this tile’s (0,0) sample:
+    // (tx*(W-1)*mps, ty*(H-1)*mps)
+    t.originX = static_cast<float>(k.x) * static_cast<float>(W - 1) * mps_;
+    t.originY = static_cast<float>(k.y) * static_cast<float>(H - 1) * mps_;
+
+    // Compute min/max in meters (no normalization; RAW32 is assumed to be meters already).
+    ComputeMinMax(t);
+
+    return t;
+}
 TerrainTile TerrainService::BuildNoise(TerrainTileKey k) const {
     TerrainTile t;
     t.W = W_; t.H = H_;

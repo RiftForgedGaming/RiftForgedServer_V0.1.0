@@ -28,13 +28,21 @@ namespace RiftHandler::C2S {
     }
 
     // RiftStepActivation
-    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, RiftStepActivationMsg& m) {
-        using Wire::UnpackScalarLE; using Wire::UnpackEnumLE; using Wire::UnpackVec3LE;
-        if (!UnpackScalarLE(d, o, M, m.client_timestamp_ms)) return false;
-        if (!UnpackEnumLE(d, o, M, m.directional_intent))  return false;
-        if (!UnpackVec3LE(d, o, M, m.target_position))     return false;
-        return true;
+// C2S — RiftStepActivation (new layout: ts, intent, flags, [hint Vec3])
+inline bool Unpack(const uint8_t* d, size_t& o, size_t M, RiftStepActivationMsg& m) {
+    using Wire::UnpackScalarLE; using Wire::UnpackEnumLE; using Wire::UnpackVec3LE;
+
+    if (!UnpackScalarLE(d, o, M, m.client_timestamp_ms)) return false;
+    if (!UnpackEnumLE  (d, o, M, m.directional_intent))  return false;
+
+    // Flags (must be present in the new layout)
+    if (!UnpackScalarLE(d, o, M, m.flags)) return false;
+
+    if (m.flags & RSF_HAS_HINT_TARGET) {
+        if (!UnpackVec3LE(d, o, M, m.client_hint_target)) return false;
     }
+    return true;
+}
 
     // BasicAttackIntent
     inline bool Unpack(const uint8_t* d, size_t& o, size_t M, BasicAttackIntentMsg& m) {

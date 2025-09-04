@@ -25,7 +25,6 @@
 #include "../RiftNet/utilities/TimerResolution/TimerResolution.hpp"
 
 // IMPORTANT: do NOT include the S2C dispatcher .cpp here; we hand-decode S2C frames.
-// #include "../RiftHandler/include/net/Wire_Dispatch_Client.hpp"
 
 // C2S message defs
 #include "../RiftHandler/src/core/c2s_messages/c2s_messages.hpp"
@@ -54,12 +53,12 @@ struct WireHeaderRFH_Legacy {
 
 static constexpr uint32_t RFH_MAGIC = 0x01484652u;
 
-// Minimal transform container for rendering
-struct MiniT { float px{}, py{}, pz{}, yaw{}; };
+// Minimal transform+stats for rendering  // NEW: add hp/will bytes
+struct MiniT { float px{}, py{}, pz{}, yaw{}; uint8_t hp_byte{ 0 }, will_byte{ 0 }; };
 
 // Token bucket for input rate-limit
 struct TokenBucket {
-    double rate_per_s{ 30.0 }, burst{ 4.0 }, tokens{ 1.0 };
+    double rate_per_s{ 15.0 }, burst{ 4.0 }, tokens{ 1.0 };
     std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
     bool consume(double n = 1.0) {
         auto now = std::chrono::steady_clock::now();
@@ -83,86 +82,88 @@ struct ClientState {
 
     TokenBucket send_limiter;
     uint32_t input_seq{ 0 };
+
+    // cooldowns (ms)
+    uint64_t next_riftstep_ms{ 0 };
+    uint64_t next_melee_ms{ 0 };
+    uint64_t next_proj_ms{ 0 };
 };
 
-// Pack to wire + send (uses the canonical pack bridge via RiftHandler::Pack)
+// Small helpers (header logging & endian)
+static inline uint16_t rd16(const uint8_t* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
+static inline uint32_t rd32(const uint8_t* p) { return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24); }
+template<class Msg>
+static void LogTxHeader(const std::vector<uint8_t>& out) {
+    if (out.size() >= 8) {
+        const uint16_t kind = rd16(out.data() + 0);
+        const uint16_t ver = rd16(out.data() + 2);
+        const uint32_t len = rd32(out.data() + 4);
+        RF_NETWORK_INFO("[TX {}] kind=0x{:04X} ver={} len={}",
+            typeid(Msg).name(), (unsigned)kind, (unsigned)ver, (unsigned)len);
+    }
+    else if (out.size() >= 12) { // legacy
+        const uint32_t magic = rd32(out.data() + 0);
+        const uint16_t ver = rd16(out.data() + 4);
+        const uint16_t kind = rd16(out.data() + 6);
+        const uint32_t pay = rd32(out.data() + 8);
+        RF_NETWORK_INFO("[TX-LEG {}] magic=0x{:08X} kind=0x{:04X} ver={} payload={}",
+            typeid(Msg).name(), (unsigned)magic, (unsigned)kind, (unsigned)ver, (unsigned)pay);
+    }
+    else {
+        RF_NETWORK_INFO("[TX {}] len={} (too short to parse header)", typeid(Msg).name(), (unsigned)out.size());
+    }
+}
+
+// Pack to wire + send
 template<class Msg>
 bool pack_and_send(RiftClientHandle h, const Msg& m) {
     if (!h) return false;
     std::vector<uint8_t> out; out.reserve(128);
-    ::RiftHandler::Pack(out, m); // writes 3-field RFH header + payload
+    ::RiftHandler::Pack(out, m);
     if (out.empty()) return false;
-    rift_client_send(h, out.data(), static_cast<uint32_t>(out.size()));
+    LogTxHeader<Msg>(out);
+    rift_client_send(h, out.data(), (uint32_t)out.size());
     return true;
 }
 
 // ── header parsing helpers
-
 struct ParsedHeader {
     bool ok = false;
     uint16_t kind = 0, version = 0;
     uint32_t length = 0;
     size_t   body_off = 0;
 };
+static inline uint16_t le16(const uint8_t* p) { return (uint16_t)p[0] | (uint16_t(p[1]) << 8); }
+static inline uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24); }
 
-static inline uint16_t le16(const uint8_t* p) {
-    return (uint16_t)p[0] | (uint16_t(p[1]) << 8);
-}
-static inline uint32_t le32(const uint8_t* p) {
-    return (uint32_t)p[0] | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
-}
-
-// one-time hexdump if header still can’t be parsed (to diagnose)
 static void HexdumpOnce(const uint8_t* data, size_t len, const char* tag) {
-    static bool dumped = false;
-    if (dumped) return;
-    dumped = true;
-    char line[256];
-    size_t n = (len < 32 ? len : 32);
-    int off = 0;
+    static bool dumped = false; if (dumped) return; dumped = true;
+    char line[256]; size_t n = (len < 32 ? len : 32); int off = 0;
     off += std::snprintf(line + off, sizeof(line) - off, "%s first %u bytes: ", tag, (unsigned)n);
     for (size_t i = 0; i < n && off < (int)sizeof(line) - 3; ++i) {
         off += std::snprintf(line + off, sizeof(line) - off, "%02X ", (unsigned)data[i]);
     }
     RF_NETWORK_DEBUG("{}", line);
 }
-
-// Try: new 3-field header (kind:u16, version:u16, length:u32), then legacy magic as fallback.
 static ParsedHeader TryParseHeaderBoth(const uint8_t* data, size_t len) {
     ParsedHeader ph;
-
-    // 1) New 3-field header (8 bytes)
     if (len >= 8) {
         const uint16_t kind = le16(data + 0);
         const uint16_t version = le16(data + 2);
         const uint32_t length = le32(data + 4);
-
         if (version == 1 && (8ull + (uint64_t)length) <= (uint64_t)len) {
-            ph.ok = true;
-            ph.kind = kind;
-            ph.version = version;
-            ph.length = length;
-            ph.body_off = 8;
-            return ph;
+            ph.ok = true; ph.kind = kind; ph.version = version; ph.length = length; ph.body_off = 8; return ph;
         }
     }
-
-    // 2) Legacy 12-byte header with magic 0x01484652 ('RFH'+0x01)
     if (len >= 12) {
         const uint32_t magic = le32(data + 0);
         const uint16_t version = le16(data + 4);
         const uint16_t kind = le16(data + 6);
         const uint32_t payload = le32(data + 8);
         if (magic == RFH_MAGIC && (12ull + (uint64_t)payload) <= (uint64_t)len) {
-            ph.ok = true;
-            ph.kind = kind;
-            ph.version = version;
-            ph.length = payload;
-            ph.body_off = 12;
-            return ph;
+            ph.ok = true; ph.kind = kind; ph.version = version; ph.length = payload; ph.body_off = 12; return ph;
         }
     }
-
     HexdumpOnce(data, len, "[ParseHeaderFail]");
     return ph;
 }
@@ -176,12 +177,10 @@ static void OnClientEvent(const RiftEvent* ev, void* user) {
         RF_NETWORK_INFO("Client connected.");
         st->connected.store(true, std::memory_order_release);
         break;
-
     case RIFT_EVENT_CLIENT_DISCONNECTED:
         RF_NETWORK_INFO("Client disconnected.");
         st->connected.store(false, std::memory_order_release);
         break;
-
     case RIFT_EVENT_PACKET_RECEIVED: {
         const RiftPacket& p = ev->data.packet;
         if (p.size == 0 || !p.data) break;
@@ -193,7 +192,7 @@ static void OnClientEvent(const RiftEvent* ev, void* user) {
     }
 }
 
-// Snapshot payload decoder (18 + N * 22 layout)
+// Snapshot payload decoder (18 + N * 22 layout)  // NEW: read anim_state as HP/Will bytes
 static bool DecodeS2CSnapshotBody(const uint8_t* body, size_t blen,
     std::unordered_map<uint32_t, MiniT>& out_map) {
     if (blen < 18) return false;
@@ -204,13 +203,18 @@ static bool DecodeS2CSnapshotBody(const uint8_t* body, size_t blen,
     out_map.clear();
     const uint8_t* p = body + 18;
     for (uint16_t i = 0; i < count; ++i, p += 22) {
-        uint32_t id; float px, py, pz, yaw;
+        uint32_t id; float px, py, pz, yaw; uint16_t anim16;
         std::memcpy(&id, p + 0, 4);
         std::memcpy(&px, p + 4, 4);
         std::memcpy(&py, p + 8, 4);
         std::memcpy(&pz, p + 12, 4);
         std::memcpy(&yaw, p + 16, 4);
-        out_map[id] = MiniT{ px, py, pz, yaw };
+        std::memcpy(&anim16, p + 20, 2);
+
+        const uint8_t hp = uint8_t(anim16 >> 8);
+        const uint8_t will = uint8_t(anim16 & 0xFF);
+
+        out_map[id] = MiniT{ px, py, pz, yaw, hp, will };
     }
     return true;
 }
@@ -243,8 +247,7 @@ static void DrainAndDecode(ClientState& st) {
         // JOIN_SUCCESS?
         if (kind_enum == RWire::Kind::S2C_JoinSuccess) {
             if (blen >= 4) {
-                uint32_t assigned{};
-                std::memcpy(&assigned, body + 0, 4);
+                uint32_t assigned{}; std::memcpy(&assigned, body + 0, 4);
                 st.my_entity_id.store(assigned, std::memory_order_release);
                 RF_NETWORK_INFO("[JOIN_SUCCESS] assigned_player_id={}",
                     static_cast<unsigned>(assigned));
@@ -281,17 +284,62 @@ static void DrainAndDecode(ClientState& st) {
     }
 }
 
-// Render: simple top-down (Z is up → draw XY)
+// UI helpers — simple bars (no TTF)
+static void DrawRect(SDL_Renderer* R, int x, int y, int w, int h, uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) {
+    SDL_SetRenderDrawColor(R, r, g, b, a);
+    SDL_Rect rc{ x, y, w, h }; SDL_RenderFillRect(R, &rc);
+}
+static void DrawBar(SDL_Renderer* R, int x, int y, int w, int h, uint8_t value, uint8_t r, uint8_t g, uint8_t b) {
+    DrawRect(R, x, y, w, h, 30, 30, 30);             // background
+    const int fill = (int)((w * value) / 255);
+    if (fill > 0) DrawRect(R, x, y, fill, h, r, g, b); // fill
+    SDL_SetRenderDrawColor(R, 10, 10, 10, 255);        // border
+    SDL_Rect br{ x, y, w, h }; SDL_RenderDrawRect(R, &br);
+}
+
+static void DrawSweepCone(SDL_Renderer* R, int cx, int cy, const MiniT& me, float ppu) {
+    const float range_m = 2.5f;
+    const float half_ang = 0.61f; // ~35°
+    const int x0 = cx + int(me.px * ppu);
+    const int y0 = cy - int(me.py * ppu);
+
+    const int segs = 20;
+    SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(R, 255, 220, 80, 70);
+
+    for (int i = 0; i < segs; ++i) {
+        const float a0 = me.yaw - half_ang + (2.f * half_ang) * (float(i) / segs);
+        const float a1 = me.yaw - half_ang + (2.f * half_ang) * (float(i + 1) / segs);
+
+        // Use FORWARD basis: (-sin, +cos)
+        const float dx0 = -std::sin(a0), dy0 = std::cos(a0);
+        const float dx1 = -std::sin(a1), dy1 = std::cos(a1);
+
+        const int x1 = x0 + int(dx0 * range_m * ppu);
+        const int y1 = y0 - int(dy0 * range_m * ppu);
+        const int x2 = x0 + int(dx1 * range_m * ppu);
+        const int y2 = y0 - int(dy1 * range_m * ppu);
+
+        SDL_RenderDrawLine(R, x0, y0, x1, y1);
+        SDL_RenderDrawLine(R, x1, y1, x2, y2);
+        SDL_RenderDrawLine(R, x2, y2, x0, y0);
+    }
+}
+
+// Render: top-down + per-entity bars + HUD  // NEW
 static void Render(SDL_Renderer* R, const ClientState& st, int W, int H, float ppu) {
     SDL_SetRenderDrawColor(R, 10, 12, 14, 255);
     SDL_RenderClear(R);
 
+    // axes
     SDL_SetRenderDrawColor(R, 40, 40, 40, 255);
     int cx = W / 2, cy = H / 2;
     SDL_RenderDrawLine(R, 0, cy, W, cy);
     SDL_RenderDrawLine(R, cx, 0, cx, H);
 
     const uint32_t mine = st.my_entity_id.load(std::memory_order_acquire);
+
+    // draw entities
     for (const auto& kv : st.entities) {
         const uint32_t id = kv.first;
         const MiniT& t = kv.second;
@@ -300,10 +348,39 @@ static void Render(SDL_Renderer* R, const ClientState& st, int W, int H, float p
 
         if (id == mine) SDL_SetRenderDrawColor(R, 255, 230, 120, 255);
         else            SDL_SetRenderDrawColor(R, 180, 220, 255, 255);
-
+        if (mine) {
+            auto it = st.entities.find(mine);
+            if (it != st.entities.end()) {
+                DrawSweepCone(R, cx, cy, it->second, ppu);
+            }
+        }
         SDL_Rect r{ x - 3, y - 3, 6, 6 };
         SDL_RenderFillRect(R, &r);
+
+        // HP/Will bars above the entity
+        const int bw = 32, bh = 4, pad = 1;
+        const int bx = x - bw / 2;
+        int by = y - 12;
+        DrawBar(R, bx, by, bw, bh, t.hp_byte, 200, 60, 60);   // HP red
+        by += bh + pad;
+        DrawBar(R, bx, by, bw, bh, t.will_byte, 60, 200, 200); // Will cyan
     }
+
+    // HUD (top-left): my HP/Will big bars
+    if (mine) {
+        auto it = st.entities.find(mine);
+        if (it != st.entities.end()) {
+            const MiniT& me = it->second;
+            const int baseX = 16, baseY = 16, w = 240, h = 12, gap = 6;
+
+            // panel
+            DrawRect(R, baseX - 8, baseY - 8, w + 16, 2 * h + gap + 16, 18, 20, 22);
+
+            DrawBar(R, baseX, baseY, w, h, me.hp_byte, 220, 80, 80);   // HP
+            DrawBar(R, baseX, baseY + h + gap, w, h, me.will_byte, 80, 220, 220); // Will
+        }
+    }
+
     SDL_RenderPresent(R);
 }
 
@@ -346,7 +423,6 @@ static void SendPing(ClientState& st) {
 }
 
 static void SendMovement(ClientState& st, float strafe, float forward, float yawDir) {
-    // Schema uses vectors; populate explicitly (Z up → forward on +Y).
     C2S::MovementInputMsg m{};
     m.client_timestamp_ms = static_cast<uint64_t>(SDL_GetTicks64());
     m.input_sequence = ++st.input_seq;
@@ -363,10 +439,49 @@ static void SendMovement(ClientState& st, float strafe, float forward, float yaw
     if (yawDir != 0.0f) {
         C2S::TurnIntentMsg t{};
         t.client_timestamp_ms = static_cast<uint64_t>(SDL_GetTicks64());
-        t.turn_delta_degrees = 10.0f * yawDir; // small per-press step
+        t.turn_delta_degrees = 5.0f * yawDir;
         (void)pack_and_send(st.handle, t);
         RF_NETWORK_DEBUG("[TX Turn] ddeg={}", t.turn_delta_degrees);
     }
+}
+
+// Helper: get my transform if available
+static bool GetMyMiniT(const ClientState& st, MiniT& out) {
+    const uint32_t id = st.my_entity_id.load(std::memory_order_acquire);
+    if (id == 0) return false;
+    auto it = st.entities.find(id);
+    if (it == st.entities.end()) return false;
+    out = it->second;
+    return true;
+}
+
+// NEW: RiftStep / Melee / Projectile inputs unchanged
+static C2S::RiftStepDirectionalIntent ComputeRiftIntent(bool w, bool a, bool s, bool d) {
+    using I = C2S::RiftStepDirectionalIntent;
+    const int sum = (w ? 1 : 0) + (a ? 1 : 0) + (s ? 1 : 0) + (d ? 1 : 0);
+    if (sum == 1) { if (w) return I::Intentional_Forward; if (s) return I::Intentional_Backward; if (a) return I::Intentional_Left; if (d) return I::Intentional_Right; }
+    return I::Default_Backward;
+}
+static void SendRiftStep(ClientState& st, C2S::RiftStepDirectionalIntent intent) {
+    C2S::RiftStepActivationMsg m{}; m.client_timestamp_ms = static_cast<uint64_t>(SDL_GetTicks64()); m.directional_intent = intent;
+    (void)pack_and_send(st.handle, m); RF_NETWORK_INFO("[TX RiftStep] intent={}", (int)intent);
+}
+static void SendMeleeAttack(ClientState& st) {
+    MiniT me{}; if (!GetMyMiniT(st, me)) return;
+    const float dirx = -std::sin(me.yaw), diry = std::cos(me.yaw);
+    C2S::BasicAttackIntentMsg m{}; m.client_timestamp_ms = static_cast<uint64_t>(SDL_GetTicks64());
+    m.aim_direction.x = dirx; m.aim_direction.y = diry; m.aim_direction.z = 0.0f;
+    m.source_entity_id = st.my_entity_id.load(std::memory_order_acquire); m.target_entity_id = 0;
+    (void)pack_and_send(st.handle, m);
+}
+static void SendProjectileAttack(ClientState& st) {
+    MiniT me{}; if (!GetMyMiniT(st, me)) return;
+    const float dirx = -std::sin(me.yaw), diry = std::cos(me.yaw);
+    const float range = 20.0f;
+    C2S::UseAbilityMsg u{}; u.client_timestamp_ms = static_cast<uint64_t>(SDL_GetTicks64());
+    u.ability_id = 1; u.target_entity_id = 0;
+    u.target_position.x = me.px + dirx * range; u.target_position.y = me.py + diry * range; u.target_position.z = me.pz;
+    (void)pack_and_send(st.handle, u);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -384,16 +499,13 @@ int main(int argc, char** argv) {
     st.send_limiter.burst = 8.0;
 
     // Bring up Rift client
-    RiftClientConfig cfg{};
-    cfg.event_callback = &OnClientEvent;
-    cfg.user_data = &st;
+    RiftClientConfig cfg{}; cfg.event_callback = &OnClientEvent; cfg.user_data = &st;
     st.handle = rift_client_create(&cfg);
     if (!st.handle) { std::cerr << "rift_client_create failed\n"; return 1; }
 
     if (rift_client_connect(st.handle, host, port) != RIFT_SUCCESS) {
         std::cerr << "connect failed to " << host << ":" << port << "\n";
-        rift_client_destroy(st.handle);
-        return 2;
+        rift_client_destroy(st.handle); return 2;
     }
     std::cout << "Connecting to " << host << ":" << port << " ...\n";
     while (!st.connected.load(std::memory_order_acquire)) std::this_thread::sleep_for(10ms);
@@ -410,7 +522,7 @@ int main(int argc, char** argv) {
     }
 
     const int W = 1024, H = 768;
-    SDL_Window* win = SDL_CreateWindow("RiftTestClient — 2D (RWire, Z-up, WASD+QE)",
+    SDL_Window* win = SDL_CreateWindow("RiftTestClient — 2D (UI: HP/Will, WASD+QE, Space=Rift, R=Melee, T=Proj)",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, W, H, SDL_WINDOW_SHOWN);
     SDL_Renderer* rnd = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!win || !rnd) {
@@ -436,20 +548,42 @@ int main(int argc, char** argv) {
             if (e.type == SDL_QUIT) running = false;
             if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP)) {
                 const bool down = (e.type == SDL_KEYDOWN);
-                switch (e.key.keysym.sym) {
-                case SDLK_ESCAPE: if (down) running = false; break;
-                case SDLK_w: keyW = down; break;
-                case SDLK_a: keyA = down; break;
-                case SDLK_s: keyS = down; break;
-                case SDLK_d: keyD = down; break;
-                case SDLK_q: keyQ = down; break;
-                case SDLK_e: keyE = down; break;
-                default: break;
+                const SDL_Keycode k = e.key.keysym.sym;
+
+                if (k == SDLK_w) keyW = down;
+                else if (k == SDLK_a) keyA = down;
+                else if (k == SDLK_s) keyS = down;
+                else if (k == SDLK_d) keyD = down;
+                else if (k == SDLK_q) keyQ = down;
+                else if (k == SDLK_e) keyE = down;
+                else if (k == SDLK_ESCAPE && down) running = false;
+
+                if (down) {
+                    const uint64_t now = SDL_GetTicks64();
+                    if (k == SDLK_SPACE) {
+                        if (now >= st.next_riftstep_ms) {
+                            auto intent = ComputeRiftIntent(keyW, keyA, keyS, keyD);
+                            SendRiftStep(st, intent);
+                            st.next_riftstep_ms = now + 350;
+                        }
+                    }
+                    else if (k == SDLK_r) {
+                        if (now >= st.next_melee_ms) {
+                            SendMeleeAttack(st);
+                            st.next_melee_ms = now + 175;
+                        }
+                    }
+                    else if (k == SDLK_t) {
+                        if (now >= st.next_proj_ms) {
+                            SendProjectileAttack(st);
+                            st.next_proj_ms = now + 300;
+                        }
+                    }
                 }
             }
         }
 
-        // Drain network → my EID + snapshots + pongs
+        // Drain network
         DrainAndDecode(st);
 
         // keepalive ping every ~2s
@@ -464,9 +598,7 @@ int main(int argc, char** argv) {
         if (keyA) strafe += 1.f;
         if (keyQ) yawDir += 1.f;   // left
         if (keyE) yawDir -= 1.f;   // right
-        strafe = clamp1(strafe);
-        forward = clamp1(forward);
-        yawDir = clamp1(yawDir);
+        strafe = clamp1(strafe); forward = clamp1(forward); yawDir = clamp1(yawDir);
 
         if ((strafe || forward || yawDir) && st.send_limiter.consume(1.0)) {
             SendMovement(st, strafe, forward, yawDir);

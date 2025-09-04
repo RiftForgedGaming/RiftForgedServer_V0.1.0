@@ -46,7 +46,7 @@ namespace RF {
         int32_t   will{ 100 };       // "MP"
         int32_t   maxWill{ 100 };
 		int32_t   level{ 0 }; // Every non-RiftForged or non-VAELITH entity should be level 0 and changed from there
-        int32_t   strength{ 10 };
+        int32_t   strength{ 10 };   
         int32_t   dexterity{ 10 };
         int32_t   willpower{ 10 };
 		bool 	isAlive{ true };

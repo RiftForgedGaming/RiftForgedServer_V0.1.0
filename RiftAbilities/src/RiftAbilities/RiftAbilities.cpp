@@ -4,6 +4,7 @@
 // Ability impls
 #include "../core/player/riftstep/riftstep.hpp"
 #include "../core/player/solar/L1_Solar_Burst/SolarBurst.hpp"
+#include "../core/basic/BasicAttack.hpp"
 
 // ---- S2C packing (include order matters) ----
 #include "src/core/s2c_messages/s2c_messages.hpp"
@@ -14,17 +15,10 @@
 
 #include <algorithm>
 #include <cmath>
-#include <type_traits> // for static_assert
+#include <type_traits>
 
 namespace RiftAbilities {
 
-    // Make sure we're seeing the right struct (enum in the 3rd field)
-    static_assert(std::is_same_v<
-        decltype(RiftHandler::S2C::S2C_AbilityFailedMsg{}.reason),
-        RiftHandler::S2C::AbilityFailureReason > ,
-        "AbilityFailedMsg.reason type mismatch (check includes/versions)");
-
-    // ---------- helpers ----------
     static inline ::RiftHandler::Shared::Vec3 norm_or_zero(::RiftHandler::Shared::Vec3 v) {
         const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
         if (len < 1e-6f) return { 0,0,0 };
@@ -54,7 +48,7 @@ namespace RiftAbilities {
 
         ::RiftHandler::Shared::Vec3 dir = dirIn;
         if (std::abs(dir.x) + std::abs(dir.y) + std::abs(dir.z) < 1e-6f) {
-            // Z-up: forward from yaw
+            // Z-up forward from yaw
             dir.x = std::sin(t.yaw);
             dir.y = std::cos(t.yaw);
             dir.z = 0.f;
@@ -66,8 +60,9 @@ namespace RiftAbilities {
         };
         auto R = Execute(ctx);
 
+        // Emit S2C_RiftStepInitiated (matches s2c_messages.hpp + server_s2c_pack_shims.hpp)
         ::RiftHandler::S2C::S2C_RiftStepInitiatedMsg out{};
-        out.instigator_entity_id = eid.v;
+        out.instigator_entity_id = static_cast<uint64_t>(eid.v);
         out.actual_start_position = { R.from.x,  R.from.y,  R.from.z };
         out.calculated_target_position = { R.to.x,    R.to.y,    R.to.z };
         out.actual_final_position = { R.final.x, R.final.y, R.final.z };
@@ -75,8 +70,10 @@ namespace RiftAbilities {
         out.start_vfx_id = "rift_start";
         out.travel_vfx_id = "rift_travel";
         out.end_vfx_id = "rift_end";
-        out.entry_effect_ids = {};
-        out.exit_effect_ids = {};
+
+        // optional cosmetic effects (empty by default)
+        out.entry_effects.clear();
+        out.exit_effects.clear();
 
         std::vector<uint8_t> bytes;
         ::RiftHandler::Pack(bytes, out);
@@ -87,10 +84,9 @@ namespace RiftAbilities {
     void Module::on_solar_burst(uint32_t conn) {
         RF::EntityID eid{};
         if (!bus_.conn_to_player(conn, eid)) {
-            // Could not resolve player for this connection → fail fast so UI can beep.
             ::RiftHandler::S2C::S2C_AbilityFailedMsg fail{};
-            fail.player_id = std::nullopt; // unknown here
-            fail.ability_id = 0u;           // TODO(brinn): wire your AbilityIds here
+            fail.player_id = std::nullopt;
+            fail.ability_id = 0u;
             fail.reason = ::RiftHandler::S2C::AbilityFailureReason::INVALID_TARGET;
             fail.instigator_entity_id = 0u;
             fail.source_entity_id = 0u;
@@ -109,7 +105,33 @@ namespace RiftAbilities {
             /*selfImmunity*/  true
         };
         (void)SolarBurst::Execute(ctx);
-        // Success path currently relies on snapshots for visual state change.
-        // Add an S2C "SolarBurstTriggered" later if you want guaranteed client VFX.
+        // Visuals currently rely on snapshots; add a dedicated S2C later if desired.
     }
+
+    // ---------- Basic Attack ----------
+    void Module::on_basic_attack(uint32_t conn) {
+        RF::EntityID eid{};
+        if (!bus_.conn_to_player(conn, eid)) return;
+
+        RF::Transform t{}; if (!state_.get_transform(eid, t)) return;
+
+        // Z-up forward from yaw
+        ::RiftHandler::Shared::Vec3 fwd{ std::sin(t.yaw), std::cos(t.yaw), 0.0f };
+        ::RiftHandler::Shared::Vec3 origin{ t.px, t.py, t.pz + 0.9f };
+
+        using namespace RiftAbilities::Player::Combat::BasicAttack;
+        ExecuteContext ctx{
+            state_,
+            phys_,
+            eid,
+            origin,
+            fwd,
+            /*range*/   3.0f,
+            /*damage*/ 10.0f,
+            /*impulse*/ 3.0f,
+            /*ignoreSelf*/ true
+        };
+        (void)Execute(ctx);
+    }
+
 } // namespace RiftAbilities

@@ -113,7 +113,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifthandler\;C:\users\brinn\riftforged\riftstate\include\RiftState;C:\users\brinn\riftforged\RiftPhys\include;C:\users\brinn\riftforged\;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifthandler\;C:\users\brinn\riftforged\riftstate\include\RiftState;C:\users\brinn\riftforged\RiftPhys\include;C:\users\brinn\riftforged\;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;C:\users\brinn\riftforged\riftstate;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>

@@ -1,14 +1,4 @@
-// =============================================================
-// RFH WIRE: Endian normalization + versioned headers + serializers
-//
-// Drop-in: add this file to your build. It does NOT change any
-// existing member Pack/Unpack; instead it provides *wire* helpers
-// that normalize endianness and add a versioned header.
-//
-// You can start migrating callsites from raw `Pack(...)` to
-// `Wire::Pack(out, msg)` and similarly for `Wire::Unpack(...)`.
-// =============================================================
-
+// File: src/core/serialization/rfh_wire_endian_and_serializers.cpp
 #include "pch.h"
 #include <cstdint>
 #include <vector>
@@ -18,10 +8,9 @@
 #if __has_include(<bit>)
 #include <bit>
 #endif
-#include "../s2c_messages/s2c_messages.hpp"
-#include "../c2s_messages/c2s_messages.hpp"
+
+#include "../common_types/common_types.hpp"
 #include "rfh_wire_endian_and_serializers.hpp"
-#include "rfh_wire_core.hpp"
 
 namespace RiftHandler::Wire {
 
@@ -69,15 +58,15 @@ namespace RiftHandler::Wire {
     // -------- Pack scalars --------
     void PackScalarLE(std::vector<uint8_t>& out, uint8_t v) { out.push_back(v); }
     void PackScalarLE(std::vector<uint8_t>& out, int8_t v) { out.push_back(static_cast<uint8_t>(v)); }
-    void PackScalarLE(std::vector<uint8_t>& out, uint16_t v) { auto le = detail::to_le<uint16_t>(v); const uint8_t* p = reinterpret_cast<const uint8_t*>(&le); out.insert(out.end(), p, p + 2); }
-    void PackScalarLE(std::vector<uint8_t>& out, uint32_t v) { auto le = detail::to_le<uint32_t>(v); const uint8_t* p = reinterpret_cast<const uint8_t*>(&le); out.insert(out.end(), p, p + 4); }
-    void PackScalarLE(std::vector<uint8_t>& out, uint64_t v) { auto le = detail::to_le<uint64_t>(v); const uint8_t* p = reinterpret_cast<const uint8_t*>(&le); out.insert(out.end(), p, p + 8); }
+    void PackScalarLE(std::vector<uint8_t>& out, uint16_t v) { auto le = detail::to_le<uint16_t>(v); const auto* p = reinterpret_cast<const uint8_t*>(&le); out.insert(out.end(), p, p + 2); }
+    void PackScalarLE(std::vector<uint8_t>& out, uint32_t v) { auto le = detail::to_le<uint32_t>(v); const auto* p = reinterpret_cast<const uint8_t*>(&le); out.insert(out.end(), p, p + 4); }
+    void PackScalarLE(std::vector<uint8_t>& out, uint64_t v) { auto le = detail::to_le<uint64_t>(v); const auto* p = reinterpret_cast<const uint8_t*>(&le); out.insert(out.end(), p, p + 8); }
     void PackScalarLE(std::vector<uint8_t>& out, int16_t v) { PackScalarLE(out, static_cast<uint16_t>(v)); }
     void PackScalarLE(std::vector<uint8_t>& out, int32_t v) { PackScalarLE(out, static_cast<uint32_t>(v)); }
     void PackScalarLE(std::vector<uint8_t>& out, int64_t v) { PackScalarLE(out, static_cast<uint64_t>(v)); }
     void PackScalarLE(std::vector<uint8_t>& out, float v) { PackScalarLE(out, detail::f32_to_bits(v)); }
     void PackScalarLE(std::vector<uint8_t>& out, double v) { PackScalarLE(out, detail::f64_to_bits(v)); }
-    void PackBoolLE(std::vector<uint8_t>& out, bool b) { out.push_back(b ? 1 : 0); }
+    void PackBoolLE(std::vector<uint8_t>& out, bool b) { out.push_back(b ? 1u : 0u); }
 
     // -------- Unpack scalars --------
     bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, uint8_t& v) { if (off + 1 > max) return false; v = data[off++]; return true; }
@@ -90,13 +79,14 @@ namespace RiftHandler::Wire {
     bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, int64_t& v) { uint64_t t; if (!UnpackScalarLE(data, off, max, t)) return false; v = static_cast<int64_t>(t); return true; }
     bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, float& v) { uint32_t t; if (!UnpackScalarLE(data, off, max, t)) return false; v = detail::f32_from_bits(t); return true; }
     bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, double& v) { uint64_t t; if (!UnpackScalarLE(data, off, max, t)) return false; v = detail::f64_from_bits(t); return true; }
-    bool UnpackBoolLE(const uint8_t* data, size_t& off, size_t max, bool& b) { if (off + 1 > max) return false; b = data[off++] != 0; return true; }
+    bool UnpackBoolLE(const uint8_t* data, size_t& off, size_t max, bool& b) { if (off + 1 > max) return false; b = (data[off++] != 0); return true; }
 
     // -------- Strings --------
     void PackStringLE(std::vector<uint8_t>& out, const std::string& s) {
         PackScalarLE(out, static_cast<uint32_t>(s.size()));
         if (!s.empty()) out.insert(out.end(), s.begin(), s.end());
     }
+
     bool UnpackStringLE(const uint8_t* data, size_t& off, size_t max, std::string& s) {
         uint32_t n = 0; if (!UnpackScalarLE(data, off, max, n)) return false;
         if (off + n > max) return false;
@@ -107,8 +97,11 @@ namespace RiftHandler::Wire {
 
     // -------- Vec/Quat --------
     void PackVec3LE(std::vector<uint8_t>& out, const Vec3& v) {
-        PackScalarLE(out, v.x); PackScalarLE(out, v.y); PackScalarLE(out, v.z);
+        PackScalarLE(out, v.x);
+        PackScalarLE(out, v.y);
+        PackScalarLE(out, v.z);
     }
+
     bool UnpackVec3LE(const uint8_t* data, size_t& off, size_t max, Vec3& v) {
         return UnpackScalarLE(data, off, max, v.x)
             && UnpackScalarLE(data, off, max, v.y)
@@ -116,8 +109,12 @@ namespace RiftHandler::Wire {
     }
 
     void PackQuatLE(std::vector<uint8_t>& out, const Quaternion& q) {
-        PackScalarLE(out, q.x); PackScalarLE(out, q.y); PackScalarLE(out, q.z); PackScalarLE(out, q.w);
+        PackScalarLE(out, q.x);
+        PackScalarLE(out, q.y);
+        PackScalarLE(out, q.z);
+        PackScalarLE(out, q.w);
     }
+
     bool UnpackQuatLE(const uint8_t* data, size_t& off, size_t max, Quaternion& q) {
         return UnpackScalarLE(data, off, max, q.x)
             && UnpackScalarLE(data, off, max, q.y)
@@ -125,4 +122,4 @@ namespace RiftHandler::Wire {
             && UnpackScalarLE(data, off, max, q.w);
     }
 
-} // namespace Wire
+} // namespace RiftHandler::Wire

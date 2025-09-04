@@ -1,3 +1,4 @@
+// File: src/core/serialization/rfh_wire_endian_and_serializers.hpp
 #pragma once
 #include <cstdint>
 #include <cstddef>
@@ -6,22 +7,24 @@
 #include <type_traits>
 #include <vector>
 
-// Adjust include path if needed:
-#include "../common_types/common_types.hpp"
-using namespace RiftHandler::Shared;
+#include "../common_types/common_types.hpp" // Vec3, Quaternion
+
 namespace RiftHandler::Wire {
 
+    // Bring math types into scope for the helpers below.
+    using RiftHandler::Shared::Vec3;
+    using RiftHandler::Shared::Quaternion;
+
     // -----------------------------
-    // Endian helpers (little-endian wire format) — declarations + templates
+    // Endian helpers (declarations + small templates)
     // -----------------------------
     namespace detail {
-        // Implemented in .cpp
+        // Implemented in the .cpp
         bool     host_is_le();
         uint16_t bswap16(uint16_t v);
         uint32_t bswap32(uint32_t v);
         uint64_t bswap64(uint64_t v);
 
-        // Explicit specializations we actually use
         template<class T> T to_le(T v);
         template<> inline uint16_t to_le<uint16_t>(uint16_t v) { return host_is_le() ? v : bswap16(v); }
         template<> inline uint32_t to_le<uint32_t>(uint32_t v) { return host_is_le() ? v : bswap32(v); }
@@ -29,7 +32,7 @@ namespace RiftHandler::Wire {
 
         template<class T> inline T from_le(T v) { return to_le<T>(v); }
 
-        // Implemented in .cpp
+        // Implemented in the .cpp
         uint32_t f32_to_bits(float f);
         float    f32_from_bits(uint32_t u);
         uint64_t f64_to_bits(double d);
@@ -64,18 +67,19 @@ namespace RiftHandler::Wire {
     bool UnpackBoolLE(const uint8_t* data, size_t& off, size_t max, bool& b);
 
     // -----------------------------
-    // Enums — templates must stay in header
+    // Enums — header-only (SFINAE restrict to enum types)
     // -----------------------------
+
     template<class E>
     inline void PackEnumLE(std::vector<uint8_t>& out, E e) {
-        static_assert(std::is_enum_v<E>);
+        static_assert(std::is_enum_v<E>, "PackEnumLE requires an enum type");
         using U = std::underlying_type_t<E>;
         PackScalarLE(out, static_cast<U>(e));
     }
 
     template<class E>
     inline bool UnpackEnumLE(const uint8_t* data, size_t& off, size_t max, E& e) {
-        static_assert(std::is_enum_v<E>);
+        static_assert(std::is_enum_v<E>, "UnpackEnumLE requires an enum type");
         using U = std::underlying_type_t<E>;
         U u{};
         if (!UnpackScalarLE(data, off, max, u)) return false;
@@ -83,6 +87,59 @@ namespace RiftHandler::Wire {
         return true;
     }
 
+    inline void PackEnumLE(std::vector<uint8_t>& out, RiftHandler::Shared::AnimState v) {
+        using A = RiftHandler::Shared::AnimState;
+        static_assert(std::is_trivially_copyable_v<A>, "AnimState must be trivially copyable");
+
+        if constexpr (sizeof(A) == 1) {
+            uint8_t u{};
+            std::memcpy(&u, &v, sizeof(u));
+            PackScalarLE(out, u);
+        }
+        else if constexpr (sizeof(A) == 2) {
+            uint16_t u{};
+            std::memcpy(&u, &v, sizeof(u));
+            PackScalarLE(out, u);
+        }
+        else if constexpr (sizeof(A) == 4) {
+            uint32_t u{};
+            std::memcpy(&u, &v, sizeof(u));
+            PackScalarLE(out, u);
+        }
+        else if constexpr (sizeof(A) == 8) {
+            uint64_t u{};
+            std::memcpy(&u, &v, sizeof(u));
+            PackScalarLE(out, u);
+        }
+        else {
+            static_assert(sizeof(A) == 1 || sizeof(A) == 2 || sizeof(A) == 4 || sizeof(A) == 8,
+                "Unsupported AnimState size");
+        }
+    }
+
+    inline bool UnpackEnumLE(const uint8_t* data, size_t& off, size_t max,
+        RiftHandler::Shared::AnimState& v) {
+        using A = RiftHandler::Shared::AnimState;
+        static_assert(std::is_trivially_copyable_v<A>, "AnimState must be trivially copyable");
+
+        if constexpr (sizeof(A) == 1) {
+            uint8_t u{};  if (!UnpackScalarLE(data, off, max, u)) return false; std::memcpy(&v, &u, sizeof(u)); return true;
+        }
+        else if constexpr (sizeof(A) == 2) {
+            uint16_t u{}; if (!UnpackScalarLE(data, off, max, u)) return false; std::memcpy(&v, &u, sizeof(u)); return true;
+        }
+        else if constexpr (sizeof(A) == 4) {
+            uint32_t u{}; if (!UnpackScalarLE(data, off, max, u)) return false; std::memcpy(&v, &u, sizeof(u)); return true;
+        }
+        else if constexpr (sizeof(A) == 8) {
+            uint64_t u{}; if (!UnpackScalarLE(data, off, max, u)) return false; std::memcpy(&v, &u, sizeof(u)); return true;
+        }
+        else {
+            static_assert(sizeof(A) == 1 || sizeof(A) == 2 || sizeof(A) == 4 || sizeof(A) == 8,
+                "Unsupported AnimState size");
+            return false;
+        }
+    }
     // -----------------------------
     // Strings — declarations (implemented in .cpp)
     // -----------------------------
@@ -98,22 +155,19 @@ namespace RiftHandler::Wire {
     bool UnpackQuatLE(const uint8_t* data, size_t& off, size_t max, Quaternion& q);
 
     // -----------------------------
-    // Generic vectors — templates must stay in header
-    // Expects T to either be trivially copyable, or have:
-    //   void Pack(std::vector<uint8_t>& out) const;
-    //   bool Unpack(const uint8_t* data, size_t& off, size_t max);
+    // Generic vectors — header-only
     // -----------------------------
     template<class T>
     inline void PackVectorLE(std::vector<uint8_t>& out, const std::vector<T>& v) {
         PackScalarLE(out, static_cast<uint32_t>(v.size()));
         if constexpr (std::is_trivially_copyable_v<T>) {
             if (!v.empty()) {
-                const uint8_t* p = reinterpret_cast<const uint8_t*>(v.data());
+                const auto* p = reinterpret_cast<const uint8_t*>(v.data());
                 out.insert(out.end(), p, p + v.size() * sizeof(T));
             }
         }
         else {
-            for (const auto& e : v) { e.Pack(out); }
+            for (const auto& e : v) e.Pack(out);
         }
     }
 
@@ -122,7 +176,7 @@ namespace RiftHandler::Wire {
         uint32_t n = 0; if (!UnpackScalarLE(data, off, max, n)) return false;
         v.clear(); v.reserve(n);
         if constexpr (std::is_trivially_copyable_v<T>) {
-            size_t bytes = size_t(n) * sizeof(T);
+            const size_t bytes = size_t(n) * sizeof(T);
             if (off + bytes > max) return false;
             v.resize(n);
             if (bytes) std::memcpy(v.data(), data + off, bytes);
@@ -138,4 +192,4 @@ namespace RiftHandler::Wire {
         return true;
     }
 
-} // namespace Wire
+} // namespace RiftHandler::Wire

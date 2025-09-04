@@ -40,8 +40,8 @@ namespace RiftNet::Protocol {
             constexpr float RTT_ALPHA = 0.125f;
             constexpr float RTT_BETA = 0.25f;
             constexpr float RTO_K = 3.0f;
-            constexpr float MIN_RTO_MS = 5.0f;   // was 100
-            constexpr float MAX_RTO_MS = 15.0f;  // was 3000
+            constexpr float MIN_RTO_MS = 5.0f;   // was 10
+            constexpr float MAX_RTO_MS = 7.5f;  // was 15
 
             if (state.isFirstRTTSample) {
                 state.smoothedRTT_ms = sampleRTT_ms;

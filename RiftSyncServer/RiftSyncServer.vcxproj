@@ -104,7 +104,7 @@
       <ConformanceMode>true</ConformanceMode>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\include\RiftState;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet\include\riftnet;C:\users\brinn\riftforged\RiftPhys\include;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet\include\riftnet;C:\users\brinn\riftforged\RiftPhys\include;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;C:\users\brinn\riftforged\RiftAbilities;C:\users\brinn\riftforged\riftworld;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
     </ClCompile>
@@ -112,7 +112,7 @@
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\Debug;C:\users\brinn\source\repos\RiftEncrypt\x64\debug;C:\users\brinn\source\repos\riftcompress\x64\debug;C:\Program Files\Git\vcpkg\installed\x64-windows-static\debug\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>RiftEventBus.lib;RiftTime.lib;RiftState.lib;RiftSnapshot.lib;RiftHandler.lib;RiftNet.lib;RiftEncrypt.lib;RiftCompress.lib;RiftPhys.lib;BulletDynamics_Debug.lib;BulletCollision_Debug.lib;BulletSoftBody_Debug.lib;Bullet2FileLoader_Debug.lib;Bullet3Collision_Debug.lib;Bullet3Common_Debug.lib;Bullet3Dynamics_Debug.lib;Bullet3Geometry_Debug.lib;BulletInverseDynamics_Debug.lib;LinearMath_Debug.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>RiftEventBus.lib;RiftTime.lib;RiftState.lib;RiftSnapshot.lib;RiftHandler.lib;RiftNet.lib;RiftEncrypt.lib;RiftCompress.lib;RiftPhys.lib;BulletDynamics_Debug.lib;BulletCollision_Debug.lib;BulletSoftBody_Debug.lib;Bullet2FileLoader_Debug.lib;Bullet3Collision_Debug.lib;Bullet3Common_Debug.lib;Bullet3Dynamics_Debug.lib;Bullet3Geometry_Debug.lib;BulletInverseDynamics_Debug.lib;LinearMath_Debug.lib;RiftWorld.lib;RiftAbilities.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">

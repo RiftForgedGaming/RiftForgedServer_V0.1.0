@@ -113,7 +113,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
-      <AdditionalIncludeDirectories>C:\users\brinn\RiftForged\riftphys\include;c:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\RiftForged\riftphys\include;c:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;c:\users\brinn\riftforged\RiftState;c:\users\brinn\riftforged\riftabilities;c:\users\brinn\riftforged\rifthandler;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -152,7 +152,7 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="RiftWorld.cpp" />
+    <ClCompile Include="src\api\RiftWorld.cpp" />
     <ClCompile Include="src\terrain\TerrainService\TerrainService.cpp" />
     <ClCompile Include="src\world\Eldoria\World\World.cpp" />
   </ItemGroup>

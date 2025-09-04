@@ -7,7 +7,7 @@
 
 // Forward decls (you can include the real headers where you integrate)
 class btHeightfieldTerrainShape;
-class btDefaultMotionState;
+struct btDefaultMotionState;
 class btRigidBody;
 class btDiscreteDynamicsWorld;
 
@@ -67,6 +67,7 @@ private:
     // File loaders; return empty optional if not found or bad.
     std::optional<TerrainTile> LoadFromPNG(TerrainTileKey k) const;
     std::optional<TerrainTile> LoadFromRAW16(TerrainTileKey k) const;
+	std::optional<TerrainTile> LoadFromRaw32(TerrainTileKey k) const;
     TerrainTile                BuildNoise(TerrainTileKey k) const;
 
     // Helpers

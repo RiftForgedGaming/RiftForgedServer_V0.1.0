@@ -3,7 +3,7 @@
 #include <vector>
 #include <unordered_map>
 
-#include "RiftState.hpp"                        // RF::RiftState
+#include "include/riftstate/RiftState.hpp"                        // RF::RiftState
 #include "RiftPhys/RiftPhysAPI.hpp"             // RFPhys::World
 #include "src/core/common_types/common_types.hpp" // ::RiftHandler::Shared::Vec3
 
@@ -28,6 +28,10 @@ namespace RiftAbilities {
 
         // NEW: Solar Burst (call this from server when ability pressed)
         void on_solar_burst(uint32_t conn);
+
+        void on_basic_attack(uint32_t conn);
+
+		void on_logout(uint32_t conn) { pending_.erase(conn); }
 
         void on_disconnect(uint32_t conn) { pending_.erase(conn); }
 

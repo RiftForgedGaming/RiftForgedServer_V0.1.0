@@ -23,7 +23,6 @@ namespace RiftHandler::Wire {
     // Packet kind IDs (extend as needed)
     // -----------------------------
     enum class Kind : uint16_t {
-        // --- S2C (examples; keep your existing values if different) ---
         S2C_Pong = 10,
         S2C_JoinSuccess = 11,
         S2C_JoinFailed = 12,
@@ -36,7 +35,18 @@ namespace RiftHandler::Wire {
         S2C_Snapshot = 19,
         S2C_Effect = 20,
 
-        // --- C2S (add the names your code uses) ---
+        S2C_ActionAccepted = 21,
+        S2C_ActionFailed = 22,
+        S2C_RiftStep = 23,
+        S2C_SpawnEffect = 24,
+        S2C_NPCQuestGiver = 25,
+        S2C_NPCInteract = 26,
+        S2C_EnvironmentInteract = 27,
+        S2C_LootUpdate = 28,
+        S2C_TradeUpdate = 29,
+        S2C_QuestUpdate = 30,
+
+        // --- C2S (keep your existing values as-is) ---
         C2S_MovementInput = 1000,
         C2S_TurnIntent = 1001,
         C2S_RiftStepActivation = 1002,
@@ -44,12 +54,7 @@ namespace RiftHandler::Wire {
         C2S_UseAbility = 1004,
         C2S_Ping = 1005,
         C2S_JoinRequest = 1006,
-
-        // (keep your old generic ones if you still reference them elsewhere)
         C2S_Input = 1010,
-        C2S_RiftStepRequest = 1011,
-        C2S_BasicAttackStart = 1012,
-        C2S_AbilityCastRequest = 1013,
         C2S_UseInteract = 1014,
     };
 

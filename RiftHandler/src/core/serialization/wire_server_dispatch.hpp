@@ -23,15 +23,15 @@ namespace RiftServerDispatch {
             RiftHandler::C2S::InputMessage m{}; uint16_t v{};
             if (!::Wire::Unpack(data, len, m, &v)) return false; h.On(m); return true;
         }
-        case ::Wire::Kind::C2S_RiftStepRequest: {
+        case ::Wire::Kind::C2S_RiftStepActivation: {
             RiftHandler::C2S::RiftStepActivationMsg m{}; uint16_t v{};
             if (!::Wire::Unpack(data, len, m, &v)) return false; h.On(m); return true;
         }
-        case ::Wire::Kind::C2S_BasicAttackStart: {
+        case ::Wire::Kind::C2S_BasicAttackIntent: {
             RiftHandler::C2S::BasicAttackIntentMsg m{}; uint16_t v{};
             if (!::Wire::Unpack(data, len, m, &v)) return false; h.On(m); return true;
         }
-        case ::Wire::Kind::C2S_AbilityCastRequest: {
+        case ::Wire::Kind::C2S_UseAbility: {
             RiftHandler::C2S::UseAbilityMsg m{}; uint16_t v{};
             if (!::Wire::Unpack(data, len, m, &v)) return false; h.On(m); return true;
         }
