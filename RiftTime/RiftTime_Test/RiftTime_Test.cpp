@@ -20,7 +20,7 @@ struct InputRec {
 };
 
 int main() {
-    const uint32_t dt_us = 8333;       // ~120 Hz
+    const uint32_t dt_us = 6666;       // ~120 Hz
     const uint64_t start_tick = 1000;  // arbitrary
     const int      ticks = 300;        // small sample
     const char* path = "rft_test.rec";

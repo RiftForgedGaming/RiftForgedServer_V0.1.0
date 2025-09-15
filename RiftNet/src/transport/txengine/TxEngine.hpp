@@ -19,9 +19,9 @@
 #pragma comment(lib, "Ws2_32.lib")
 #pragma comment(lib, "Mswsock.lib")
 
-// ——— Tunables (can move to a config later) ———
+// ——— Tunables  ———
 #ifndef RF_TX_WORKERS
-#define RF_TX_WORKERS 4
+#define RF_TX_WORKERS 12
 #endif
 #ifndef RF_TX_POST_BATCH
 #define RF_TX_POST_BATCH 64

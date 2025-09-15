@@ -18,7 +18,7 @@ namespace RiftNet::Protocol {
         // --- RTT / RTO estimation (LAN-friendly defaults) ---
         float smoothedRTT_ms{ 2.0f };
         float rttVariance_ms{ 1.0f };
-        float retransmissionTimeout_ms{ 16.0f };
+        float retransmissionTimeout_ms{ 5.0f };
         bool  isFirstRTTSample{ true };
 
         // --- Reliability tracking ---

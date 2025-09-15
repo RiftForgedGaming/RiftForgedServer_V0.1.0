@@ -1,22 +1,22 @@
 #include "pch.h"
 #include "TerrainService.hpp"
 
-#include <cstdio>
-#include <cstring>
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
-#include <cmath>
+#include <iostream>
 
-// stb_image (one TU defines implementation)
+// ---- stb_image (one TU) ----
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_FAILURE_STRINGS
 #include "stb_image.h"
 
-// Bullet
+// ---- Bullet ----
 #include <btBulletDynamicsCommon.h>
 #include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
-// ---------- tiny 2D FBM (value noise) ----------
+
+// ===================== tiny 2D FBM (value noise) =====================
 namespace {
     static inline uint32_t hash_u32(uint32_t x) {
         x ^= x >> 16; x *= 0x7feb352dU; x ^= x >> 15; x *= 0x846ca68bU; x ^= x >> 16;
@@ -50,9 +50,30 @@ namespace {
         }
         return norm > 0.f ? sum / norm : 0.f; // [-1,1]
     }
-}
 
-// ---------- TerrainService ----------
+    // ---- helpers ----
+    // If key looks like a *sample origin* (e.g. 4096,0) use 1*mps steps; else tile index -> (W-1)*mps.
+    static inline void init_tile_common(TerrainTile& t, TerrainTileKey k, int W, int H, float mps) {
+        t.W = W; t.H = H; t.metersPerSample = mps;
+
+        const bool sampleOrigin =
+            (std::abs(k.x) >= W) || (std::abs(k.y) >= H) ||
+            ((W > 1 && (k.x % W == 0)) || (H > 1 && (k.y % H == 0)));
+
+        const float stepX = sampleOrigin ? (1.0f * mps) : ((W - 1) * mps);
+        const float stepY = sampleOrigin ? (1.0f * mps) : ((H - 1) * mps);
+
+        t.originX = static_cast<float>(k.x) * stepX;
+        t.originY = static_cast<float>(k.y) * stepY;
+    }
+
+    static inline bool file_exists(const std::string& p) {
+        std::error_code ec; auto st = std::filesystem::status(p, ec);
+        return !ec && std::filesystem::exists(st) && std::filesystem::is_regular_file(st);
+    }
+} // anon
+
+// ===================== TerrainService =====================
 
 void TerrainService::Init(std::string rootDir,
     float metersPerSample,
@@ -88,33 +109,25 @@ std::string TerrainService::PathFor(const std::string& pattern, TerrainTileKey k
     return p.string();
 }
 
-static bool file_exists(const std::string& p) {
-    std::error_code ec; auto st = std::filesystem::status(p, ec);
-    return !ec && std::filesystem::exists(st) && std::filesystem::is_regular_file(st);
-}
-
 const TerrainTile& TerrainService::GetOrBuild(TerrainTileKey k) {
     const int64_t kk = TerrainKey(k.x, k.y);
     if (auto it = cache_.find(kk); it != cache_.end()) return it->second;
-
     TerrainTile t = BuildTile(k);
     auto [it, _] = cache_.emplace(kk, std::move(t));
     return it->second;
 }
 
 TerrainTile TerrainService::BuildTile(TerrainTileKey k) {
-    // Decide loading order
     if (preferRaw_) {
-		if (auto t = LoadFromRaw32(k)) return *t;
+        if (auto t = LoadFromRaw32(k)) return *t;
         if (auto t = LoadFromRAW16(k)) return *t;
         if (auto t = LoadFromPNG(k))   return *t;
     }
     else {
         if (auto t = LoadFromPNG(k))   return *t;
         if (auto t = LoadFromRAW16(k)) return *t;
-		if (auto t = LoadFromRaw32(k)) return *t;
+        if (auto t = LoadFromRaw32(k)) return *t;
     }
-    // fallback: noise
     return BuildNoise(k);
 }
 
@@ -123,46 +136,36 @@ std::optional<TerrainTile> TerrainService::LoadFromPNG(TerrainTileKey k) const {
     if (!file_exists(path)) return std::nullopt;
 
     int w = 0, h = 0, comp = 0;
-    // Try 16-bit first
     stbi_uc* data8 = nullptr;
     uint16_t* data16 = stbi_load_16(path.c_str(), &w, &h, &comp, 0);
-    bool is16 = (data16 != nullptr);
+    const bool is16 = (data16 != nullptr);
     if (!is16) {
         data8 = stbi_load(path.c_str(), &w, &h, &comp, 0);
         if (!data8) return std::nullopt;
     }
-
-    // Accept grayscale or RGB(A), we’ll take the first channel
-    const int channels = comp;
     if (w <= 1 || h <= 1) { if (is16) stbi_image_free(data16); else stbi_image_free(data8); return std::nullopt; }
 
     TerrainTile t;
-    t.W = w; t.H = h;
-    t.metersPerSample = mps_;
-    t.originX = k.x * (t.W - 1) * t.metersPerSample;
-    t.originY = k.y * (t.H - 1) * t.metersPerSample;
+    init_tile_common(t, k, w, h, mps_);
     t.heights.resize(size_t(w) * size_t(h));
 
     auto sample_norm = [&](int px, int py)->float {
         size_t idx = size_t(py) * size_t(w) + size_t(px);
         if (is16) {
-            const uint16_t* p = data16 + idx * size_t(channels);
-            float v = float(p[0]) / 65535.0f; // [0,1]
-            return v;
+            const uint16_t* p = data16 + idx * size_t(comp);
+            return float(p[0]) / 65535.0f;
         }
         else {
-            const stbi_uc* p = data8 + idx * size_t(channels);
-            float v = float(p[0]) / 255.0f;   // [0,1]
-            return v;
+            const stbi_uc* p = data8 + idx * size_t(comp);
+            return float(p[0]) / 255.0f;
         }
         };
 
-    // Map [0,1] -> centered range -> meters
     const float half = heightRangeMeters_ * 0.5f;
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
-            float n = sample_norm(x, y);           // [0,1]
-            float m = (n - 0.5f) * (2.0f * half);  // [-half, +half]
+            float n = sample_norm(x, y);
+            float m = (n - 0.5f) * (2.0f * half);
             t.heights[size_t(y) * size_t(w) + size_t(x)] = m + heightOffsetMeters_;
         }
     }
@@ -176,10 +179,8 @@ std::optional<TerrainTile> TerrainService::LoadFromRAW16(TerrainTileKey k) const
     const std::string path = PathFor(rawPattern_, k);
     if (!file_exists(path)) return std::nullopt;
 
-    // Expect exactly (W_ * H_) 16-bit (LE) samples, grayscale
     const size_t need = size_t(W_) * size_t(H_) * sizeof(uint16_t);
-    std::vector<uint8_t> buf;
-    buf.resize(need);
+    std::vector<uint8_t> buf(need);
 
     std::ifstream f(path, std::ios::binary);
     if (!f.good()) return std::nullopt;
@@ -187,21 +188,16 @@ std::optional<TerrainTile> TerrainService::LoadFromRAW16(TerrainTileKey k) const
     if (!f || f.gcount() != std::streamsize(need)) return std::nullopt;
 
     TerrainTile t;
-    t.W = W_; t.H = H_;
-    t.metersPerSample = mps_;
-    t.originX = k.x * (t.W - 1) * t.metersPerSample;
-    t.originY = k.y * (t.H - 1) * t.metersPerSample;
+    init_tile_common(t, k, W_, H_, mps_);
     t.heights.resize(size_t(t.W) * size_t(t.H));
 
     const float half = heightRangeMeters_ * 0.5f;
-
     const uint16_t* src = reinterpret_cast<const uint16_t*>(buf.data());
     for (int y = 0; y < t.H; ++y) {
         for (int x = 0; x < t.W; ++x) {
             size_t idx = size_t(y) * size_t(t.W) + size_t(x);
-            uint16_t v = src[idx]; // little-endian on Windows VS is fine
-            float n = float(v) / 65535.0f;           // [0,1]
-            float m = (n - 0.5f) * (2.0f * half);    // [-half, +half]
+            float n = float(src[idx]) / 65535.0f;
+            float m = (n - 0.5f) * (2.0f * half);
             t.heights[idx] = m + heightOffsetMeters_;
         }
     }
@@ -211,70 +207,47 @@ std::optional<TerrainTile> TerrainService::LoadFromRAW16(TerrainTileKey k) const
 
 std::optional<TerrainTile> TerrainService::LoadFromRaw32(TerrainTileKey k) const {
     namespace fs = std::filesystem;
-
-    // Build the file path from the pattern WITHOUT adding an extension.
-    // Example pattern: "hm_{x}_{y}"  ->  "root/hm_12_5"
-    const fs::path path = PathFor(rawPattern_, k);
+    const fs::path path = PathFor(rawPattern_, k); // pattern must include extension, e.g. ".raw"
 
     const int W = W_;
     const int H = H_;
-    const size_t want_bytes = static_cast<size_t>(W) * static_cast<size_t>(H) * sizeof(float);
+    const size_t want_bytes = size_t(W) * size_t(H) * sizeof(float);
 
     std::ifstream f(path, std::ios::binary);
     if (!f) return std::nullopt;
 
-    // Strict size check (exactly W*H floats)
     f.seekg(0, std::ios::end);
     const std::streamsize sz = f.tellg();
-    if (sz < 0 || static_cast<size_t>(sz) != want_bytes) {
-        return std::nullopt;
-    }
+    if (sz < 0 || size_t(sz) != want_bytes) return std::nullopt;
     f.seekg(0, std::ios::beg);
 
-    std::vector<float> heights(static_cast<size_t>(W) * static_cast<size_t>(H));
-    if (!f.read(reinterpret_cast<char*>(heights.data()), want_bytes)) {
-        return std::nullopt;
-    }
+    std::vector<float> heights(size_t(W) * size_t(H));
+    if (!f.read(reinterpret_cast<char*>(heights.data()), want_bytes)) return std::nullopt;
 
     TerrainTile t;
-    t.W = W;
-    t.H = H;
-    t.metersPerSample = mps_;
-    t.heights = std::move(heights);
-
-    // World-space origin for this tile’s (0,0) sample:
-    // (tx*(W-1)*mps, ty*(H-1)*mps)
-    t.originX = static_cast<float>(k.x) * static_cast<float>(W - 1) * mps_;
-    t.originY = static_cast<float>(k.y) * static_cast<float>(H - 1) * mps_;
-
-    // Compute min/max in meters (no normalization; RAW32 is assumed to be meters already).
+    init_tile_common(t, k, W, H, mps_); // auto-detects sample-origin keys like 4096,0
+    t.heights = std::move(heights);     // RAW32 already meters
     ComputeMinMax(t);
-
     return t;
 }
+
 TerrainTile TerrainService::BuildNoise(TerrainTileKey k) const {
     TerrainTile t;
-    t.W = W_; t.H = H_;
-    t.metersPerSample = mps_;
-    t.originX = k.x * (t.W - 1) * t.metersPerSample;
-    t.originY = k.y * (t.H - 1) * t.metersPerSample;
+    init_tile_common(t, k, W_, H_, mps_);
     t.heights.resize(size_t(t.W) * size_t(t.H));
 
-    // Simple FBM parameters (tweak as needed)
     const int   oct = 5;
     const float freq = 0.008f;
     const float lac = 2.0f;
     const float gain = 0.5f;
-
     const float half = heightRangeMeters_ * 0.5f;
-    // Sample in world meters to keep tile boundaries continuous
+
     for (int y = 0; y < t.H; ++y) {
         for (int x = 0; x < t.W; ++x) {
             float wx = t.originX + x * t.metersPerSample;
             float wy = t.originY + y * t.metersPerSample;
             float n = fbm2(uint32_t(seed_), wx, wy, oct, freq, lac, gain); // [-1,1]
-            float m = n * half;
-            t.heights[size_t(y) * size_t(t.W) + size_t(x)] = m + heightOffsetMeters_;
+            t.heights[size_t(y) * size_t(t.W) + size_t(x)] = n * half + heightOffsetMeters_;
         }
     }
     ComputeMinMax(t);
@@ -287,7 +260,7 @@ void TerrainService::ComputeMinMax(TerrainTile& t) const {
     t.minZ = *mn; t.maxZ = *mx;
 }
 
-// ---------- Bullet helpers ----------
+// ===================== Bullet helpers =====================
 
 TerrainBulletObjects TerrainService::AddToBulletWorld(const TerrainTile& t,
     btDiscreteDynamicsWorld* world,
@@ -297,52 +270,64 @@ TerrainBulletObjects TerrainService::AddToBulletWorld(const TerrainTile& t,
     TerrainBulletObjects out{};
     if (!world || t.W < 2 || t.H < 2 || t.heights.empty()) return out;
 
-    // Build heightfield – we pass a pointer to float data; Bullet copies nothing,
-    // so keep TerrainTile alive as long as the shape lives (we do; it’s cached).
     const bool flipQuadEdges = false;
     auto* shape = new btHeightfieldTerrainShape(
         t.W, t.H,
         static_cast<const void*>(t.heights.data()),
-        /*heightScale (unused for floats)*/ 1.0f,
+        /*heightScale (ignored for PHY_FLOAT)*/ 1.0f,
         t.minZ, t.maxZ,
         upAxis,
         PHY_FLOAT,
         flipQuadEdges
     );
-    // Scale X/Y by metersPerSample; Z scale = 1 (heights are already meters)
+
+    shape->setMargin(0.0f);
+    // XY scale in meters, Z scale baked into values
     shape->setLocalScaling(btVector3(t.metersPerSample, t.metersPerSample, 1.0f));
 
-    // Bullet centers the heightfield around local origin across X/Y.
-    // We want (0,0) sample at world (originX, originY), so we offset by half-extent.
     const float halfX = (t.W - 1) * t.metersPerSample * 0.5f;
     const float halfY = (t.H - 1) * t.metersPerSample * 0.5f;
+    const float zCenter = 0.5f * (t.minZ + t.maxZ);
+
+    std::cout << "[terrain] tile WH=(" << t.W << "," << t.H << ") mps=" << t.metersPerSample
+        << " minZ=" << t.minZ << " maxZ=" << t.maxZ << " zCenter=" << zCenter
+        << " origin=(" << t.originX << "," << t.originY << ")\n";
 
     btTransform xform; xform.setIdentity();
-    xform.setOrigin(btVector3(t.originX + halfX, t.originY + halfY, 0.0f));
-
+    xform.setOrigin(btVector3(t.originX + halfX, t.originY + halfY, zCenter));
     auto* motion = new btDefaultMotionState(xform);
 
     btRigidBody::btRigidBodyConstructionInfo rbInfo(
-        /*mass*/ 0.0f,
-        motion,
-        shape,
-        btVector3(0, 0, 0)
+        /*mass*/ 0.0f, motion, shape, btVector3(0, 0, 0)
     );
     auto* body = new btRigidBody(rbInfo);
     body->setFriction(friction);
-    body->setUserIndex(0); // environment id
+    body->setUserIndex(0);
 
-    world->addRigidBody(body);
+    int flags = body->getCollisionFlags();
+    flags |= btCollisionObject::CF_STATIC_OBJECT;
+    flags &= ~btCollisionObject::CF_KINEMATIC_OBJECT;
+    flags &= ~btCollisionObject::CF_NO_CONTACT_RESPONSE;
+    body->setCollisionFlags(flags);
+
+    world->addRigidBody(body, btBroadphaseProxy::StaticFilter, btBroadphaseProxy::AllFilter);
+    world->updateSingleAabb(body);
 
     out.shape = shape;
     out.motion = motion;
     out.body = body;
+
+    if (auto* h = body->getBroadphaseHandle()) {
+        std::cout << "[terrain] flags=" << body->getCollisionFlags()
+            << " group=" << h->m_collisionFilterGroup
+            << " mask=" << h->m_collisionFilterMask << "\n";
+    }
     return out;
 }
 
 void TerrainService::RemoveFromBulletWorld(btDiscreteDynamicsWorld* world, TerrainBulletObjects& objs) {
     if (!world) return;
-    if (objs.body) { world->removeRigidBody(objs.body); delete objs.body; objs.body = nullptr; }
+    if (objs.body) { world->removeRigidBody(objs.body); delete objs.body;   objs.body = nullptr; }
     if (objs.motion) { delete objs.motion; objs.motion = nullptr; }
-    if (objs.shape) { delete objs.shape; objs.shape = nullptr; }
+    if (objs.shape) { delete objs.shape;  objs.shape = nullptr; }
 }

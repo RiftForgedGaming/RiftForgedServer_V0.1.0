@@ -87,7 +87,7 @@ namespace RiftHandler {
                 << " flags=0x" << std::hex << msg.flags << std::dec
                 << " ts=" << msg.client_timestamp_ms;
 
-            if (msg.flags & RSF_HAS_HINT_TARGET) {
+            if (msg.flags & RiftHandler::C2S::RiftStepActivationMsg::RSF_HAS_HINT_TARGET) {
                 std::cout << " hint=("
                     << msg.client_hint_target.x << ", "
                     << msg.client_hint_target.y << ", "

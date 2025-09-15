@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <chrono>
+#include <iostream>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -64,43 +65,57 @@ namespace RiftWorld {
         ShapeInfo AddHeightfieldTile(const ChunkKey& key,
             const HeightfieldDesc& hf,
             const Pose& pose,
-            const Material& mat) override {
+            const Material& mat) override
+        {
             auto* w = raw_world(phys_); if (!w) return {};
-            if (hf.width <= 1 || hf.height <= 1 || hf.samples.size() != static_cast<size_t>(hf.width * hf.height))
-                return {};
+            if (hf.width <= 1 || hf.height <= 1 ||
+                hf.samples.size() != static_cast<size_t>(hf.width * hf.height)) return {};
 
-            // Keep a copy of samples alive
+            // Keep a copy of samples alive (Bullet references this memory)
             Stored s{};
             s.kind = ShapeKind::TerrainHF;
             s.dynamic = false;
             s.key = key;
-            s.hfData = hf.samples; // store
+            s.hfData = hf.samples;
 
-            // Determine min/max height for AABB (helps broadphase)
             float minH = s.hfData[0], maxH = s.hfData[0];
             for (float v : s.hfData) { minH = std::min(minH, v); maxH = std::max(maxH, v); }
 
-            // Float heightfield; Bullet ignores heightScale for float type, so we use local scaling
+            // NOTE: order is (width, height) — X then Y for Z-up
+            const bool flipQuadEdges = true;
             auto* shape = new btHeightfieldTerrainShape(
-                hf.height, hf.width,               // note: (rows, cols)
-                s.hfData.data(),
-                1.0f,                              // heightScale (ignored for PHY_FLOAT)
+                hf.width, hf.height,
+                static_cast<const void*>(s.hfData.data()),
+                /*heightScale (ignored for float)*/ 1.0f,
                 minH, maxH,
-                2,                                  // up-axis Z
+                /*upAxis*/ 2,
                 PHY_FLOAT,
-                true                                // flipQuads
+                flipQuadEdges
             );
-            shape->setLocalScaling(btVector3(hf.scaleXZ, hf.scaleXZ, hf.scaleY));
 
-            auto tr = to_bt(pose);
+            // Height values are already in "meters"; scaleXY = meters-per-sample, scaleZ = meters-per-height-unit
+            shape->setLocalScaling(btVector3(hf.scaleXZ, hf.scaleXZ, hf.scaleY));
+            shape->setMargin(btScalar(0.04));               // small but non-zero is friendlier
+            shape->setUseDiamondSubdivision(true);          // stabler contact patches
+
+            btTransform tr = to_bt(pose);
             auto* motion = new btDefaultMotionState(tr);
 
-            btRigidBody::btRigidBodyConstructionInfo ci(0.0f, motion, shape);
+            btRigidBody::btRigidBodyConstructionInfo ci(/*mass*/0.0f, motion, shape);
             auto* body = new btRigidBody(ci);
             body->setFriction(mat.friction);
             body->setRestitution(mat.restitution);
 
-            w->addRigidBody(body);
+            // Ensure true static collider with contact response
+            int flags = body->getCollisionFlags();
+            flags |= btCollisionObject::CF_STATIC_OBJECT;
+            flags &= ~btCollisionObject::CF_KINEMATIC_OBJECT;
+            flags &= ~btCollisionObject::CF_NO_CONTACT_RESPONSE;
+            body->setCollisionFlags(flags);
+
+            // Add with canonical filters so everything collides with it
+            w->addRigidBody(body, btBroadphaseProxy::StaticFilter, btBroadphaseProxy::AllFilter);
+            w->updateSingleAabb(body);
 
             s.id = nextId_++;
             s.shape = shape;
@@ -109,8 +124,15 @@ namespace RiftWorld {
             objToId_[body] = s.id;
             chunkIndex_.emplace(chunk_key_hash(key.cx, key.cy), s.id);
 
+            if (auto* h = body->getBroadphaseHandle()) {
+                std::cout << "[terrain] flags=" << body->getCollisionFlags()
+                    << " group=" << h->m_collisionFilterGroup
+                    << " mask=" << h->m_collisionFilterMask << "\n";
+            }
+
             return { s.id, ShapeKind::TerrainHF, false, std::nullopt };
         }
+
 
         ShapeInfo AddTriMeshBVH(const ChunkKey& key,
             const TriMeshDesc& mesh,
@@ -386,6 +408,26 @@ namespace RiftWorld {
             rb->setAngularVelocity(btVector3(bodyCfg.angularVel.x, bodyCfg.angularVel.y, bodyCfg.angularVel.z));
 
             w->addRigidBody(rb);
+            // --- after rb created and basic props set ---
+            int dFlags = rb->getCollisionFlags();
+            dFlags &= ~btCollisionObject::CF_NO_CONTACT_RESPONSE;
+            dFlags &= ~btCollisionObject::CF_KINEMATIC_OBJECT;   // we want dynamic contact
+            rb->setCollisionFlags(dFlags);
+
+            // CCD helps on steep or thin features
+            btScalar rGuess = btScalar(0.5); // tweak per shape (e.g., 0.5 * capsule radius)
+            rb->setCcdSweptSphereRadius(rGuess);
+            rb->setCcdMotionThreshold(rGuess);
+
+            // Add with default/all filters (or your own), ensuring overlap with StaticFilter
+            w->addRigidBody(rb, btBroadphaseProxy::DefaultFilter, btBroadphaseProxy::AllFilter);
+
+            // Debug: confirm broadphase filters
+            if (auto* h = rb->getBroadphaseHandle()) {
+                std::cout << "[dyn] group=" << h->m_collisionFilterGroup
+                    << " mask=" << h->m_collisionFilterMask
+                    << " flags=" << rb->getCollisionFlags() << "\n";
+            }
 
             Stored s{};
             s.id = nextId_++;

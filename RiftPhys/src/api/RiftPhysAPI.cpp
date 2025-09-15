@@ -4,6 +4,7 @@
 #include <BulletCollision/NarrowPhaseCollision/btRaycastCallback.h>
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 
 namespace RFPhys {
 
@@ -96,40 +97,103 @@ namespace RFPhys {
     World::BodyHandle World::addCapsule(uint32_t entityId, float radius, float height,
         const float3& pos, const quat& rot,
         float mass, CollBits group, CollBits mask,
-        bool isKinematic) {
-        // Shape lifetime: keep it in m_shapes to outlive body
-        auto shape = std::make_unique<btCapsuleShapeZ>(radius, height);
-        btCollisionShape* shapePtr = shape.get();
-        m_shapes.emplace_back(std::move(shape));
+        bool isKinematic)
+    {
+        // Keep shape alive for lifetime of body
+        auto shapeUP = std::make_unique<btCapsuleShapeZ>(radius, height);
+        btCollisionShape* shape = shapeUP.get();
+        m_shapes.emplace_back(std::move(shapeUP));
 
-        btTransform xform; xform.setIdentity();
-        xform.setOrigin(toBt(pos));
-        xform.setRotation(toBt(rot));
+        // ---- Build a *safe* initial transform
+        btTransform xf; xf.setIdentity();
 
+        // position: guard against non-finite
+        const auto finite = [](float v) { return std::isfinite(v) ? v : 0.0f; };
+        xf.setOrigin(btVector3(finite(pos.x), finite(pos.y), finite(pos.z)));
+
+        // rotation: sanitize and normalize; fall back to identity on degenerate/NaN
+        btQuaternion q = toBt(rot); // your converter
+        const bool qFinite = std::isfinite(q.x()) && std::isfinite(q.y()) &&
+            std::isfinite(q.z()) && std::isfinite(q.w());
+        if (!qFinite) {
+            q = btQuaternion(0, 0, 0, 1);
+        }
+        else {
+            btScalar l2 = q.length2();
+            if (!(l2 > btScalar(1e-12))) { // handles 0 and NaN
+                q = btQuaternion(0, 0, 0, 1);
+            }
+            else {
+                q.normalize();
+            }
+        }
+        xf.setRotation(q);
+
+        // ---- Mass/inertia (kinematic => zero mass)
+        const btScalar useMass = isKinematic ? btScalar(0) : btScalar(mass);
         btVector3 inertia(0, 0, 0);
-        if (mass > 0.f && !isKinematic) shapePtr->calculateLocalInertia(mass, inertia);
+        if (useMass > 0) shape->calculateLocalInertia(useMass, inertia);
 
-        auto* motion = new btDefaultMotionState(btTransform::getIdentity());
-        btRigidBody::btRigidBodyConstructionInfo ci(mass, motion, shapePtr, inertia);
+        // ---- Motion state WITH the intended transform
+        auto* motion = new btDefaultMotionState(xf);
+
+        btRigidBody::btRigidBodyConstructionInfo ci(useMass, motion, shape, inertia);
         auto* body = new btRigidBody(ci);
 
-        // 🔧 tie Bullet body to your game entity id:
+        // Make sure body *actually* starts at xf
+        body->setWorldTransform(xf);
+        body->setInterpolationWorldTransform(xf);
+
+        // Tag with game eid for lookups
         body->setUserIndex(static_cast<int>(entityId));
 
-        // (optional, but nice)
+        // Gameplay tuning
         body->setAngularFactor(btVector3(0, 0, 1));
         body->setDamping(0.05f, 0.10f);
 
+        // Flags: ensure contact, handle kinematic
+        int flags = body->getCollisionFlags();
+        flags &= ~btCollisionObject::CF_NO_CONTACT_RESPONSE;
         if (isKinematic) {
-            body->setCollisionFlags(body->getCollisionFlags() | btCollisionObject::CF_KINEMATIC_OBJECT);
+            flags |= btCollisionObject::CF_KINEMATIC_OBJECT;
             body->setActivationState(DISABLE_DEACTIVATION);
         }
+        else {
+            flags &= ~btCollisionObject::CF_KINEMATIC_OBJECT;
+        }
+        body->setCollisionFlags(flags);
 
-        m_world->addRigidBody(body, group, mask);
+        // Light CCD helps a lot on HF edges
+        body->setCcdSweptSphereRadius(btScalar(radius * 0.5f));
+        body->setCcdMotionThreshold(btScalar(radius * 0.5f));
+
+        // ---- Add with sane filter defaults (Default collides with Static)
+        const short grp = group ? static_cast<short>(group) : btBroadphaseProxy::DefaultFilter;
+        const short msk = mask ? static_cast<short>(mask) : btBroadphaseProxy::AllFilter;
+        m_world->addRigidBody(body, grp, msk);
+
+        // Wake it & clear any stale forces
+        body->activate(true);
+        body->forceActivationState(ACTIVE_TAG);
+        body->clearForces();
+
+        // Track
         m_bodies[entityId] = body;
 
+        // Debug: prove it’s in the world with a valid transform & filters
+        if (auto* h = body->getBroadphaseHandle()) {
+            const btVector3 o = body->getWorldTransform().getOrigin();
+            std::cout << "[capsule] eid=" << entityId
+                << " at (" << o.x() << "," << o.y() << "," << o.z() << ")"
+                << " grp=" << h->m_collisionFilterGroup
+                << " msk=" << h->m_collisionFilterMask
+                << " flags=" << body->getCollisionFlags()
+                << " invMass=" << body->getInvMass()
+                << "\n";
+        }
         return BodyHandle{ entityId };
     }
+
 
     bool World::removeBody(uint32_t entityId) {
         auto it = m_bodies.find(entityId);

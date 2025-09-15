@@ -39,9 +39,9 @@ namespace RiftNet::Protocol {
         inline void ApplyRTTSample(ReliableConnectionState& state, float sampleRTT_ms) {
             constexpr float RTT_ALPHA = 0.125f;
             constexpr float RTT_BETA = 0.25f;
-            constexpr float RTO_K = 3.0f;
-            constexpr float MIN_RTO_MS = 5.0f;   // was 10
-            constexpr float MAX_RTO_MS = 7.5f;  // was 15
+            constexpr float RTO_K = 1.5f;
+            constexpr float MIN_RTO_MS = 3.0f;   // was 10
+            constexpr float MAX_RTO_MS = 5.5f;  // was 15
 
             if (state.isFirstRTTSample) {
                 state.smoothedRTT_ms = sampleRTT_ms;

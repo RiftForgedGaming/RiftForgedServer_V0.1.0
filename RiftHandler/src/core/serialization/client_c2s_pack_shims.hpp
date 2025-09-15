@@ -64,18 +64,17 @@ namespace RiftHandler::C2S {
         PackScalarLE(out, m.turn_delta_degrees);
     }
 
-    // RiftStepActivation — ts (u64), intent (u8 enum), flags (u8), [optional hint Vec3]
+// RiftStepActivation — ts (u64), intent (enum), flags (u32), [optional hint Vec3]
     inline void PackBody(std::vector<uint8_t>& out, const RiftStepActivationMsg& m) {
         using ::RiftHandler::Wire::PackScalarLE;
         using ::RiftHandler::Wire::PackEnumLE;
         using ::RiftHandler::Wire::PackVec3LE;
 
-        PackScalarLE(out, m.client_timestamp_ms);
-        PackEnumLE(out, m.directional_intent);
-        PackScalarLE(out, m.flags); // send exactly what server expects
-
-        if (m.flags & RSF_HAS_HINT_TARGET) {
-            PackVec3LE(out, m.client_hint_target);
+        PackScalarLE(out, m.client_timestamp_ms);      // u64
+        PackEnumLE(out, m.directional_intent);       // <— enum-safe write (matches server UnpackEnumLE)
+        PackScalarLE(out, m.flags);                    // u32 (matches server UnpackScalarLE)
+        if (m.flags & RiftStepActivationMsg::RSF_HAS_HINT_TARGET) {
+            PackVec3LE(out, m.client_hint_target);     // 12 bytes
         }
     }
 

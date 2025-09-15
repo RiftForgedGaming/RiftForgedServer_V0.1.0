@@ -1,8 +1,11 @@
 ﻿#include "pch.h"
-#include "BulletAdapter.hpp" // non-API header (local)
-#include <btBulletDynamicsCommon.h>
+#include "BulletAdapter.hpp" // local header
 
+// Bullet
+#include <btBulletDynamicsCommon.h>
 #include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
+#include <BulletCollision/CollisionShapes/btCapsuleShape.h>
+
 #include <cmath>
 #include <unordered_set>
 #include <algorithm>
@@ -32,6 +35,7 @@ static btHeightfieldTerrainShape* MakeHF(const RiftPhys::HeightfieldInfo& hf)
     // meters per sample on X/Y; Z already in meters via data/scale
     shape->setLocalScaling(btVector3(hf.metersPerSampleX, hf.metersPerSampleY, 1.0f));
     shape->setUseDiamondSubdivision(true);
+    shape->setMargin(btScalar(0.0f)); // concave/heightfield: zero margin for robust contacts
     return shape;
 }
 
@@ -84,7 +88,7 @@ void BulletAdapter::init() {
     disp_ = new btCollisionDispatcherMt(cfg_);
     broad_ = new btDbvtBroadphase();
     solver_ = new btSequentialImpulseConstraintSolver();
-    solverPool_ = new btConstraintSolverPoolMt(std::max(1, solverThreads_)); // add members
+    solverPool_ = new btConstraintSolverPoolMt(std::max(1, solverThreads_));
     world_ = new btDiscreteDynamicsWorldMt(disp_, broad_, solver_, solverPool_, cfg_);
 #else
     cfg_ = new btDefaultCollisionConfiguration();
@@ -101,7 +105,6 @@ void BulletAdapter::shutdown()
 {
     if (!world_) return;
 
-    // No structured bindings — maximizes compatibility
     for (auto it = nodes_.begin(); it != nodes_.end(); ++it) {
         Node& n = it->second;
         if (btRigidBody* rb = btRigidBody::upcast(n.obj)) {
@@ -140,7 +143,7 @@ uint32_t BulletAdapter::create_static(const ShapeDesc& s, const Pose& p)
         const auto* hf = reinterpret_cast<const RiftPhys::HeightfieldInfo*>(s.cookedA);
         const float ox = (hf->width - 1) * hf->metersPerSampleX * 0.5f;
         const float oy = (hf->height - 1) * hf->metersPerSampleY * 0.5f;
-        t.setOrigin(btVector3(ox, oy, 0.0f)); // center XY
+        t.setOrigin(btVector3(ox, oy, 0.0f)); // center XY, Z as in data (min/max)
     }
     else {
         t = ToBt(p);
@@ -150,7 +153,13 @@ uint32_t BulletAdapter::create_static(const ShapeDesc& s, const Pose& p)
     const uint32_t id = nextId_++;
     obj->setUserIndex(static_cast<int>(id));
 
-    world_->addCollisionObject(obj);
+    // Ensure static, solid collider
+    int flags = obj->getCollisionFlags();
+    flags |= btCollisionObject::CF_STATIC_OBJECT;
+    flags &= ~btCollisionObject::CF_NO_CONTACT_RESPONSE;
+    obj->setCollisionFlags(flags);
+
+    world_->addCollisionObject(obj, btBroadphaseProxy::StaticFilter, btBroadphaseProxy::AllFilter);
 
     Node n; n.obj = obj; n.shape = shape; n.dynamic = false; n.kinematic = false;
     if (s.kind == ShapeKind::Heightfield)
@@ -254,8 +263,7 @@ bool BulletAdapter::raycast(const float* o, const float* d, float maxT, RayHit& 
     const btVector3 to = from + btVector3(d[0], d[1], d[2]) * maxT;
 
     btCollisionWorld::ClosestRayResultCallback cb(from, to);
-    // If you want triangle backface culling for meshes, uncomment:
-    // cb.m_flags |= btTriangleRaycastCallback::kF_FilterBackfaces;
+    // cb.m_flags |= btTriangleRaycastCallback::kF_FilterBackfaces; // optional backface cull
 
     world_->rayTest(from, to, cb);
     if (!cb.hasHit()) return false;
@@ -291,8 +299,9 @@ bool BulletAdapter::sweep_capsule(float radius, float height,
     SweepHit& out)
 {
     // Z-up capsule shape (radius = x, cylinder height = y)
-    // Brace-init avoids the "most-vexing parse" in MSVC.
-    btCapsuleShapeZ capsule{ btScalar(radius), btScalar(height) };
+    // IMPORTANT: use brace-init to avoid MSVC parsing this as a function decl.
+    btCapsuleShapeZ capShape{ btScalar(radius), btScalar(height) };
+    capShape.setMargin(btScalar(0.04f));
 
     btTransform from = ToBt(fromPose);
     btTransform to = ToBt(toPose);
@@ -303,20 +312,11 @@ bool BulletAdapter::sweep_capsule(float radius, float height,
         if (it != nodes_.end()) ignore = it->second.obj;
     }
 
-    // Reuse the file-scope ClosestNotMe defined in the anonymous namespace above.
-    // If you don't have it, keep this local definition instead:
-    struct ClosestNotMe : public btCollisionWorld::ClosestConvexResultCallback {
-        const btCollisionObject* me;
-        ClosestNotMe(const btCollisionObject* m, const btVector3& f, const btVector3& t)
-            : btCollisionWorld::ClosestConvexResultCallback(f, t), me(m) {}
-        btScalar addSingleResult(btCollisionWorld::LocalConvexResult& r, bool nWorld) override {
-            if (r.m_hitCollisionObject == me) return btScalar(1.0f);
-            return btCollisionWorld::ClosestConvexResultCallback::addSingleResult(r, nWorld);
-        }
-    } cb(ignore, from.getOrigin(), to.getOrigin());
+    ClosestNotMe cb(ignore, from.getOrigin(), to.getOrigin());
 
-    // Portable call; no m_allowedCcdPenetration member access here.
-    world_->convexSweepTest(&capsule, from, to, cb);
+    // Pass a concrete convex shape instance pointer
+    const btConvexShape* convex = static_cast<const btConvexShape*>(&capShape);
+    world_->convexSweepTest(convex, from, to, cb);
 
     if (!cb.hasHit()) return false;
 

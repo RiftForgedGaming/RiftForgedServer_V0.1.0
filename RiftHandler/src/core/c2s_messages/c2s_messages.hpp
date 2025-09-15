@@ -132,6 +132,11 @@
         struct RiftStepActivationMsg {
             uint64_t                    client_timestamp_ms{ 0 };
             RiftStepDirectionalIntent   directional_intent{ RiftStepDirectionalIntent::Default_Backward };
+             enum flags {
+            RSF_HAS_HINT_TARGET = 1 << 0,  // packs client_hint_target (Vec3)
+            RSF_RESERVED_1 = 1 << 1,
+            RSF_RESERVED_2 = 1 << 2
+        };
             uint16_t                    flags{ 0 };               // set RSF_HAS_HINT_TARGET if supplying hint
             Vec3                        client_hint_target{};   // only present on wire if flag set
         };

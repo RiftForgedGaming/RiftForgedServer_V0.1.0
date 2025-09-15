@@ -61,39 +61,47 @@ namespace RiftAbilities {
         auto R = Execute(ctx);
 
         // Emit S2C_RiftStepInitiated (matches s2c_messages.hpp + server_s2c_pack_shims.hpp)
-        ::RiftHandler::S2C::S2C_RiftStepInitiatedMsg out{};
-        out.instigator_entity_id = static_cast<uint64_t>(eid.v);
-        out.actual_start_position = { R.from.x,  R.from.y,  R.from.z };
-        out.calculated_target_position = { R.to.x,    R.to.y,    R.to.z };
-        out.actual_final_position = { R.final.x, R.final.y, R.final.z };
-        out.cosmetic_travel_duration_sec = 0.18f;
-        out.start_vfx_id = "rift_start";
-        out.travel_vfx_id = "rift_travel";
-        out.end_vfx_id = "rift_end";
+        ::RiftHandler::S2C::S2C_RiftStep out{};
+        out.server_tick = 0; // TODO: wire real tick
+        out.instigator_entity_id = static_cast<uint32_t>(eid.v);
 
-        // optional cosmetic effects (empty by default)
-        out.entry_effects.clear();
-        out.exit_effects.clear();
+        // Quantize world -> QPos3 (int32). Swap if you have a canonical quantizer.
+        auto to_q = [](float v) -> int32_t { return static_cast<int32_t>(std::lround(v)); };
+
+        out.actual_start_position = { to_q(R.from.x),  to_q(R.from.y),  to_q(R.from.z) };
+        out.calculated_target_position = { to_q(R.to.x),    to_q(R.to.y),    to_q(R.to.z) };
+        out.actual_final_position = { to_q(R.final.x), to_q(R.final.y), to_q(R.final.z) };
+
+        // 0.18s => 180 ms
+        out.cosmetic_travel_ms = static_cast<uint16_t>(180);
+
+        // vfx string IDs became tag ints; 0 = none for now.
+        out.vfx_start_tag = 0;
+        out.vfx_travel_tag = 0;
+        out.vfx_end_tag = 0;
+
+        // Effects vectors already default empty.
 
         std::vector<uint8_t> bytes;
-        ::RiftHandler::Pack(bytes, out);
+        ::RiftHandler::Pack(bytes, out);  // uses server_s2c_pack_shims / rfh_pack_bridge
         bus_.send_to(conn, bytes);
+
     }
 
     // ---------- Solar Burst ----------
     void Module::on_solar_burst(uint32_t conn) {
         RF::EntityID eid{};
         if (!bus_.conn_to_player(conn, eid)) {
-            ::RiftHandler::S2C::S2C_AbilityFailedMsg fail{};
-            fail.player_id = std::nullopt;
-            fail.ability_id = 0u;
-            fail.reason = ::RiftHandler::S2C::AbilityFailureReason::INVALID_TARGET;
-            fail.instigator_entity_id = 0u;
-            fail.source_entity_id = 0u;
+            ::RiftHandler::S2C::S2C_ActionFailed fail{};
+            fail.server_tick = 0;  // TODO: real tick
+            fail.client_seq = 0;  // TODO: your tracked client action seq (if any)
+            fail.kind = ::RiftHandler::S2C::ActionKind::Ability;
+            fail.action_id = 0;  // TODO: your SolarBurst ID
+            fail.reason = ::RiftHandler::S2C::FailReason::INVALID_TARGET;
 
             std::vector<uint8_t> bytes;
-            ::RiftHandler::Pack(bytes, fail);
-            bus_.send_to(conn, bytes);
+            ::RiftHandler::Pack(bytes, fail);  // uses server_s2c_pack_shims / rfh_pack_bridge
+            bus_.send_to(conn, bytes);            bus_.send_to(conn, bytes);
             return;
         }
 

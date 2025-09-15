@@ -1,146 +1,230 @@
 #pragma once
 #include <vector>
 #include <cstdint>
-#include <string>
 #include <type_traits>
 
 #include "../s2c_messages/s2c_messages.hpp"
-#include "rfh_wire_endian_and_serializers.hpp" // UnpackScalarLE/Vec/String/Enum
+#include "rfh_wire_endian_and_serializers.hpp" // UnpackScalarLE / UnpackEnumLE
 
-// NOTE:
-// These are FREE functions in the *message namespace* so ADL lets
-// RiftHandler::Wire::Unpack<Msg>(...) find them automatically.
-// Signature expected by rfh_wire_core.hpp is:
+// ADL-targeted FREE functions in RiftHandler::S2C:
 //   bool Unpack(const uint8_t* src, size_t& off, size_t len, Msg& m)
 
 namespace RiftHandler::S2C {
 
-    // ---- PONG: uint64 client_ts, uint64 server_ts
-    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_PongMsg& m) {
-        using ::RiftHandler::Wire::UnpackScalarLE;
-        return UnpackScalarLE(src, off, len, m.client_timestamp_ms)
-            && UnpackScalarLE(src, off, len, m.server_timestamp_ms);
+    // ----- small helpers -----
+    template<class E>
+    static inline bool UnpackEnumLE(const uint8_t* src, size_t& off, size_t len, E& e) {
+        return ::RiftHandler::Wire::UnpackEnumLE(src, off, len, e);
+    }
+    static inline bool UnpackU32(const uint8_t* src, size_t& off, size_t len, uint32_t& v) {
+        return ::RiftHandler::Wire::UnpackScalarLE(src, off, len, v);
+    }
+    static inline bool UnpackU16(const uint8_t* src, size_t& off, size_t len, uint16_t& v) {
+        return ::RiftHandler::Wire::UnpackScalarLE(src, off, len, v);
+    }
+    static inline bool UnpackU64(const uint8_t* src, size_t& off, size_t len, uint64_t& v) {
+        return ::RiftHandler::Wire::UnpackScalarLE(src, off, len, v);
+    }
+    static inline bool UnpackI32(const uint8_t* src, size_t& off, size_t len, int32_t& v) {
+        return ::RiftHandler::Wire::UnpackScalarLE(src, off, len, v);
+    }
+    static inline bool UnpackI16(const uint8_t* src, size_t& off, size_t len, int16_t& v) {
+        return ::RiftHandler::Wire::UnpackScalarLE(src, off, len, v);
+    }
+    static inline bool UnpackU8(const uint8_t* src, size_t& off, size_t len, uint8_t& v) {
+        return ::RiftHandler::Wire::UnpackScalarLE(src, off, len, v);
     }
 
-    // ---- JOIN_SUCCESS: u32 assigned_player_id, u16 tick_rate, string welcome
-    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_JoinSuccessMsg& m) {
-        using ::RiftHandler::Wire::UnpackScalarLE;
-        using ::RiftHandler::Wire::UnpackStringLE;
-        return UnpackScalarLE(src, off, len, m.assigned_player_id)
-            && UnpackScalarLE(src, off, len, m.server_tick_rate_hz)
-            && UnpackStringLE(src, off, len, m.welcome_message);
+    static inline bool UnpackQPos3(const uint8_t* src, size_t& off, size_t len, QPos3& p) {
+        return UnpackI32(src, off, len, p.x)
+            && UnpackI32(src, off, len, p.y)
+            && UnpackI32(src, off, len, p.z);
     }
 
-    // ---- BasicAttackFailed: u32 source/instigator, enum reason
-    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_BasicAttackFailedMsg& m) {
-        using ::RiftHandler::Wire::UnpackScalarLE;
-        using ::RiftHandler::Wire::UnpackEnumLE;
-        uint64_t id{};                         // was u32
-        if (!UnpackScalarLE(src, off, len, id)) return false;
-        if constexpr (requires { m.source_entity_id = id; })     m.source_entity_id = id;
-        else if constexpr (requires { m.instigator_entity_id = id; }) m.instigator_entity_id = id;
-        else return false;
-        return UnpackEnumLE(src, off, len, m.reason);
+    static inline bool UnpackQQuat(const uint8_t* src, size_t& off, size_t len, QQuat& q) {
+        return UnpackI16(src, off, len, q.x)
+            && UnpackI16(src, off, len, q.y)
+            && UnpackI16(src, off, len, q.z)
+            && UnpackI16(src, off, len, q.w);
     }
 
-    // ---- AbilityFailed: u32 instigator/source, u32/16 ability_id, enum reason
-    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_AbilityFailedMsg& m) {
-        using ::RiftHandler::Wire::UnpackScalarLE;
-        using ::RiftHandler::Wire::UnpackEnumLE;
-        uint64_t id{};                         // was u32
-        if (!UnpackScalarLE(src, off, len, id))         return false;
-        if constexpr (requires { m.instigator_entity_id = id; }) m.instigator_entity_id = id;
-        else if constexpr (requires { m.source_entity_id = id; }) m.source_entity_id = id;
-        else return false;
-        if (!UnpackScalarLE(src, off, len, m.ability_id)) return false; // width via overload
-        return UnpackEnumLE(src, off, len, m.reason);
+    // ----- PONG -----
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_Pong& m) {
+        return UnpackU32(src, off, len, m.server_tick)
+            && UnpackU32(src, off, len, m.echo_client_seq);
     }
 
-    // ---- RiftStepInitiated: id, 3x Vec3, float, 3 strings, 2x arrays<uint32>
-    inline bool UnpackBody(const uint8_t* p, size_t n, S2C_RiftStepInitiatedMsg& m, size_t& off) {
-        using ::RiftHandler::Wire::UnpackScalarLE;
-        using ::RiftHandler::Wire::UnpackVec3LE;
-        using ::RiftHandler::Wire::UnpackStringLE;
-        using ::RiftHandler::Wire::UnpackEnumLE;
-        auto unpackVecOfEffects = [&](std::vector<RiftStepEffectPayload>& dst)->bool {
-            uint32_t cnt = 0; if (!UnpackScalarLE(p, n, off, cnt)) return false;
-            dst.resize(cnt);
-            for (uint32_t i = 0; i < cnt; ++i) {
-                if (!UnpackEnumLE(p, n, off, dst[i].kind)) return false;
-                if (!UnpackScalarLE(p, n, off, dst[i].effect_id)) return false;
-                uint32_t pc = 0; if (!UnpackScalarLE(p, n, off, pc)) return false;
-                dst[i].params.resize(pc);
-                for (uint32_t j = 0; j < pc; ++j) {
-                    if (!UnpackScalarLE(p, n, off, dst[i].params[j].key))   return false;
-                    if (!UnpackScalarLE(p, n, off, dst[i].params[j].value)) return false;
-                }
-            }
-            return true;
-            };
+    // ----- JOIN SUCCESS / FAILED -----
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_JoinSuccess& m) {
+        return UnpackU64(src, off, len, m.player_id)
+            && UnpackU16(src, off, len, m.tick_hz)
+            && UnpackU16(src, off, len, m.proto_version)
+            && UnpackU32(src, off, len, m.motd_tag);
+    }
 
-        if (!UnpackScalarLE(p, n, off, m.instigator_entity_id))   return false;
-        if (!UnpackVec3LE(p, n, off, m.actual_start_position))  return false;
-        if (!UnpackVec3LE(p, n, off, m.calculated_target_position)) return false;
-        if (!UnpackVec3LE(p, n, off, m.actual_final_position))  return false;
-        if (!UnpackScalarLE(p, n, off, m.cosmetic_travel_duration_sec)) return false;
-        if (!unpackVecOfEffects(m.entry_effects))              return false;
-        if (!unpackVecOfEffects(m.exit_effects))               return false;
-        if (!UnpackStringLE(p, n, off, m.start_vfx_id))           return false;
-        if (!UnpackStringLE(p, n, off, m.travel_vfx_id))          return false;
-        if (!UnpackStringLE(p, n, off, m.end_vfx_id))             return false;
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_JoinFailed& m) {
+        return ::RiftHandler::Wire::UnpackScalarLE(src, off, len, m.reason_code) // int16_t
+            && UnpackU32(src, off, len, m.reason_tag);
+    }
+
+    // ----- RESOURCE UPDATE -----
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_ResourceUpdate& m) {
+        return UnpackEnumLE(src, off, len, m.type)
+            && UnpackU32(src, off, len, m.current_value)
+            && UnpackU32(src, off, len, m.max_value);
+    }
+
+    // ----- ACTION ACCEPTED / FAILED -----
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_ActionAccepted& m) {
+        return UnpackU32(src, off, len, m.server_tick)
+            && UnpackU32(src, off, len, m.client_seq)
+            && UnpackEnumLE(src, off, len, m.kind)
+            && UnpackU32(src, off, len, m.action_id);
+    }
+
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_ActionFailed& m) {
+        return UnpackU32(src, off, len, m.server_tick)
+            && UnpackU32(src, off, len, m.client_seq)
+            && UnpackEnumLE(src, off, len, m.kind)
+            && UnpackU32(src, off, len, m.action_id)
+            && UnpackEnumLE(src, off, len, m.reason);
+    }
+
+    // ----- ENTITY STATE (use the struct's member Unpack) -----
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, EntityState& e) {
+        return e.Unpack(src, off, len);
+    }
+
+    // ----- SNAPSHOT -----
+    // If your SnapshotMsg already has a member Unpack(data,max_len) that parses the whole body,
+    // we can just forward and consume the remainder.
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, SnapshotMsg& m) {
+        const uint8_t* ptr = src + off;
+        const size_t   remaining = len - off;
+        if (!m.Unpack(ptr, remaining)) return false;
+        off = len; // member Unpack consumed the message body
         return true;
     }
-    static inline bool UnpackEffect(const uint8_t* s, size_t& off, size_t len, RiftStepEffectPayload& e) {
-        using ::RiftHandler::Wire::UnpackEnumLE;
-        using ::RiftHandler::Wire::UnpackScalarLE;
-        if (!UnpackEnumLE(s, off, len, e.kind))      return false;
-        if (!UnpackScalarLE(s, off, len, e.effect_id)) return false;
 
-        uint32_t pc = 0;
-        if (!UnpackScalarLE(s, off, len, pc)) return false;
-        e.params.resize(pc);
-        for (uint32_t i = 0; i < pc; ++i) {
-            if (!UnpackScalarLE(s, off, len, e.params[i].key))   return false; // u16
-            if (!UnpackScalarLE(s, off, len, e.params[i].value)) return false; // f32
+    // ----- EFFECT PARAM / PAYLOAD HELPERS -----
+    static inline bool UnpackEffectParamVec(const uint8_t* src, size_t& off, size_t len,
+        std::vector<EffectParam>& out) {
+        uint32_t cnt = 0;
+        if (!UnpackU32(src, off, len, cnt)) return false;
+        out.resize(cnt);
+        for (uint32_t i = 0; i < cnt; ++i) {
+            if (!out[i].Unpack(src, off, len)) return false;
         }
         return true;
     }
 
-    // ---- RiftStepInitiated: u64, 3*Vec3, f32, vec<effects>, vec<effects>, 3*string
-    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_RiftStepInitiatedMsg& m) {
-        using ::RiftHandler::Wire::UnpackScalarLE;
-        using ::RiftHandler::Wire::UnpackVec3LE;
-        using ::RiftHandler::Wire::UnpackStringLE;
+    static inline bool Unpack(RiftStepEffectPayload& dst, const uint8_t* src, size_t& off, size_t len) {
+        if (!UnpackEnumLE(src, off, len, dst.kind)) return false;
+        if (!UnpackU32(src, off, len, dst.effect_tag)) return false;
+        if (!UnpackU8(src, off, len, dst.lod)) return false;
+        return UnpackEffectParamVec(src, off, len, dst.params);
+    }
 
-        if (!UnpackScalarLE(src, off, len, m.instigator_entity_id))      return false; // u64
-        if (!UnpackVec3LE(src, off, len, m.actual_start_position))     return false;
-        if (!UnpackVec3LE(src, off, len, m.calculated_target_position))return false;
-        if (!UnpackVec3LE(src, off, len, m.actual_final_position))     return false;
-        if (!UnpackScalarLE(src, off, len, m.cosmetic_travel_duration_sec)) return false;
+    // ----- S2C_RiftStep (quantized) -----
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_RiftStep& m) {
+        if (!UnpackU32(src, off, len, m.server_tick))             return false;
+        if (!UnpackU64(src, off, len, m.instigator_entity_id))    return false;
+        if (!UnpackQPos3(src, off, len, m.actual_start_position)) return false;
+        if (!UnpackQPos3(src, off, len, m.calculated_target_position)) return false;
+        if (!UnpackQPos3(src, off, len, m.actual_final_position)) return false;
+        if (!UnpackU16(src, off, len, m.cosmetic_travel_ms))      return false;
+
+        if (!UnpackU32(src, off, len, m.vfx_start_tag))           return false;
+        if (!UnpackU32(src, off, len, m.vfx_travel_tag))          return false;
+        if (!UnpackU32(src, off, len, m.vfx_end_tag))             return false;
 
         // entry_effects
         {
-            uint32_t ec = 0;
-            if (!UnpackScalarLE(src, off, len, ec)) return false;
+            uint32_t ec = 0; if (!UnpackU32(src, off, len, ec)) return false;
             m.entry_effects.resize(ec);
             for (uint32_t i = 0; i < ec; ++i) {
-                if (!UnpackEffect(src, off, len, m.entry_effects[i])) return false;
+                if (!Unpack(m.entry_effects[i], src, off, len)) return false;
             }
         }
         // exit_effects
         {
-            uint32_t ec = 0;
-            if (!UnpackScalarLE(src, off, len, ec)) return false;
+            uint32_t ec = 0; if (!UnpackU32(src, off, len, ec)) return false;
             m.exit_effects.resize(ec);
             for (uint32_t i = 0; i < ec; ++i) {
-                if (!UnpackEffect(src, off, len, m.exit_effects[i])) return false;
+                if (!Unpack(m.exit_effects[i], src, off, len)) return false;
             }
         }
-
-        if (!UnpackStringLE(src, off, len, m.start_vfx_id))  return false;
-        if (!UnpackStringLE(src, off, len, m.travel_vfx_id)) return false;
-        if (!UnpackStringLE(src, off, len, m.end_vfx_id))    return false;
         return true;
     }
-}
 
+    // ----- Generic effect/audio spawn -----
+    static inline bool Unpack(const uint8_t* src, size_t& off, size_t len, EffectData& m) {
+        if (!UnpackU32(src, off, len, m.effect_tag)) return false;
+        if (!UnpackU8(src, off, len, m.variant))    return false;
+        if (!UnpackU8(src, off, len, m.lod))        return false;
+        return UnpackEffectParamVec(src, off, len, m.params);
+    }
+
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_SpawnEffect& m) {
+        if (!UnpackU32(src, off, len, m.server_tick))       return false;
+        if (!UnpackU64(src, off, len, m.source_entity_id))  return false;
+        if (!UnpackU64(src, off, len, m.target_entity_id))  return false;
+        if (!UnpackQPos3(src, off, len, m.position))        return false;
+        if (!UnpackI16(src, off, len, m.dir_x))             return false;
+        if (!UnpackI16(src, off, len, m.dir_y))             return false;
+        if (!UnpackI16(src, off, len, m.dir_z))             return false;
+        if (!UnpackU16(src, off, len, m.lifespan_ms))       return false;
+        if (!UnpackU16(src, off, len, m.flags))             return false;
+
+        uint32_t ec = 0; if (!UnpackU32(src, off, len, ec)) return false;
+        m.effects.resize(ec);
+        for (uint32_t i = 0; i < ec; ++i) {
+            if (!Unpack(src, off, len, m.effects[i])) return false;
+        }
+        return true;
+    }
+
+    // ----- (Optional) NPC / Interact / Quest / Trade -----
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_NPCQuestGiver& m) {
+        return UnpackU64(src, off, len, m.player_id)
+            && UnpackU32(src, off, len, m.character_level)
+            && UnpackU64(src, off, len, m.npc_id)
+            && ::RiftHandler::Wire::UnpackBoolLE(src, off, len, m.prerequisites_met);
+    }
+
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_NPCInteract& m) {
+        return UnpackU64(src, off, len, m.player_id)
+            && UnpackU64(src, off, len, m.npc_id)
+            && ::RiftHandler::Wire::UnpackBoolLE(src, off, len, m.interact_failed)
+            && UnpackU32(src, off, len, m.dialog_tag);
+    }
+
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_EnvironmentInteract& m) {
+        return UnpackU64(src, off, len, m.player_id)
+            && UnpackU64(src, off, len, m.object_id)
+            && ::RiftHandler::Wire::UnpackBoolLE(src, off, len, m.interact_failed);
+    }
+
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_LootUpdate& m) {
+        return UnpackU64(src, off, len, m.player_id)
+            && UnpackU64(src, off, len, m.loot_id)
+            && ::RiftHandler::Wire::UnpackBoolLE(src, off, len, m.is_rare)
+            && ::RiftHandler::Wire::UnpackBoolLE(src, off, len, m.is_vaelith_drop);
+    }
+
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_TradeUpdate& m) {
+        return UnpackU64(src, off, len, m.player_id)
+            && UnpackU64(src, off, len, m.trade_partner_id)
+            && ::RiftHandler::Wire::UnpackBoolLE(src, off, len, m.trade_successful)
+            && UnpackU32(src, off, len, m.trade_update_tag);
+    }
+
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_QuestUpdate& m) {
+        return UnpackU64(src, off, len, m.player_id)
+            && UnpackU32(src, off, len, m.quest_id)
+            && ::RiftHandler::Wire::UnpackBoolLE(src, off, len, m.quest_completed)
+            && UnpackU32(src, off, len, m.quest_update_tag);
+    }
+
+
+} // namespace RiftHandler::S2C

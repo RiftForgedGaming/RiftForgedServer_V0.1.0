@@ -27,22 +27,43 @@ namespace RiftHandler::C2S {
         return true;
     }
 
-    // RiftStepActivation
-// C2S — RiftStepActivation (new layout: ts, intent, flags, [hint Vec3])
-inline bool Unpack(const uint8_t* d, size_t& o, size_t M, RiftStepActivationMsg& m) {
-    using Wire::UnpackScalarLE; using Wire::UnpackEnumLE; using Wire::UnpackVec3LE;
+    // C2S — RiftStepActivation (tolerant: legacy 8B, ts+intent, or ts+intent+flags[+hint])
+    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, RiftStepActivationMsg& m) {
+        using Wire::UnpackScalarLE; using Wire::UnpackVec3LE;
 
-    if (!UnpackScalarLE(d, o, M, m.client_timestamp_ms)) return false;
-    if (!UnpackEnumLE  (d, o, M, m.directional_intent))  return false;
+        // defaults
+        m.directional_intent = RiftStepDirectionalIntent::Default_Backward;
+        m.flags = 0;
+        m.client_hint_target = {};
 
-    // Flags (must be present in the new layout)
-    if (!UnpackScalarLE(d, o, M, m.flags)) return false;
+        // ts (always)
+        if (!UnpackScalarLE(d, o, M, m.client_timestamp_ms)) return false;
 
-    if (m.flags & RSF_HAS_HINT_TARGET) {
-        if (!UnpackVec3LE(d, o, M, m.client_hint_target)) return false;
+        // legacy: only ts present
+        if (o >= M) return true;
+
+        // intent (read as u8 explicitly to avoid enum-size mismatches)
+        uint8_t intentU8 = 0;
+        if (!UnpackScalarLE(d, o, M, intentU8)) return false;
+        m.directional_intent = static_cast<RiftStepDirectionalIntent>(intentU8);
+
+        // if no room for flags, accept packet (ts+intent)
+        if (o + sizeof(uint32_t) > M) return true;
+
+        // flags (u32)
+        if (!UnpackScalarLE(d, o, M, m.flags)) return false;
+
+        // optional hint
+        if (m.flags & RiftHandler::C2S::RiftStepActivationMsg::RSF_HAS_HINT_TARGET) {
+            if (o + 12 > M) {          // not enough bytes -> drop the flag and accept
+                m.flags &= ~RiftHandler::C2S::RiftStepActivationMsg::RSF_HAS_HINT_TARGET;
+                return true;
+            }
+            if (!UnpackVec3LE(d, o, M, m.client_hint_target)) return false;
+        }
+        return true;
     }
-    return true;
-}
+
 
     // BasicAttackIntent
     inline bool Unpack(const uint8_t* d, size_t& o, size_t M, BasicAttackIntentMsg& m) {
