@@ -30,11 +30,40 @@ namespace RF {
     struct MovementComponent;
     struct PlayerComponent;
     struct MonsterComponent;
+    struct ProjectileBallistic;
+	struct ProjectileHitscan;
+
+    // PROGRESSION
+    struct Progression {
+        uint32_t classId{ 0 };
+        uint16_t classLevel{ 0 };
+        uint32_t classXP{ 0 };
+
+        uint16_t resonanceLevel{ 1 };
+        uint32_t resonanceXP{ 0 };
+
+        static uint32_t ClassNeed(uint16_t nextLv) { return 250u + (nextLv - 1) * 150u; }
+        static uint32_t ResonanceNeed(uint16_t nextLv) { return 400u + (nextLv - 1) * 250u; }
+    };
 
     class RiftState {
     public:
         RiftState();
         ~RiftState();
+        // ---- Progression accessors (you already added) ----
+        bool get_player_component(EntityID id, PlayerComponent& out) const;
+        bool get_progression(EntityID id, Progression& out) const;
+        bool set_progression(EntityID id, const Progression& pr);
+
+        // ---- XP helpers ----
+        struct LevelUpResult {
+            bool classLeveled{ false };
+            bool resonanceLeveled{ false };
+            Progression after{};
+        };
+
+        bool grant_class_xp(EntityID id, uint32_t amount, LevelUpResult* resultOut = nullptr);
+        bool grant_resonance_xp(EntityID id, uint32_t amount, LevelUpResult* resultOut = nullptr);
 
         EntityID create_player(const PlayerCreateParams& params);
         EntityID create_monster(const MonsterCreateParams& params);

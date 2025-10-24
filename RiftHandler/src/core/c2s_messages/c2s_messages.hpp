@@ -1,4 +1,4 @@
-    #pragma once
+﻿    #pragma once
     #include <cstdint>
     #include <vector>
     #include <stdexcept>
@@ -123,11 +123,11 @@
         };
 
         // flags for optional fields
-        enum : uint16_t {
-            RSF_HAS_HINT_TARGET = 1 << 0,  // packs client_hint_target (Vec3)
-            RSF_RESERVED_1 = 1 << 1,
-            RSF_RESERVED_2 = 1 << 2
-        };
+        //enum : uint16_t {
+        //    RSF_HAS_HINT_TARGET = 1 << 0,  // packs client_hint_target (Vec3)
+        //    RSF_RESERVED_1 = 1 << 1,
+        //    RSF_RESERVED_2 = 1 << 2
+        //};
 
         struct RiftStepActivationMsg {
             uint64_t                    client_timestamp_ms{ 0 };
@@ -166,6 +166,12 @@
         struct PingMsg {
             uint64_t client_timestamp_ms;
         };
+		// ================= Login Request ===================
+        struct C2S_Login {
+        char  token[512];   // JWT or HMAC ticket
+        char  launcher_ver[16];
+        uint32_t client_build;
+        };
 
         // =================== Join Request ===================
         struct JoinRequestMsg {
@@ -173,7 +179,164 @@
             char character_id_to_load[36]; // UUID
             char username[32];             // Display username
         };
+        // ================= PLAYER SIM INTERACTION =============
+        struct RequestInventory {
+            uint64_t client_timestamp_ms;
 
+        };
+
+        struct SwapActiveSet {
+            uint64_t client_timestamp_ms{ 0 };
+            // Optional: if you send a value 0..2, server switches to that loadout and then swaps A<->B.
+            // If you leave it at 0xFF, server uses current active loadout.
+            uint8_t  loadout_index{ 0xFF };
+            uint8_t  _pad0{ 0 }; uint16_t _pad1{ 0 };
+        };
+
+        struct RequestAscensionTree {
+            uint64_t client_timestamp_ms;
+            uint32_t charachter_id;
+        };
+
+        struct IncreaseNodeRank {
+            uint64_t client_timestamp_ms;
+            uint32_t charachter_id;
+        };
+
+        // Session token: launcher gives GUID; client sends once after hello.
+        struct SessionTokenMsg {
+            uint8_t guid[16]{};
+            std::vector<uint8_t> Pack() const {
+                std::vector<uint8_t> out; out.reserve(16);
+                out.insert(out.end(), std::begin(guid), std::end(guid));
+                return out;
+            }
+            static SessionTokenMsg Unpack(const uint8_t* data, size_t n) {
+                if (n < 16) throw std::runtime_error("SessionTokenMsg: short body");
+                SessionTokenMsg m{}; std::memcpy(m.guid, data, 16); return m;
+            }
+        };
+
+        struct QuitMsg {
+            uint64_t client_timestamp_ms;
+		};
+        // Reason codes mirror S2C enum, but kept here for client-side intent if needed
+        enum class LoginFailReason : uint16_t {
+            OK = 0,
+            BadCredentials = 100,
+            NoAccess = 101,
+            RedeemNeeded = 102,
+            UpdateRequired = 199,
+            ServerBusy = 200
+        };
+
+        // Client → server: credentials-based login (encrypted channel)
+        struct LoginCredentialsMsg {
+            std::string email;        // utf-8
+            std::string password;     // utf-8
+            std::string channel;      // e.g. "alpha"
+            std::string platform;     // e.g. "win-x64"
+            std::string clientVersion;// e.g. "0.0.1"
+
+            std::vector<uint8_t> Pack() const {
+                std::vector<uint8_t> out; out.reserve(64);
+                StreamWriter w(out);
+                auto putStr = [&](const std::string& s) {
+                    uint16_t L = (uint16_t)std::min<size_t>(s.size(), 0xFFFF);
+                    w.write(L); if (L) w.writeBytes(s.data(), L);
+                    };
+                putStr(email);
+                putStr(password);
+                putStr(channel);
+                putStr(platform);
+                putStr(clientVersion);
+                return out;
+            }
+
+            static LoginCredentialsMsg Unpack(const uint8_t* data, size_t size) {
+                StreamReader r(data, size);
+                auto getStr = [&] {
+                    uint16_t L = r.read<uint16_t>();
+                    std::string s; s.resize(L);
+                    if (L) r.readBytes(s.data(), L);
+                    return s;
+                    };
+                LoginCredentialsMsg m{};
+                m.email = getStr();
+                m.password = getStr();
+                m.channel = getStr();
+                m.platform = getStr();
+                m.clientVersion = getStr();
+                return m;
+            }
+        };
+
+        // Client → server: redeem a license key (encrypted channel)
+        struct RedeemKeyMsg {
+            std::string code; // utf-8, human-entered
+
+            std::vector<uint8_t> Pack() const {
+                std::vector<uint8_t> out; out.reserve(16);
+                StreamWriter w(out);
+                uint16_t L = (uint16_t)std::min<size_t>(code.size(), 0xFFFF);
+                w.write(L); if (L) w.writeBytes(code.data(), L);
+                return out;
+            }
+            static RedeemKeyMsg Unpack(const uint8_t* data, size_t size) {
+                StreamReader r(data, size);
+                RedeemKeyMsg m{};
+                uint16_t L = r.read<uint16_t>();
+                m.code.resize(L);
+                if (L) r.readBytes(m.code.data(), L);
+                return m;
+            }
+        };
+
+        // Client → server: resume with previously issued 16B session + version info
+        struct SessionResumeMsg {
+            uint8_t     sessionGuid[16]{}; // opaque 16 bytes from previous login
+            std::string channel;           // "alpha"
+            std::string clientVersion;     // "0.0.1"
+
+            std::vector<uint8_t> Pack() const {
+                std::vector<uint8_t> out; out.reserve(16 + 16);
+                StreamWriter w(out);
+                w.writeBytes(sessionGuid, 16);
+                auto putStr = [&](const std::string& s) {
+                    uint16_t L = (uint16_t)std::min<size_t>(s.size(), 0xFFFF);
+                    w.write(L); if (L) w.writeBytes(s.data(), L);
+                    };
+                putStr(channel);
+                putStr(clientVersion);
+                return out;
+            }
+            static SessionResumeMsg Unpack(const uint8_t* data, size_t size) {
+                StreamReader r(data, size);
+                SessionResumeMsg m{};
+                r.readBytes(m.sessionGuid, 16);
+                auto getStr = [&] {
+                    uint16_t L = r.read<uint16_t>();
+                    std::string s; s.resize(L);
+                    if (L) r.readBytes(s.data(), L);
+                    return s;
+                    };
+                m.channel = getStr();
+                m.clientVersion = getStr();
+                return m;
+            }
+        };
+        struct ChatSendMsg {
+            uint64_t                client_timestamp_ms{ 0 };
+            Shared::Channel           channel{ Shared::Channel::Local };
+            std::string             text;            // utf-8, bounded at pack time
+            std::string             targetName;      // for Whisper (utf-8, optional)
+
+            // Optional helpers if you want local pack/unpack (we also provide shims)
+            std::vector<uint8_t> Pack() const {
+                std::vector<uint8_t> out; out.reserve(64);
+                return out; // use pack shim file instead
+            }
+        };
     #pragma pack(pop)
 
     } // namespace RiftHandler::C2S

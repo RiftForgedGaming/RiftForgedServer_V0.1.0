@@ -1,0 +1,5 @@
+RiftForgedHowItsDoneDoneDone
+
+.\keygenerator FND 1 200 "RiftForgedHowItsDoneDoneDone"  > founders.csv 
+.\keygenerator FF  1 100 "RiftForgedHowItsDoneDoneDone"  > friends.csv 
+.\keygenerator FGM 1 25  "RiftForgedHowItsDoneDoneDone"  > forgemasters.csv 

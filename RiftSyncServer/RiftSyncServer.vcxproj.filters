@@ -45,6 +45,12 @@
     <ClCompile Include="src\commands\ServerCommands\ServerCommands.cpp">
       <Filter>src\commands\ServerCommands</Filter>
     </ClCompile>
+    <ClCompile Include="RS_CreateMonster.cpp">
+      <Filter>entry</Filter>
+    </ClCompile>
+    <ClCompile Include="RiftAPI_LocalBind.cpp">
+      <Filter>entry</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\core\Server\RFH_Wire_Decode\RFH_DecodeAdapter.hpp">

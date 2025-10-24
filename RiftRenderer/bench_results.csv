@@ -1,0 +1,4 @@
+name,iterations,batch,avg_ms,min_ms,max_ms
+DrawBurst,60,500,16.0516,8.3141,19.7766
+CBUpdateBandwidth,60,500,6.09995,3.5754,11.1475
+SkinPaletteUpdate,60,50,6.05624,5.3562,6.7599

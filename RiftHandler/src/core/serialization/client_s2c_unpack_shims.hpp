@@ -226,5 +226,42 @@ namespace RiftHandler::S2C {
             && UnpackU32(src, off, len, m.quest_update_tag);
     }
 
+    inline void PackStr16(std::vector<uint8_t>& out, const std::string& s) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        const auto n = static_cast<uint16_t>(std::min<size_t>(s.size(), 0xFFFF));
+        PackScalarLE(out, n);
+        out.insert(out.end(), s.data(), s.data() + n);
+    }
 
+    inline void PackBody(std::vector<uint8_t>& out, const S2C_ChatMessage& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        using ::RiftHandler::Wire::PackEnumLE;
+
+        const size_t kMaxText = 256;
+        std::string text = m.text.size() > kMaxText ? m.text.substr(0, kMaxText) : m.text;
+
+        PackScalarLE(out, m.server_tick);         // u32
+        PackEnumLE(out, m.channel);               // u8
+        PackScalarLE(out, m.from_user);           // u64
+        PackScalarLE(out, m.from_char);           // u64
+        PackScalarLE(out, m.from_entity);         // u64
+        PackScalarLE(out, m.to_user);             // u64
+        PackScalarLE(out, m.to_char);             // u64
+        PackStr16(out, text);
+        PackScalarLE(out, m.flags);               // u8
+    }
+    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, S2C_NameplateUpdate& m) {
+        using ::RiftHandler::Wire::UnpackScalarLE;
+
+        m = {};
+        if (!UnpackScalarLE(d, o, M, m.entity_id)) return false;
+
+        uint16_t nlen = 0;
+        if (!UnpackScalarLE(d, o, M, nlen)) return false;
+        if (o + nlen > M) return false;
+        m.name.assign(reinterpret_cast<const char*>(d + o), nlen); o += nlen;
+
+        if (!UnpackScalarLE(d, o, M, m.flags)) return false;
+        return true;
+    }
 } // namespace RiftHandler::S2C

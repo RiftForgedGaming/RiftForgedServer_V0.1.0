@@ -241,6 +241,11 @@ extern "C" {
         return reinterpret_cast<RiftClient_Internal*>(client)->Send(data, size, /*reliable=*/false);
     }
 
+    RiftResult rift_client_poll(RiftClientHandle client, uint32_t /*max_millis*/) {
+        // Background thread already does periodic Update(); keep for API compatibility.
+        return client ? RIFT_SUCCESS : RIFT_ERROR_INVALID_HANDLE;
+    }
+
 #ifdef __cplusplus
 } // extern "C"
 #endif

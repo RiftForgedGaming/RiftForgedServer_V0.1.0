@@ -1,5 +1,4 @@
 ﻿// =========================== RiftEventBus.cpp ===========================
-#include "pch.h"
 #include "../../include/RiftEventBus/RiftEventBus.hpp"
 #include <algorithm>
 #include <mutex>

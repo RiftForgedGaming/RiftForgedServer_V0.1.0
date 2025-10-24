@@ -1,3 +1,4 @@
+// BasicAttack.hpp — Basic melee attack ability
 #pragma once
 #include <cstdint>
 #include "RiftState.hpp"                          // RF::RiftState, RF::Transform, RF::EntityID

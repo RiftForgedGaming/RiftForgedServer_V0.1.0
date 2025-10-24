@@ -52,6 +52,18 @@
     <Filter Include="src\core\player\solar\sunscorch">
       <UniqueIdentifier>{a8665ef5-edae-4ec8-bc91-a7bb2aac674c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\core\VAELITH\VoidStep">
+      <UniqueIdentifier>{0e392b5d-57db-40ef-94c4-b70ee91408ef}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core\VAELITH\VoidBurst">
+      <UniqueIdentifier>{96b28a75-db00-4219-afa0-9dbf0701bf30}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core\VAELITH\VoidScorch">
+      <UniqueIdentifier>{f5cc99bc-457a-4e27-9428-7e87e6f707ae}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core\VAELITH\VoidCatastrophe">
+      <UniqueIdentifier>{2ed969fb-6ee7-4a14-9a7f-9e56d14ffdcc}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">

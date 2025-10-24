@@ -124,7 +124,21 @@ namespace RiftHandler::Shared {
         uint32_t item_definition_id{ 0 };
         uint32_t quantity{ 0 };
     };
+    //chat
+    enum class Channel : uint8_t {
+        Local = 0,   // spatial / proximity (e.g., 50m)
+        Global = 1,   // world
+        Party = 2,   // group/party
+        Whisper = 3,   // direct player
+        System = 4    // server/system broadcast
+    };
 
+    struct SenderInfo {
+        uint64_t userId{ 0 };      // account
+        uint64_t charId{ 0 };      // character
+        uint64_t entityId{ 0 };    // in-world entity if any
+        // (Optional) name strings can be added later via identity cache
+    };
 #pragma pack(pop)
 
 } // namespace RiftHandler::Shared

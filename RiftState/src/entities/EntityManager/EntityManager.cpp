@@ -1,6 +1,6 @@
 // EntityManager.cpp
 #include "pch.h"
-#include "EntityManager.hpp"
+#include "EntityManager.hpp"   // <-- remove "pch.h"
 
 using namespace RF;
 
@@ -42,13 +42,18 @@ EntityID EntityManager::create(ArchetypeID arche, const Transform& t, ClientID o
     m_denseToSlot.push_back(slotIdx);
 
     Entity e{};
-    e.id = EntityID::make(slotIdx, s.gen);
+    e.id = EntityID::make(slotIdx, s.gen);    // ECS handle
     e.archetype = arche;
     e.owner = owner;
     e.xform = t;
     e.flags = flags;
-    m_entities.push_back(e);
+    e.team = 0;
 
+    // NEW: assign network-visible ID (bit 31 marks projectiles)
+    if (flags & EntFlag_Projectile) e.netId = m_netIds.makeProjectile();
+    else                            e.netId = m_netIds.makeActor();
+
+    m_entities.push_back(e);
     if (owner) m_owned[owner].push_back(e.id);
 
     if (onSpawn) onSpawn(m_entities[denseIdx]);
@@ -62,8 +67,8 @@ void EntityManager::destroyNow(EntityID id) {
     auto& s = m_slots[slotIdx];
     if (!s.alive || s.gen != id.gen()) return;
 
-    // remove from ownership map
     const Entity& e = m_entities[s.entityIndex];
+
     if (e.owner) {
         auto it = m_owned.find(e.owner);
         if (it != m_owned.end()) {
@@ -73,7 +78,6 @@ void EntityManager::destroyNow(EntityID id) {
         }
     }
 
-    // dense remove
     uint32_t deadDense = s.entityIndex;
     uint32_t backDense = uint32_t(m_entities.size() - 1);
 
@@ -103,7 +107,6 @@ void EntityManager::flushDestroy() {
 void EntityManager::cleanupOwner(ClientID owner) {
     auto it = m_owned.find(owner);
     if (it == m_owned.end()) return;
-    // queue for safe removal; caller will flushDestroy() at end of tick
     for (auto id : it->second) queueDestroy(id);
     m_owned.erase(it);
 }

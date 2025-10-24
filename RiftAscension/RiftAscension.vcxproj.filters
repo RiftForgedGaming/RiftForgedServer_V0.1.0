@@ -1,33 +1,87 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <Filter Include="Source Files">
-      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
-      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
-    </Filter>
-    <Filter Include="Header Files">
+    <Filter Include="pch framework">
       <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
       <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
     </Filter>
-    <Filter Include="Resource Files">
+    <Filter Include="include">
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="include\RiftAscension">
+      <UniqueIdentifier>{a2ac8c21-ef9a-489b-ac4e-d258f84da63e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="API">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{9577da2e-3d64-43b1-911d-c92bb4061bda}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">
-      <Filter>Header Files</Filter>
+      <Filter>pch framework</Filter>
     </ClInclude>
     <ClInclude Include="pch.h">
-      <Filter>Header Files</Filter>
+      <Filter>pch framework</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\AscensionEnums.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\AscensionIds.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\AscensionService.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\AscensionTypes.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\Branch.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\Cluster.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\IDataSource.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\Node.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\PlayerState.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\ViewModel.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\AscensionConfig.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\AscensionTrees.hpp">
+      <Filter>include\RiftAscension</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="RiftAscension.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>API</Filter>
+    </ClCompile>
+    <ClCompile Include="src\AscensionService.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\InMemoryDataSource.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="RiftAscensionBench.cpp">
+      <Filter>API</Filter>
     </ClCompile>
     <ClCompile Include="pch.cpp">
-      <Filter>Source Files</Filter>
+      <Filter>pch framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\AscensionTrees.cpp">
+      <Filter>src</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

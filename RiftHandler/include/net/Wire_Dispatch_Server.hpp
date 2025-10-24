@@ -25,10 +25,17 @@ namespace RiftServerDispatch {
         virtual void On(const ::RiftHandler::C2S::BasicAttackIntentMsg&) = 0;
         virtual void On(const ::RiftHandler::C2S::UseAbilityMsg&) = 0;
         virtual void On(const ::RiftHandler::C2S::InteractMsg&) = 0;
+		//virtual void On(const ::RiftHandler::C2S::RequestInventory&) = 0;
 
         // Utility / session
         virtual void On(const ::RiftHandler::C2S::PingMsg&) = 0;
         virtual void On(const ::RiftHandler::C2S::JoinRequestMsg&) = 0;
+		virtual void On(const ::RiftHandler::C2S::QuitMsg&) = 0;
+        // in IHandlers:
+        virtual void On(const ::RiftHandler::C2S::LoginCredentialsMsg&) {}
+        virtual void On(const ::RiftHandler::C2S::RedeemKeyMsg&) {}
+        virtual void On(const ::RiftHandler::C2S::SessionResumeMsg&) {}
+
     };
 
     inline bool DispatchC2S(const uint8_t* data, uint32_t len, IHandlers& h) {

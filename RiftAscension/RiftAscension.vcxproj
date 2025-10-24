@@ -46,7 +46,7 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
@@ -128,6 +128,9 @@
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -137,6 +140,18 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
+    <ClInclude Include="include\RiftAscension\AscensionConfig.hpp" />
+    <ClInclude Include="include\RiftAscension\AscensionEnums.hpp" />
+    <ClInclude Include="include\RiftAscension\AscensionIds.hpp" />
+    <ClInclude Include="include\RiftAscension\AscensionService.hpp" />
+    <ClInclude Include="include\RiftAscension\AscensionTrees.hpp" />
+    <ClInclude Include="include\RiftAscension\AscensionTypes.hpp" />
+    <ClInclude Include="include\RiftAscension\Branch.hpp" />
+    <ClInclude Include="include\RiftAscension\Cluster.hpp" />
+    <ClInclude Include="include\RiftAscension\IDataSource.hpp" />
+    <ClInclude Include="include\RiftAscension\Node.hpp" />
+    <ClInclude Include="include\RiftAscension\PlayerState.hpp" />
+    <ClInclude Include="include\RiftAscension\ViewModel.hpp" />
     <ClInclude Include="pch.h" />
   </ItemGroup>
   <ItemGroup>
@@ -147,6 +162,10 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="RiftAscension.cpp" />
+    <ClCompile Include="RiftAscensionBench.cpp" />
+    <ClCompile Include="src\AscensionService.cpp" />
+    <ClCompile Include="src\AscensionTrees.cpp" />
+    <ClCompile Include="src\InMemoryDataSource.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

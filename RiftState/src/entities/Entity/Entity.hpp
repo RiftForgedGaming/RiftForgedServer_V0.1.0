@@ -1,112 +1,112 @@
-// Entity.hpp (Refactored for a Component-Based Design)
+// Entity.hpp (Component-Based Design — cleaned)
 #pragma once
+#include <atomic>                     // <-- needed for EntityIdGen
 #include "../EntityID/EntityID.hpp"
 #include <cstdint>
 
 namespace RF {
+
     using ClientID = uint32_t;
     using ArchetypeID = uint32_t;
 
-    // --- Core Entity Struct (Universal Data) ---
-    // This contains the data that EVERY entity in the game world has.
-    struct Transform {
-        float px{}, py{}, pz{};
-        float yaw{};
-    };
+    // -------- Wire / Network ID (what clients see) --------
+    using NetEntityID = uint32_t;
+    static constexpr NetEntityID kProjectileBit = 0x8000'0000u;
+    static constexpr NetEntityID kCounterMask = 0x7FFF'FFFFu;
 
-    struct Entity {
-        EntityID    id{};
-        ArchetypeID archetype{ 0 };   // A quick way to know the "type" (e.g., Orc Grunt, Human Guard)
-        ClientID    owner{ 0 };       // 0 = server-owned
-        Transform   xform{};
-        uint32_t    physHandle{ 0 };
-        uint32_t    flags{ 0 };
-        uint16_t    team{ 0 };        // 0=neutral, 1=players, 2=enemies etc.
+    struct NetIdGen {
+        std::atomic<uint32_t> nextCounter{ 1 }; // 0 is reserved
+        NetEntityID makeActor() { uint32_t c = nextCounter.fetch_add(1) & kCounterMask; if (!c) c = nextCounter.fetch_add(1) & kCounterMask; return c; }
+        NetEntityID makeProjectile() { uint32_t c = nextCounter.fetch_add(1) & kCounterMask; if (!c) c = nextCounter.fetch_add(1) & kCounterMask; return c | kProjectileBit; }
     };
+    inline bool IsProjectile(NetEntityID nid) { return (nid & kProjectileBit) != 0; }
+    inline bool IsActorLike(NetEntityID nid) { return (nid & kProjectileBit) == 0; }
 
-    // --- Flag Definitions ---
-    enum : uint32_t {
+    // ---------------- Enums & Bitmasks ----------------
+    enum class WeaponType : uint16_t { Fists = 0, Sword, Axe, Maul, Daggers, Bow, Staff, Wand, BattleRifle, PistolsAkimbo };
+    enum class OffhandType : uint16_t { None = 0, Shield, Torch, Orb, Book };
+    enum class GearTier : uint16_t { None = 0, Common, Uncommon, Rare, Epic, Legendary, Mythic, RiftForged };
+    enum class Difficulty : uint8_t { Tutorial = 0, Normal, Hard, Nightmare };
+
+    enum PlayerPerms : uint32_t { Perm_Admin = 1u << 0, Perm_Moderator = 1u << 1, Perm_VIP = 1u << 2 };
+    enum PlayerUnlocks : uint32_t { Unlock_AscensionTree = 1u << 0, Unlock_Projectile = 1u << 1, Unlock_SpecArchetypes = 1u << 2, Unlock_Multiclassing = 1u << 3, Unlock_RiftForged = 1u << 4 };
+
+    enum EntityFlags : uint32_t {
         EntFlag_Player = 1u << 0,
         EntFlag_NPC = 1u << 1,
         EntFlag_Monster = 1u << 2,
         EntFlag_Boss = 1u << 3,
-		
-        // Add other flags as needed...
         EntFlag_Interactable = 1u << 10,
         EntFlag_VAELITH = 1u << 11,
+        EntFlag_Projectile = 1u << 12, // server convenience only
     };
 
+    // ---------------- Core Entity & Transform ----------------
+    struct Transform { float px{}, py{}, pz{}; float yaw{}; };
 
-    // --- Core Gameplay Components ---
+    struct Entity {
+        RF::EntityID id{};        // ECS handle (slot+gen)
+        NetEntityID  netId{ 0 };    // network-visible ID (top bit=projectile)
+        ArchetypeID  archetype{ 0 };
+        ClientID     owner{ 0 };      // 0 = server-owned
+        Transform    xform{};
+        uint32_t     physHandle{ 0 };
+        uint32_t     flags{ 0 };      // quick hot checks; identity via components
+        uint16_t     team{ 0 };       // 0=neutral, 1=players, 2=enemies
+    };
 
-    // Attached to anything that has health and can be in combat.
+    // ---------------- Core Gameplay Components ----------------
     struct StatsComponent {
-        int32_t   health{ 250 };
-        int32_t   maxHealth{ 250 };
-        int32_t   will{ 100 };       // "MP"
-        int32_t   maxWill{ 100 };
-		int32_t   level{ 0 }; // Every non-RiftForged or non-VAELITH entity should be level 0 and changed from there
-        int32_t   strength{ 10 };   
-        int32_t   dexterity{ 10 };
-        int32_t   willpower{ 10 };
-		bool 	isAlive{ true };
+        int32_t health{ 250 }, maxHealth{ 500 };
+        int32_t will{ 100 }, maxWill{ 150 };
+        int32_t strength{ 10 }, dexterity{ 10 }, willpower{ 10 };
+        int32_t level{ 0 };
+        bool    isAlive{ true };
     };
 
-    // Attached to anything that can move.
-    struct MovementComponent {
-        float   moveSpeed{ 5.0f }; // Base speed in units per second
-        // You could add things like sprint speed, stamina, etc. here
-    };
+    struct MovementComponent { float moveSpeed{ 5.0f }; };
 
-    // Attached to anything with a visual representation that animates.
-    struct AnimationComponent {
-        uint16_t state{ 0 }; // Corresponds to an animation state machine
-    };
+    struct AnimationComponent { uint16_t state{ 0 }; };
 
-
-    // --- Specialization Components ---
-
-    // Attached to entities controlled by a player.
     struct PlayerComponent {
-        char        name[32]{};
-        uint32_t    experience{ 0 };
-        uint32_t    resonance{ 0 };  // Special player power/resource
-        uint32_t    shimmer{ 0 };    // In-game currency
-        bool        unlockedMulticlassing{ false };
-        uint32_t    class_ids[4]{ 0 };
-        // Player status flags
-        bool        isAdmin{ false };
-        bool        isModerator{ false };
-        bool        isVIP{ false };
+        char     name[32]{}; uint32_t account_id{ 0 }; uint32_t shimmer{ 0 };
+        uint32_t total_experience{ 0 }, resonance_level{ 0 };
+        uint32_t class_ids[4]{ 0 }; uint16_t class_level[4]{ 0 }; uint16_t class_experience[4]{ 0 };
+        uint16_t skill_points{ 0 };
+        WeaponType  currentWeaponType{ WeaponType::Fists };
+        GearTier    currentWeaponTier{ GearTier::None };
+        OffhandType currentOffhandType{ OffhandType::None };
+        GearTier    currentOffhandTier{ GearTier::None };
+        GearTier    currentArmorTier{ GearTier::None };
+        uint32_t  equippedItemIDs[10]{ 0 };
+        uint32_t  inventoryItemIDs[100]{ 0 };
+        uint32_t  permissions{ 0 }; // PlayerPerms
+        uint32_t  unlocks{ 0 };     // PlayerUnlocks
     };
 
-    // Attached to entities controlled by AI.
-    struct NPCComponent {
-        uint32_t    aiType{ 0 };      // 0=passive, 1=hostile, etc.
-        uint32_t    lootTableId{ 0 };
-        // Could add fields for dialogue trees, patrol routes, etc.
+    // Ballistic (persistent entity)
+    struct ProjectileBallistic {
+        RF::EntityID instigator{};
+        float speed{ 45.0f }, gravity{ -9.81f }, drag{ 0.0f }, radius{ 0.05f };
+        float maxLifetime{ 6.0f };
+        bool  pierces{ false };
+        int32_t damage{ 25 };
+        float life{ 0.0f }, vx{}, vy{}, vz{};
     };
 
-    // Attached to hostile NPCs. Often used alongside NPCComponent.
+    // Hitscan (no persistent entity; visual-only event)
+    struct ProjectileHitscan {
+        RF::EntityID instigator{};
+        float maxRange{ 60.0f };
+        bool  pierces{ false };
+        int32_t damage{ 20 };
+    };
+
     struct MonsterComponent {
-        uint32_t    difficultyLevel{ 1 }; // 0=easy, 1=medium, 2=hard
-		uint32_t    lootTableId{ 0 };
-		bool        isElite{ false };
-		uint32_t	archetype_id{ 0 }; // To link to specific monster archetypes
-		uint32_t    level{ 1 }; // Monsters should have levels to scale with players
-		uint32_t	aggroRange{ 10 }; // Distance to detect players
-		uint32_t	patrolRouteId{ 0 }; // If 0, no patrol
-		bool		canRespawn{ true }; // Whether the monster respawns after being killed
-		uint32_t	respawnTimeSec{ 60 }; // Time in seconds to respawn
-		bool		isBoss{ false }; // Flag to indicate if this monster is a boss
+        uint32_t difficultyLevel{ 1 }, lootTableId{ 0 }, archetype_id{ 0 }, level{ 1 }, aggroRange{ 15 }, patrolRouteId{ 0 };
+        bool     canRespawn{ true }; uint32_t respawnTimeSec{ 60 };
     };
 
-    // Attached to powerful monsters with special mechanics.
-    struct BossComponent {
-        uint32_t    raidSize{ 10 };
-        uint32_t    specialMechanics{ 0 }; // bitfield for mechanics
-        uint32_t    phaseCount{ 1 };
-        // VAELITH-specific flags could be part of the specialMechanics bitfield
-    };
-
-} // namespace RF
+    struct BossComponent { uint32_t raidSize{ 10 }, specialMechanics{ 0 }, phaseCount{ 1 }; Difficulty difficulty{ Difficulty::Normal }; };
+    struct VaelithComponent { Difficulty mode{ Difficulty::Tutorial }; };
+}

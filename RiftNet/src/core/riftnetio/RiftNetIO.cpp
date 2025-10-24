@@ -13,6 +13,14 @@
 #include <cstdio>
 
 #pragma comment(lib, "Ws2_32.lib")
+#if defined(_WIN32)
+#include <winsock2.h>
+#include <ws2tcpip.h>
+struct WsaGuard {
+    WsaGuard() { WSADATA w; WSAStartup(MAKEWORD(2, 2), &w); }
+    ~WsaGuard() { WSACleanup(); }
+} _wsaGuard;
+#endif
 
 using namespace RiftNet::Logging;
 namespace RiftNet::Networking {
@@ -50,7 +58,6 @@ namespace RiftNet::Networking {
 
     WinSocketIO::~WinSocketIO() {
         Stop();
-        WSACleanup();
     }
 
     // ─────────────────────────── Init ────────────────────────────
@@ -80,7 +87,8 @@ namespace RiftNet::Networking {
         const char* addr_candidates[] = {
             listenIp.empty() ? nullptr : listenIp.c_str(),
             "0.0.0.0",
-            "127.0.0.1"
+            "127.0.0.1",
+            "155.138.129.238"
         };
 
         RF_NETWORK_INFO("WinSocketIO bring-up: ip='{}' port={}", listenIp, listenPort);

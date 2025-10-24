@@ -34,6 +34,16 @@ namespace RiftHandler::Wire {
     template<> struct ToKind<::RiftHandler::S2C::S2C_TradeUpdate> { static constexpr Kind value = Kind::S2C_TradeUpdate; };
     template<> struct ToKind<::RiftHandler::S2C::S2C_QuestUpdate> { static constexpr Kind value = Kind::S2C_QuestUpdate; };
 
+    template<> struct ToKind<::RiftHandler::S2C::S2C_InventorySummary> {
+        static constexpr Kind value = Kind::S2C_InventorySummary;
+    };
+    template<> struct ToKind<::RiftHandler::S2C::S2C_ActiveSetChanged> {
+        static constexpr Kind value = Kind::S2C_ActiveSetChanged;
+    };
+    template<> struct ToKind<::RiftHandler::S2C::S2C_NameplateUpdate> {
+        static constexpr Kind value = Kind::S2C_NameplateUpdate;
+    };
+
     // ---- Tiny helpers for quantized net types ----
     inline void PackQPos3(std::vector<uint8_t>& out, const ::RiftHandler::S2C::QPos3& p) {
         using ::RiftHandler::Wire::PackScalarLE;
@@ -227,6 +237,59 @@ namespace RiftHandler::S2C {
         PackScalarLE(out, m.quest_id);              // u32
         PackScalarLE(out, m.quest_completed);       // bool
         PackScalarLE(out, m.quest_update_tag);      // u32
+    }
+    // InventoryRow
+    inline void PackBody(std::vector<uint8_t>& out, const ::RiftHandler::S2C::InventoryRow& r) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        using ::RiftHandler::Wire::PackEnumLE;
+        PackScalarLE(out, r.iid);             // u64
+        PackScalarLE(out, r.defId);           // u32
+        PackEnumLE(out, r.where);           // u8
+        PackScalarLE(out, r.loadoutOrSlot);   // u8  (slotIdx OR loadoutIdx)
+        PackScalarLE(out, r.setAB);           // u8  (0=A,1=B) or 0 for armor/bag
+        PackScalarLE(out, r.hand);            // u8  (0=main,1=off) or 0 for armor/bag
+    }
+
+    // S2C_InventorySummary
+    inline void PackBody(std::vector<uint8_t>& out, const ::RiftHandler::S2C::S2C_InventorySummary& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        using ::RiftHandler::Wire::PackBoolLE;
+        using ::RiftHandler::Wire::PackCountLE;
+
+        PackScalarLE(out, m.activeLoadout);   // u32
+        PackBoolLE(out, m.activeSetB);      // u8/bool
+
+        PackCountLE(out, m.rows);             // u32
+        for (const auto& r : m.rows) {
+            PackBody(out, r);
+        }
+    }
+
+    // S2C_ActiveSetChanged
+    inline void PackBody(std::vector<uint8_t>& out, const ::RiftHandler::S2C::S2C_ActiveSetChanged& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        using ::RiftHandler::Wire::PackBoolLE;
+
+        PackScalarLE(out, m.activeLoadout);   // u32
+        PackBoolLE(out, m.activeSetB);      // u8/bool
+    }
+
+    static inline void PackStr16(std::vector<uint8_t>& out, const std::string& s) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        const auto n = static_cast<uint16_t>(std::min<size_t>(s.size(), 0xFFFF));
+        PackScalarLE(out, n);
+        out.insert(out.end(), s.data(), s.data() + n);
+    }
+
+
+    inline void PackBody(std::vector<uint8_t>& out, const S2C_NameplateUpdate& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        const size_t kMax = 64; // hard cap on wire
+        const std::string bounded = (m.name.size() > kMax) ? m.name.substr(0, kMax) : m.name;
+
+        PackScalarLE(out, m.entity_id);   // u64
+        PackStr16(out, bounded);          // u16 + bytes
+        PackScalarLE(out, m.flags);       // u8
     }
 
 } // namespace RiftHandler::S2C

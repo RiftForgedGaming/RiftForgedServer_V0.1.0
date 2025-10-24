@@ -1,0 +1,123 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="src">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="pch">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    </Filter>
+    <Filter Include="include">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="include\RiftRenderer">
+      <UniqueIdentifier>{9d1bfe94-d967-4390-9611-0e225fd54694}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core">
+      <UniqueIdentifier>{eef1918e-d868-433e-bd85-ad7875917184}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\d3d11">
+      <UniqueIdentifier>{16e8fbdd-0c01-426a-ae79-75754d48ffed}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\bench">
+      <UniqueIdentifier>{5c68635e-d21b-466e-9d7d-1e7c9b4a3632}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\gltf">
+      <UniqueIdentifier>{99530c8f-6e3d-461c-9d5b-699848dc1f78}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="framework.h">
+      <Filter>pch</Filter>
+    </ClInclude>
+    <ClInclude Include="pch.h">
+      <Filter>pch</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_api.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_bench.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_buffer.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_command.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_device.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_framegraph.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_pipeline.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_profiler.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_renderer.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_shader.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_texture.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_types.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_backend_d3d11.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_gltf.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="pch.cpp">
+      <Filter>pch</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\Result.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\d3d11\Buffer_D3D11.cpp">
+      <Filter>src\d3d11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\d3d11\CommandList_D3D11.cpp">
+      <Filter>src\d3d11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\d3d11\Device_D3D11.cpp">
+      <Filter>src\d3d11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\d3d11\FrameGraph_D3D11.cpp">
+      <Filter>src\d3d11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\d3d11\Pipeline_D3D11.cpp">
+      <Filter>src\d3d11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\d3d11\Profiler_D3D11.cpp">
+      <Filter>src\d3d11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\d3d11\Shader_D3D11.cpp">
+      <Filter>src\d3d11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\d3d11\Texture_D3D11.cpp">
+      <Filter>src\d3d11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\WIC_Load.cpp">
+      <Filter>src\core</Filter>
+    </ClCompile>
+    <ClCompile Include="src\gltf\rr_gltf.cpp">
+      <Filter>src\gltf</Filter>
+    </ClCompile>
+    <ClCompile Include="src\d3d11\D3D11_Backend.cpp">
+      <Filter>src\d3d11</Filter>
+    </ClCompile>
+  </ItemGroup>
+</Project>

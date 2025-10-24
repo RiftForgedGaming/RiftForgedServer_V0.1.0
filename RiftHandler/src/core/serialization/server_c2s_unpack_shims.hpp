@@ -107,5 +107,30 @@ namespace RiftHandler::C2S {
     inline bool Unpack(const uint8_t*, size_t&, size_t, InteractMsg&) {
         return true;
     }
+    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, ChatSendMsg& m) {
+        using ::RiftHandler::Wire::UnpackScalarLE;
+        using ::RiftHandler::Wire::UnpackEnumLE;
 
+        m = {};
+        if (!UnpackScalarLE(d, o, M, m.client_timestamp_ms)) return false;
+
+        // channel (u8)
+        uint8_t ch = 0;
+        if (!UnpackScalarLE(d, o, M, ch)) return false;
+        m.channel = static_cast<RiftHandler::Shared::Channel>(ch);
+
+        // text (u16 length + bytes)
+        uint16_t tlen = 0;
+        if (!UnpackScalarLE(d, o, M, tlen)) return false;
+        if (o + tlen > M) return false;
+        m.text.assign(reinterpret_cast<const char*>(d + o), tlen); o += tlen;
+
+        // targetName
+        uint16_t nlen = 0;
+        if (!UnpackScalarLE(d, o, M, nlen)) return false;
+        if (o + nlen > M) return false;
+        m.targetName.assign(reinterpret_cast<const char*>(d + o), nlen); o += nlen;
+
+        return true;
+    }
 } // namespace RiftHandler::C2S

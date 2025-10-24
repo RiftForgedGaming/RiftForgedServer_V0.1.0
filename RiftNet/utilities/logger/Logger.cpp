@@ -1,44 +1,94 @@
-// File: src/core/Logger.cpp
 #include "pch.h"
 #include "Logger.hpp"
-
-#include <memory>
-#include <vector>
 
 namespace RiftNet {
     namespace Logging {
 
         std::shared_ptr<spdlog::logger> Logger::coreLogger;
+        std::shared_ptr<spdlog::sinks::stdout_color_sink_mt> Logger::consoleSink;
+        std::shared_ptr<spdlog::sinks::basic_file_sink_mt>  Logger::fileSink;
 
-        void Logger::Init() {
-            // Create sinks
-            auto console_sink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
+        void Logger::Init(const char* logfile, bool truncate_file)
+        {
+            try {
+                // Build sinks
+                consoleSink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
+                consoleSink->set_pattern("[%H:%M:%S] [%^%l%$] %v");
 
-            // NOTE: You cannot declare two variables with the same name. Create *two* distinct sinks
-            // and put BOTH into the sink list, or choose which one at runtime.
-            // If you truly want two separate files (client + server), you typically select one
-            // based on a role flag/environment var/compile definition.
+                if (logfile && *logfile) {
+                    fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(logfile, truncate_file);
+                    fileSink->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%l] %v");
+                }
 
-            // Option A: pick the file name at runtime via env var or compile-time macro.
-            // Here we pick based on a macro RIFTNET_ROLE set to "server" or "client".
-#ifdef RIFTNET_ROLE_SERVER
-            auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("RiftNetServer.log", true);
-#elif defined(RIFTNET_ROLE_CLIENT)
-            auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("RiftNetClient.log", true);
-#else
-    // Fallback: single generic log file if no role defined
-            auto file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>("RiftNet.log", true);
-#endif
+                std::vector<spdlog::sink_ptr> sinks;
+                if (consoleSink) sinks.push_back(consoleSink);
+                if (fileSink)    sinks.push_back(fileSink);
 
-            console_sink->set_pattern("[%H:%M:%S] [%^%l%$] %v");
-            file_sink->set_pattern("[%Y-%m-%d %H:%M:%S] [%l] %v");
+                coreLogger = std::make_shared<spdlog::logger>("RFNet", sinks.begin(), sinks.end());
+                spdlog::register_logger(coreLogger);
+                SetLevel(spdlog::level::info);
+                FlushOn(spdlog::level::err);
+            }
+            catch (...) {
+                // As a last resort, create a fallback console logger
+                coreLogger = spdlog::stdout_color_mt("RFNet_fallback");
+                SetLevel(spdlog::level::info);
+                FlushOn(spdlog::level::err);
+            }
+        }
 
-            std::vector<spdlog::sink_ptr> sinks{ console_sink, file_sink };
-            coreLogger = std::make_shared<spdlog::logger>("RiftNet", sinks.begin(), sinks.end());
+        void Logger::RebuildSinks()
+        {
+            if (!coreLogger) return;
+            std::vector<spdlog::sink_ptr> sinks;
+            if (consoleSink) sinks.push_back(consoleSink);
+            if (fileSink)    sinks.push_back(fileSink);
+            coreLogger->sinks() = sinks;
+        }
 
-            coreLogger->set_level(spdlog::level::debug); // Tweak per build type
-            coreLogger->flush_on(spdlog::level::warn);
-            spdlog::register_logger(coreLogger);
+        void Logger::DisableConsole()
+        {
+            consoleSink.reset();
+            RebuildSinks();
+        }
+
+        void Logger::EnableConsole()
+        {
+            if (!consoleSink) {
+                consoleSink = std::make_shared<spdlog::sinks::stdout_color_sink_mt>();
+                consoleSink->set_pattern("[%H:%M:%S] [%^%l%$] %v");
+                RebuildSinks();
+            }
+        }
+
+        void Logger::EnableFile(const std::string& path, bool truncate_file)
+        {
+            fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path, truncate_file);
+            fileSink->set_pattern("[%Y-%m-%d %H:%M:%S.%e] [%l] %v");
+            RebuildSinks();
+        }
+
+        void Logger::DisableFile()
+        {
+            fileSink.reset();
+            RebuildSinks();
+        }
+
+        void Logger::SetLevel(spdlog::level::level_enum lvl)
+        {
+            if (coreLogger) coreLogger->set_level(lvl);
+            spdlog::set_level(lvl);
+        }
+
+        void Logger::FlushOn(spdlog::level::level_enum lvl)
+        {
+            if (coreLogger) coreLogger->flush_on(lvl);
+        }
+
+        void Logger::SetPattern(const std::string& pat)
+        {
+            if (consoleSink) consoleSink->set_pattern(pat);
+            if (fileSink)    fileSink->set_pattern(pat);
         }
 
     } // namespace Logging

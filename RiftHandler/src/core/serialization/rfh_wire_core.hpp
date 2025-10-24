@@ -45,6 +45,14 @@ namespace RiftHandler::Wire {
         S2C_LootUpdate = 28,
         S2C_TradeUpdate = 29,
         S2C_QuestUpdate = 30,
+        S2C_InventorySummary = 0x2801,
+        S2C_ActiveSetChanged = 0x2802,
+        S2C_ProgressHUD = 0x2810,
+        S2C_AuthFailed = 0x2205,
+        S2C_LoginResult = 2100,  // ok/err + session + user/char
+        S2C_UpdateDirective = 2101,  // target version + zip url + sha256 + size
+		S2C_ChatMessage = 0x2900,  // channel + from + text
+        S2C_NameplateUpdate = 0x2921,
 
         // --- C2S (keep your existing values as-is) ---
         C2S_MovementInput = 1000,
@@ -56,6 +64,17 @@ namespace RiftHandler::Wire {
         C2S_JoinRequest = 1006,
         C2S_Input = 1010,
         C2S_UseInteract = 1014,
+        C2S_RequestInventory = 0x1801,
+        C2S_SwapActiveSet = 0x1802,
+        // rfh_wire_core.hpp  (enum class Kind : uint16_t)
+        C2S_SetActiveLoadout = 0x1803,
+        C2S_ClientHello = 0x1804,
+        C2S_SessionToken = 0x1205,
+        C2S_QuitMsg = 0x1206,
+        C2S_LoginCredentials = 1100,  // encrypted; email+password (+clientVersion, channel, platform)
+        C2S_RedeemKey = 1101,  // encrypted; code (optional step if no access)
+        C2S_SessionResume = 1102,  // encrypted; 16B session guid (launcher reconnect)
+        C2S_ChatSend = 0x1900
     };
 
     struct Header {

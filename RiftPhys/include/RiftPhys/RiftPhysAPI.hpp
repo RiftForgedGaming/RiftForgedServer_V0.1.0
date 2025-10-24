@@ -65,6 +65,17 @@ namespace RFPhys {
         float  fraction{ 1.f };   // [0,1] along the segment
     };
 
+    // ---------------- PROJECTILE TESTING -----------------
+    // struct ProjectileQuery{
+    //     float3 origin;
+    //     float3 dir;
+    // }; 
+    //struct GunshotProjectile {
+    //    
+    //};
+    //struct BowProjectile {};
+    // struct HandCrossbowProjectile?
+
     // ---------------- Capsule sweep API ----------------
     struct CapsuleSweepQuery {
         // Capsule geometry (Z-up): radius / cylinder height (without caps)

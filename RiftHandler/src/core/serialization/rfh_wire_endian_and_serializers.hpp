@@ -191,5 +191,27 @@ namespace RiftHandler::Wire {
         }
         return true;
     }
+    template<>
+    inline void PackVectorLE<std::string>(std::vector<uint8_t>& out,
+        const std::vector<std::string>& v) {
+        PackScalarLE(out, static_cast<uint32_t>(v.size()));
+        for (const auto& s : v) {
+            PackStringLE(out, s);  // uses your declared string helper
+        }
+    }
+
+    template<>
+    inline bool UnpackVectorLE<std::string>(const uint8_t* data, size_t& off, size_t max,
+        std::vector<std::string>& v) {
+        uint32_t n = 0;
+        if (!UnpackScalarLE(data, off, max, n)) return false;
+        v.clear(); v.reserve(n);
+        for (uint32_t i = 0; i < n; ++i) {
+            std::string s;
+            if (!UnpackStringLE(data, off, max, s)) return false;
+            v.emplace_back(std::move(s));
+        }
+        return true;
+    }
 
 } // namespace RiftHandler::Wire

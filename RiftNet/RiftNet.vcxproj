@@ -23,6 +23,7 @@
     <ClInclude Include="include\RiftNet\RiftClient.hpp" />
     <ClInclude Include="include\RiftNet\RiftCommon.hpp" />
     <ClInclude Include="include\RiftNet\RiftNet.hpp" />
+    <ClInclude Include="include\RiftNet\riftnet_c.h" />
     <ClInclude Include="include\RiftNet\RiftServer.hpp" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="src\compression\Compressor\Compressor.hpp" />
@@ -49,6 +50,9 @@
   <ItemGroup>
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="src\abi\riftnet_abi.cpp">
+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="src\api\RiftClient.cpp" />
     <ClCompile Include="src\api\RiftServer.cpp" />
@@ -95,7 +99,7 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>StaticLibrary</ConfigurationType>
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
@@ -190,6 +194,8 @@
       <SubSystem>
       </SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
+      <AdditionalLibraryDirectories>C:\users\brinn\RiftForged\x64\Release\;c:\users\brinn\source\repos\RiftCompress\x64\Release;c:\users\brinn\source\repos\RiftEncrypt\x64\Release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>RiftEncrypt.lib;RiftCompress.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

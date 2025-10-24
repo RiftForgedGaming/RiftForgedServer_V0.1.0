@@ -94,8 +94,11 @@
     <Filter Include="src\transport\txengine">
       <UniqueIdentifier>{b34fec74-daa7-4397-a907-561bcae3d6aa}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\compresssion\api">
+    <Filter Include="src\api">
       <UniqueIdentifier>{48bacf1f-e524-4e42-9963-9af79b70c0dc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\abi">
+      <UniqueIdentifier>{2fca99a1-84c0-4ca0-b733-39f9dbff33a1}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -177,6 +180,9 @@
     <ClInclude Include="src\transport\txengine\TxEngine.hpp">
       <Filter>src\transport\txengine</Filter>
     </ClInclude>
+    <ClInclude Include="include\RiftNet\riftnet_c.h">
+      <Filter>RiftNet\include\RiftNet</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\core\threading\Threading.cpp">
@@ -204,10 +210,10 @@
       <Filter>pch_framework</Filter>
     </ClCompile>
     <ClCompile Include="src\api\RiftClient.cpp">
-      <Filter>src\compresssion\api</Filter>
+      <Filter>src\api</Filter>
     </ClCompile>
     <ClCompile Include="src\api\RiftServer.cpp">
-      <Filter>src\compresssion\api</Filter>
+      <Filter>src\api</Filter>
     </ClCompile>
     <ClCompile Include="utilities\logger\Logger.cpp">
       <Filter>src\utilities\logger</Filter>
@@ -229,6 +235,9 @@
     </ClCompile>
     <ClCompile Include="src\transport\txengine\TxEngine.cpp">
       <Filter>src\transport\txengine</Filter>
+    </ClCompile>
+    <ClCompile Include="src\abi\riftnet_abi.cpp">
+      <Filter>src\abi</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

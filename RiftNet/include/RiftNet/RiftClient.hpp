@@ -44,6 +44,11 @@ extern "C" {
 	 */
 	RiftResult rift_client_send(RiftClientHandle client, const uint8_t* data, size_t size);
 
+	/**
+ * @brief (Optional) Drives the client from the caller thread.
+ *        With the threaded client this is a no-op and always returns RIFT_SUCCESS.
+ */
+	RiftResult rift_client_poll(RiftClientHandle client, uint32_t /*max_millis*/);
 
 #ifdef __cplusplus
 } // extern "C"

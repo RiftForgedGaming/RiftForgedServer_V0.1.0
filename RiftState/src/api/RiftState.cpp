@@ -29,6 +29,11 @@ namespace RF {
 
         // NEW: surface on-despawn to the owner (server)
         std::function<void(EntityID)> owner_onDespawn;
+
+        ComponentManager<PlayerComponent>  players;
+        ComponentManager<StatsComponent>   stats;
+        ComponentManager<Progression>      progression;
+
     };
 
     // ctor: extend onDespawn hook
@@ -47,6 +52,50 @@ namespace RF {
             if (m_pimpl->owner_onDespawn) m_pimpl->owner_onDespawn(id);   // NEW
             };
     }
+    bool RiftState::get_player_component(EntityID id, PlayerComponent& out) const {
+        if (auto* pc = m_pimpl->players.get(id)) { out = *pc; return true; }
+        return false;
+    }
+    bool RiftState::get_progression(EntityID id, Progression& out) const {
+        if (auto* pr = m_pimpl->progression.get(id)) { out = *pr; return true; }
+        return false;
+    }
+    bool RiftState::set_progression(EntityID id, const Progression& pr) {
+        if (auto* dst = m_pimpl->progression.get(id)) { *dst = pr; return true; }
+        return false;
+    }
+
+
+    bool RiftState::grant_class_xp(EntityID id, uint32_t amount, LevelUpResult* out) {
+        auto* pr = m_pimpl->progression.get(id);
+        if (!pr) return false;
+
+        pr->classXP += amount;
+        bool leveled = false;
+        while (pr->classXP >= Progression::ClassNeed((uint16_t)(pr->classLevel + 1))) {
+            pr->classXP -= Progression::ClassNeed((uint16_t)(pr->classLevel + 1));
+            ++pr->classLevel;
+            leveled = true;
+        }
+        if (out) { out->classLeveled = leveled; out->after = *pr; }
+        return true;
+    }
+
+    bool RiftState::grant_resonance_xp(EntityID id, uint32_t amount, LevelUpResult* out) {
+        auto* pr = m_pimpl->progression.get(id);
+        if (!pr) return false;
+
+        pr->resonanceXP += amount;
+        bool leveled = false;
+        while (pr->resonanceXP >= Progression::ResonanceNeed((uint16_t)(pr->resonanceLevel + 1))) {
+            pr->resonanceXP -= Progression::ResonanceNeed((uint16_t)(pr->resonanceLevel + 1));
+            ++pr->resonanceLevel;
+            leveled = true;
+        }
+        if (out) { out->resonanceLeveled = leveled; out->after = *pr; }
+        return true;
+    }
+
 
     void RiftState::set_on_despawn(DespawnCallback cb) {
         m_pimpl->owner_onDespawn = std::move(cb);
@@ -65,7 +114,10 @@ namespace RF {
         // Expecting StatsComponent{ health, will } minimum. If you have max fields, set them too.
         m_pimpl->statsManager->add(id, StatsComponent{ 150, 50 });
         m_pimpl->movementManager->add(id, MovementComponent{ 5.0f });
-
+        m_pimpl->players.add(id, PlayerComponent{});         // default-initted
+        m_pimpl->stats.add(id, StatsComponent{});            // default vitals
+        m_pimpl->progression.add(id, Progression{});         // L1/L1, 0 XP
+        return id;
         PlayerComponent pc{};
 #if defined(_MSC_VER)
         strncpy_s(pc.name, params.name.c_str(), 31);

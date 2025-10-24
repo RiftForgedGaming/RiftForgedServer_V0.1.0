@@ -1,32 +1,35 @@
-#pragma once
-
-#include <winsock2.h>
-#include <mswsock.h>
+ï»¿#pragma once
+#include <cstdint>
 #include <vector>
 #include <memory>
 #include <functional>
 #include <atomic>
 
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <mswsock.h>
+#include <ws2tcpip.h>
 
-namespace RiftNet {
-    struct ClientEndpoint {
-        sockaddr_storage addr{};
-        int addrlen{ 0 };
-        void* crypto_ctx{ nullptr };
-    };
-    class TxEngine;
-    using EncryptFn = std::function<size_t(const uint8_t*, size_t, uint8_t*, size_t,
-        const ClientEndpoint*, uint64_t)>;
-}
+// Include TxEngine public types (EndpointView, EncryptByIdFn)
+#include "../../transport/txengine/TxEngine.hpp"
 
 struct ServerImpl {
     SOCKET sock{ INVALID_SOCKET };
     HANDLE iocp{ nullptr };
-    std::vector<RiftNet::ClientEndpoint> clients;
+
+    // Keep a lightweight list of endpoints to broadcast to
+    std::vector<RiftNet::EndpointView> clients;
 
     std::unique_ptr<RiftNet::TxEngine> tx;
-    RiftNet::EncryptFn encrypt_fn;
 
+    // Encryption/compression callback by connection id
+    // No parameter names â€” avoids SAL macro collisions
+    using EncryptByIdFn = std::function<std::size_t(
+        const std::uint8_t*, std::size_t, std::uint8_t*, std::size_t,
+        std::uint64_t, std::uint64_t)>;
 
-    // … your existing config/state fields …
+    EncryptByIdFn encrypt_fn;
 };
