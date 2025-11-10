@@ -2059,6 +2059,54 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     T.world.step(fixedDt, /*maxSubsteps*/1, /*fixedTimeStep*/fixedDt);
                     total_ns += PT.elapsed_ns();
                     });
+                // ---- Migrate dynamics that left the safe region (ShardWorld) ----
+                const float half = world_.cellMeters() * 0.5f;
+                const float safe = half - world_.haloMeters();
+
+                world_.forEachTile([&](TileSim& T) {
+                    if (T.entities.empty()) return;
+
+                    std::vector<uint32_t> move; move.reserve(T.entities.size());
+                    for (uint32_t eid : T.entities) {
+                        btRigidBody* rb = world_.findBody(eid);
+                        if (!rb) continue;
+                        const btVector3 oL = rb->getWorldTransform().getOrigin(); // LOCAL in T
+                        if (oL.x() < -safe || oL.x() > safe || oL.y() < -safe || oL.y() > safe) {
+                            move.push_back(eid);
+                        }
+                    }
+
+                    for (uint32_t eid : move) {
+                        btRigidBody* rb = world_.findBody(eid);
+                        if (!rb) continue;
+
+                        // WORLD position = local + anchor
+                        const btVector3 worldP = rb->getWorldTransform().getOrigin() + T.anchor;
+
+                        // Choose destination tile by WORLD XY
+                        int jx = 0, jz = 0;
+                        rshard::ShardWorld::SimGrid::ixiz((float)worldP.x(), (float)worldP.y(), world_.cellMeters(), jx, jz);
+                        if (jx == T.ix && jz == T.iz) continue;
+
+                        // Rebase into destination tile local space and attach
+                        auto& B = world_.ensureTile(jx, jz);
+                        btDynamicsWorld* wA = T.world.raw();
+                        btDynamicsWorld* wB = B.world.raw();
+
+                        wA->removeRigidBody(rb);
+                        btTransform tf = rb->getWorldTransform();
+                        tf.setOrigin(worldP - B.anchor);
+                        rb->setWorldTransform(tf);
+                        rb->setInterpolationWorldTransform(tf);
+                        rb->activate(true);
+                        wB->addRigidBody(rb, btBroadphaseProxy::DefaultFilter, btBroadphaseProxy::AllFilter);
+
+                        // update membership (ShardWorld keeps eid→tile maps internally; we mirror set membership)
+                        T.entities.erase(eid);
+                        B.entities.insert(eid);
+                        // If you maintain any external eid→tile index, update it here too.
+                    }
+                    });
 
                 phys_accum_us_ -= RFK::PHYS_STEP_US;
                 ++steps;
@@ -3553,79 +3601,57 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         bool test_melee_capsule_sweep(RF::EntityID eid, float range_m /*=3.5f*/)
         {
             const uint32_t selfU = eid_u32(eid);
-            TileSim* T0 = tile_of_eid(selfU); if (!T0) return false;
-            btRigidBody* rb0 = find_rb_in_tile(*T0, selfU); if (!rb0) return false;
 
-            constexpr btScalar kRadius = 0.90f;   // slightly wider
-            constexpr btScalar kHalfCyl = 0.80f;   // slightly taller
-            constexpr btScalar kHover = 1.30f;   // closer to your ~1.6m centers
-            constexpr btScalar kBackstep = 0.20f;
-            constexpr float    kEps = 1e-3f;
+            // Resolve tile + body
+            TileSim* T0 = tile_of_eid(selfU);                 // ShardWorld tile holding the body
+            if (!T0) return false;
+            btRigidBody* rb0 = find_rb_in_tile(*T0, selfU);   // the player's capsule body
+            if (!rb0) return false;
+
+            // Capsule we sweep with
+            constexpr btScalar kRadius = 0.75f;
+            constexpr btScalar kHalfCyl = 0.75f;
+            constexpr btScalar kHover = 1.10f;     // lift off the ground a bit
+            constexpr btScalar kBackstep = 0.20f;     // start slightly behind
+            constexpr float    kEps = 1e-3f;     // small fraction epsilon
 
             btCapsuleShapeZ capsule(kRadius, 2.0f * kHalfCyl);
-            capsule.setMargin(btScalar(0.03f));     // tiny margin to register grazes
+            capsule.setMargin(btScalar(0.0));
 
-            RF::Transform me{}; if (!state_.get_transform(eid, me)) return false;
+            // Player forward (WORLD basis uses forward = (-sin(yaw), +cos(yaw)))
+            RF::Transform me{};
+            if (!state_.get_transform(eid, me)) return false;
             const btVector3 fwd(-std::sin(me.yaw), std::cos(me.yaw), 0.0f);
             const btVector3 dir = fwd.fuzzyZero() ? btVector3(0, 1, 0) : fwd.normalized();
 
-            // Build the swing in WORLD, then rebase into any tile we test
-            const btTransform cur0 = rb0->getWorldTransform();
-            const btVector3 startL0 = cur0.getOrigin() + btVector3(0, 0, kHover);
-            const btVector3 fromW = (startL0 - dir * kBackstep) + T0->anchor;
-            const btVector3 toW = (startL0 + dir * (range_m + kBackstep)) + T0->anchor;
+            // Start position in WORLD
+            const btTransform cur0 = rb0->getWorldTransform();     // LOCAL (tile) transform
+            const btVector3   startL0 = cur0.getOrigin() + btVector3(0, 0, kHover);
+            const btVector3   startW = startL0 + T0->anchor;      // WORLD coordinates
 
-            auto sweep_in_tile = [&](TileSim& T, const btVector3& wA, const btVector3& wB) -> int {
-                btDynamicsWorld* w = T.world.raw(); if (!w) return 0;
-                btTransform a, b; a.setIdentity(); b.setIdentity();
-                a.setOrigin(wA - T.anchor);
-                b.setOrigin(wB - T.anchor);
-
-                IgnoreSelfSweep cb(a.getOrigin(), b.getOrigin(), (int)selfU);
-                cb.m_collisionFilterGroup = btBroadphaseProxy::CharacterFilter;
-                cb.m_collisionFilterMask = btBroadphaseProxy::AllFilter;
-
-                w->convexSweepTest(static_cast<const btConvexShape*>(&capsule), a, b, cb);
-                if (!cb.hasHit()) return 0;
-
-                const btCollisionObject* co = cb.m_hitCollisionObject;
-                const int hitUser = co ? co->getUserIndex() : 0;
-                if (cb.m_closestHitFraction <= kEps && hitUser != 0) return hitUser;
-                if (hitUser != 0) return hitUser;
-                return 0;
+            // 30° fan: center and ±15°
+            const float DEG = 3.14159265f / 180.0f;
+            const float fanAngles[3] = { 0.0f, +15.0f * DEG, -15.0f * DEG };
+            auto rotZ = [](const btVector3& v, float a)->btVector3 {
+                const float c = std::cos(a), s = std::sin(a);
+                return btVector3(c * v.x() - s * v.y(), s * v.x() + c * v.y(), v.z());
                 };
 
+            // Helper to apply damage once we have a hit "user index"
             auto applyDamageTo = [&](int userIdx)->bool {
                 if (userIdx == 0 || userIdx == (int)selfU) return false;
                 constexpr int kDamage = 35;
                 RF::EntityID tgt = eid_from_u32((uint32_t)userIdx);
                 const bool wasAlive = state_.is_alive(tgt);
                 if (!wasAlive) return false;
-
-                auto& atk = ensureCombatant(eid);
-                auto& def = ensureCombatant(tgt);
-                combat_.basicAttackHit(atk, def);
-                combat_.applyDamage(&atk, def, kDamage);
-                combatByEid_[eid_u32(eid)].c = atk;
-                combatByEid_[eid_u32(tgt)].c = def;
                 state_.apply_damage(tgt, eid, kDamage);
-
                 if (wasAlive && !state_.is_alive(tgt)) on_kill_award_xp(eid, tgt, /*isRanged=*/false);
                 return true;
                 };
-            // ----- FAN + MULTI-TILE SWEEP (±15° and center = ~30° arc) -----
-            auto rotZ = [&](const btVector3& v, float ang)->btVector3 {
-                const float c = std::cos(ang), s = std::sin(ang);
-                return btVector3(c * v.x() - s * v.y(), s * v.x() + c * v.y(), v.z());
-                };
 
-            // Sample three directions across ~30°: center, left, right
-            const float deg = 3.14159265f / 180.0f;
-            const float fanAngles[3] = { 0.0f, +15.0f * deg, -15.0f * deg };
-
-            // Helper: sweep one segment across all tiles touched by that segment
+            // Sweep a WORLD segment across every tile it crosses: build LOCAL transforms per tile
             auto try_segment_world = [&](const btVector3& segFromW, const btVector3& segToW)->int {
-                // sample points along the segment → dedupe tiles
+                // sample points along the segment to collect distinct tiles (from/mids/end)
                 const btVector3 ptsW[5] = {
                     segFromW,
                     segFromW.lerp(segToW, btScalar(0.25)),
@@ -3633,54 +3659,53 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     segFromW.lerp(segToW, btScalar(0.75)),
                     segToW
                 };
-                rshard::ShardWorld::TileSim* tested[12] = { nullptr }; int testedN = 0;
-                auto already = [&](rshard::ShardWorld::TileSim* T) { for (int i = 0; i < testedN; ++i) if (tested[i] == T) return true; return false; };
+                TileSim* seen[12] = { nullptr }; int seenN = 0;
+                auto already = [&](TileSim* T) { for (int i = 0; i < seenN; ++i) if (seen[i] == T) return true; return false; };
 
                 for (const btVector3& pW : ptsW) {
-                    rshard::ShardWorld::TileSim& T = world_.ensureTileAtWorld((float)pW.x(), (float)pW.y());
+                    TileSim& T = ensure_tile_at_world((float)pW.x(), (float)pW.y());
                     if (already(&T)) continue;
-                    if (int u = sweep_in_tile(T, segFromW, segToW)) return u;  // early out on first hit
-                    tested[testedN++] = &T; if (testedN == 12) break;
+
+                    // WORLD -> LOCAL for this tile
+                    const btVector3 aL = segFromW - T.anchor;
+                    const btVector3 bL = segToW - T.anchor;
+
+                    btTransform fromL, toL; fromL.setIdentity(); toL.setIdentity();
+                    fromL.setOrigin(aL);
+                    toL.setOrigin(bL);
+
+                    IgnoreSelfSweep cb(fromL.getOrigin(), toL.getOrigin(), (int)selfU);
+                    cb.m_collisionFilterMask = 0xFFFF; // permissive; we skip self via IgnoreSelfSweep
+
+                    T.world.raw()->convexSweepTest(static_cast<const btConvexShape*>(&capsule), fromL, toL, cb);
+                    if (cb.hasHit()) {
+                        if (const btCollisionObject* co = cb.m_hitCollisionObject) {
+                            const int hitUser = co->getUserIndex();
+                            if (hitUser != 0 && hitUser != (int)selfU)
+                                return hitUser;
+                        }
+                    }
+
+                    if (seenN < 12) seen[seenN++] = &T;
                 }
                 return 0;
                 };
 
-            for (float th : fanAngles) {
-                const btVector3 dFan = rotZ(dir, th).normalized();
-                const btVector3 fromFanW = (startL0 - dFan * kBackstep) + T0->anchor;
-                const btVector3 toFanW = (startL0 + dFan * (range_m + kBackstep)) + T0->anchor;
-
-                if (int u = try_segment_world(fromFanW, toFanW)) {
-                    return applyDamageTo(u);
+            // Fan segments in WORLD, then sweep per-tile
+            for (float a : fanAngles) {
+                const btVector3 dFan = rotZ(dir, a).normalized();
+                const btVector3 segFromW = startW - dFan * kBackstep;
+                const btVector3 segToW = startW + dFan * (range_m + kBackstep);
+                if (int u = try_segment_world(segFromW, segToW)) {
+                    (void)applyDamageTo(u);
+                    return true;
                 }
             }
-
-#if !defined(NDEBUG)
-            {
-                RF::Transform me{};
-                if (state_.get_transform(eid, me)) {
-                    float bestD2 = 1e9f; uint32_t bestU = 0;
-                    state_.for_each_entity([&](RF::EntityID e2) {
-                        const uint32_t u2 = eid_u32(e2);
-                        if (u2 == selfU) return;
-                        RF::Transform t2{}; if (!state_.get_transform(e2, t2)) return;
-                        const float dx = t2.px - me.px, dy = t2.py - me.py;
-                        const float d2 = dx * dx + dy * dy;
-                        if (d2 < bestD2) { bestD2 = d2; bestU = u2; }
-                        });
-                    if (bestU) {
-                        std::cout << "[melee.debug] nearest=" << bestU
-                            << " dist=" << std::sqrt(bestD2) << "m\n";
-                    }
-                }
-            }
-#endif
 
             std::cout << "[melee] MISS eid=" << selfU << "\n";
-
-
             return false;
         }
+
 
 
 
@@ -3896,7 +3921,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             int   res = resEnv ? std::max(2, atoi(resEnv)) : 4096;
             float mps = mpsEnv ? (float)atof(mpsEnv) : 1000.0f;
             std::string pattern = patEnv ? patEnv : "hm_{x}_{y}";
-            float hrng = rngEnv ? (float)atof(rngEnv) : 500.0f;
+            float hrng = rngEnv ? (float)atof(rngEnv) : 300.0f;
             float hoff = hofEnv ? (float)atof(hofEnv) : 0.0f;
             bool  pref = prfEnv ? (atoi(prfEnv) != 0) : true;
 
