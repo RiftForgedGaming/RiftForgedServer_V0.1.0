@@ -1,4 +1,4 @@
-﻿    // RiftSyncServer.cpp — RF::RiftState + RWire + RFPhys + Abilities + TerrainService RAW32 tiling
+﻿// RiftSyncServer.cpp — RF::RiftState + RWire + RFPhys + Abilities + TerrainService RAW32 tiling
     // Build: VS2022 (/std:c++20). Single TU, no PCH.
 
     #define NOMINMAX
@@ -18,7 +18,7 @@
     #define RF_PHYS_ENABLE_CCD_FOR_CAPSULES 0   // 0: off for capsules unless you really need it
 
 
-    // === C++ std ===
+#include <random>
     #include <sstream>
     #include <cstdio>
     #include <atomic>
@@ -45,7 +45,16 @@
     #include <deque>
     #include <sodium.h>
     #include "DB.hpp"
-    // === TerrainService (your implementation) ===
+#include <nlohmann/json.hpp>
+    // === feature toggles for incremental split ===
+#define RFS_USE_SHARDWORLD 1   // 0 = keep current world code; 1 = use ShardWorld surface
+#include "include/RiftSyncServer.hpp"
+#include "include/RiftShard/RiftShard.hpp"
+#include "include/RiftShard/ShardWorld.hpp"
+#include "include/RiftCombat/RiftCombat.hpp"
+
+using namespace rshard;
+
     #include "src/terrain/TerrainService/TerrainService.hpp"
 
     // 1) Messages
@@ -86,6 +95,12 @@
     #include "include/RiftAI/RiftAI.hpp"
     #include "include/RiftCommands/Parser.hpp" 
     #include "RiftEventBus.hpp"
+#include "include/RiftInventory/RiftInventory.hpp"
+#include "include/RiftParticles/RiftParticles.hpp"
+#include "include/RiftComponents/RiftComponents.hpp"
+#include "include/RiftCrafting/RiftCrafting.hpp"
+#include "include/RiftElements/RiftElements.hpp"
+#include "include/RiftBag/RiftBag.hpp"
 
     // === Optional self-check ===
     #include "src/core/Server/RiftSelfCheck/RiftSelfCheck.hpp"
@@ -104,6 +119,209 @@
 #define RF_CAM_FACE_MOUSE 1   // 1 = face mouse/camera (ARPG), 0 = legacy TurnIntent/QE yaw
 #define RF_YAW_SMOOTH     1   // 1 = smooth turn-to-aim, 0 = instant snap
 
+// ---- Monster Registry (minimal) ---------------------------------
+struct MonsterDef {
+    std::string id, name;
+    std::string archetype;            // Normal/Elite/etc
+    std::string species;              // Beastkin/...
+    struct { std::string kind; std::vector<std::string> elem; } type;
+    uint16_t lvlMin = 1, lvlMax = 1;
+    std::string aiPreset;
+    std::vector<std::string> abilities;
+    // simple growth
+    int hp_base = 0, hp_per_level = 0, will_base = 0, will_per_level = 0;
+
+    // drops
+    struct {
+        std::unordered_map<std::string, std::pair<int, int>> particles; // tag -> [min,max]
+        std::vector<std::pair<std::string, double>> elements;           // (triadId, chance)
+    } drops;
+};
+
+struct MonsterRegistry {
+    std::vector<MonsterDef> defs;   // includes bosses appended after
+    const MonsterDef* findById(std::string_view id) const {
+        for (auto& d : defs) if (d.id == id) return &d;
+        return nullptr;
+    }
+};
+
+// simple json alias (adjust if you use rapidjson)
+#include <nlohmann/json.hpp>
+using Json = nlohmann::json;
+
+static MonsterRegistry g_monsters;
+
+static bool load_monsters_from(const std::filesystem::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) { std::cerr << "[monsters] open fail: " << p << "\n"; return false; }
+    Json j; f >> j;
+
+    auto JtoDef = [&](const Json& jd, const Json& jdefaults)->MonsterDef {
+        MonsterDef d{};
+        d.id = jd.value("id", "");
+        d.name = jd.value("name", d.id);
+        d.archetype = jd.value("archetype", "Normal");
+        d.species = jd.value("species", "Humanoids");
+        // type
+        if (auto* jt = jd.contains("type") ? &jd["type"] : nullptr) {
+            d.type.kind = (*jt).value("kind", "Single");
+            if (jt->contains("element")) for (auto& e : (*jt)["element"]) d.type.elem.push_back(e.get<std::string>());
+        }
+        // levels
+        if (jd.contains("level_range") && jd["level_range"].is_array() && jd["level_range"].size() == 2) {
+            d.lvlMin = (uint16_t)jd["level_range"][0].get<int>();
+            d.lvlMax = (uint16_t)jd["level_range"][1].get<int>();
+        }
+        // ai
+        if (jd.contains("ai")) d.aiPreset = jd["ai"].value("preset", "grunt");
+        // abilities
+        if (jd.contains("abilities")) for (auto& a : jd["abilities"]) d.abilities.push_back(a.get<std::string>());
+
+        // stats (fallback to defaults)
+        d.hp_base = jd.value("stats", Json::object()).value("hp_base", jdefaults.value("hp_base", 80));
+        d.hp_per_level = jd.value("stats", Json::object()).value("hp_per_level", jdefaults.value("hp_per_level", 12));
+        d.will_base = jd.value("stats", Json::object()).value("will_base", jdefaults.value("will_base", 0));
+        d.will_per_level = jd.value("stats", Json::object()).value("will_per_level", jdefaults.value("will_per_level", 0));
+
+        // drops
+        if (jd.contains("drops")) {
+            auto& dr = jd["drops"];
+            if (dr.contains("particles")) {
+                for (auto it = dr["particles"].begin(); it != dr["particles"].end(); ++it) {
+                    const std::string k = it.key();
+                    int mn = 1, mx = 1;
+                    if (it.value().is_array() && it.value().size() == 2) {
+                        mn = it.value()[0].get<int>();
+                        mx = it.value()[1].get<int>();
+                    }
+                    d.drops.particles[k] = { mn,mx };
+                }
+            }
+            if (dr.contains("elements")) {
+                for (auto& e : dr["elements"]) {
+                    if (e.is_array() && e.size() == 2) {
+                        d.drops.elements.emplace_back(e[0].get<std::string>(), e[1].get<double>());
+                    }
+                }
+            }
+        }
+        return d;
+        };
+
+    const Json jdefaults = j.value("defaults", Json::object());
+
+    g_monsters.defs.clear();
+    for (auto& jd : j["defs"])   g_monsters.defs.push_back(JtoDef(jd, jdefaults));
+    if (j.contains("bosses")) for (auto& jb : j["bosses"]) g_monsters.defs.push_back(JtoDef(jb, jdefaults));
+
+    std::cout << "[monsters] loaded " << g_monsters.defs.size() << " defs\n";
+    return true;
+}
+
+// trivial helpers for spawn & scaling
+static int monster_hp_at(const MonsterDef& d, int L) {
+    L = std::clamp(L, (int)d.lvlMin, (int)d.lvlMax);
+    return d.hp_base + (L - d.lvlMin) * d.hp_per_level;
+}
+
+// Pick a monster def for a target level with optional filters.
+// Returns the first in-range match that satisfies filters,
+// else the first higher-level def as fallback, else the first def.
+static const MonsterDef* pick_monster_for_level(
+    int level,
+    std::string_view archetypeFilter = {},
+    std::string_view requireSpecies = {}
+) {
+    if (g_monsters.defs.empty()) return nullptr;
+    const int L = std::max(level, 1);
+
+    const MonsterDef* higherFallback = nullptr;
+
+    for (const auto& m : g_monsters.defs) {
+        // exact range match
+        if (m.lvlMin <= L && L <= m.lvlMax) {
+            if (!archetypeFilter.empty() && m.archetype != archetypeFilter) continue;
+            if (!requireSpecies.empty() && m.species != requireSpecies)  continue;
+            return &m;
+        }
+        // remember first higher-level for fallback if nothing matches exactly
+        if (!higherFallback && m.lvlMin > L) higherFallback = &m;
+    }
+
+    if (higherFallback) return higherFallback;
+    return &g_monsters.defs.front();
+}
+
+// Roll result for drop tables
+struct DropRoll {
+    std::unordered_map<std::string, int> particles; // particle tag -> quantity
+    std::vector<std::string>             elements;  // awarded element triad IDs
+};
+
+// Core drop roller using a provided RNG (deterministic if you seed it).
+static DropRoll roll_drops_rng(const MonsterDef& md, std::mt19937_64& rng) {
+    DropRoll out;
+
+    // particles: map<string, [min,max]>
+    for (const auto& kv : md.drops.particles) {
+        const std::string& tag = kv.first;
+        int lo = kv.second.first;
+        int hi = kv.second.second;
+        if (hi < lo) std::swap(lo, hi);
+        if (hi <= 0) continue;
+
+        std::uniform_int_distribution<int> qty(lo, hi);
+        const int q = qty(rng);
+        if (q > 0) out.particles[tag] += q;
+    }
+
+    // elements: vector of (triadId, probability)
+    for (const auto& pair : md.drops.elements) {
+        const std::string& triadId = pair.first;
+        const double       p = pair.second;
+        if (p <= 0.0) continue;
+        if (p >= 1.0) { out.elements.push_back(triadId); continue; }
+        std::bernoulli_distribution hit(p);
+        if (hit(rng)) out.elements.push_back(triadId);
+    }
+
+    return out;
+}
+
+// Convenience wrapper: thread-local RNG (good default for server-side randomness)
+static DropRoll roll_drops(const MonsterDef& md) {
+    static thread_local std::mt19937_64 rng{ std::random_device{}() };
+    return roll_drops_rng(md, rng);
+}
+
+// Spawn one monster from a MonsterDef, with level override.
+// You provide: where to spawn, how to register AI, and how to attach physics.
+static void spawn_monster_from_def(
+    RF::RiftState& state,
+    rshard::ShardWorld& /*world*/, // kept for symmetry/future use
+    const MonsterDef& md,
+    int level,
+    const RF::Transform& where,
+    std::vector<RF::EntityID>& outIds,
+    const std::function<void(RF::EntityID, const std::string&)>& register_ai,
+    const std::function<void(RF::EntityID, const RF::Transform&)>& spawn_physics
+) {
+    RF::MonsterCreateParams mp{};
+    mp.archetype_id = RF::EntityFlags{ 1 }; // keep your flagging scheme for now
+    mp.level = (uint16_t)std::clamp(level, (int)md.lvlMin, (int)md.lvlMax);
+    mp.initial_transform = where;
+
+    RF::EntityID id = state.create_monster(mp);
+    outIds.push_back(id);
+
+    if (spawn_physics)  spawn_physics(id, where);
+    if (register_ai)    register_ai(id, md.aiPreset);
+
+    // (Optional) You can stash MonsterDef metadata onto components here if needed.
+    // e.g., state.set_monster_profile(id, md.id.c_str(), md.archetype.c_str(), md.species.c_str(), ...);
+}
+
 // Angle helpers
 static inline float rf_wrapPI(float a) {
     while (a > 3.14159265f) a -= 6.28318531f;
@@ -121,23 +339,24 @@ static inline float rf_smooth_damp_yaw(float cur, float target, float lambda, fl
     return rf_wrapPI(cur + k * err);
 }
     // === Transport (RiftNet C-API) ===
-    #include "RiftServer.hpp"
-    #include "RiftCommon.hpp"
+    #include "include/RiftNet/RiftServer.hpp"
+    #include "include/riftnet/RiftCommon.hpp"
 
     // === Timer resolution helper (Windows) ===
-    #include "../../utilities/TimerResolution/TimerResolution.hpp"
+    #include "utilities/TimerResolution/TimerResolution.hpp"
 
     // === Logger ===
-    #include "../../utilities/logger/Logger.hpp"
+    #include "utilities/logger/Logger.hpp"
 
     // === Physics ===
-    #include "RiftPhys/RiftPhysAPI.hpp"
+    #include "include/RiftPhys/RiftPhysAPI.hpp"
     #include <btBulletDynamicsCommon.h>
     #include <BulletCollision/CollisionShapes/btCapsuleShape.h> // explicit for capsule Z
 
     // === Abilities ===
     #include "include/RiftAbilities/RiftAbilities.hpp"
-    #include "include/RiftAbilities/AbilityIDs.hpp"
+    //#include "include/RiftAbilities/AbilityIDs.hpp"
+//#include "include/RFDataBridge/RFDataBridge.hpp"
 
 // Simple global tag index used by tag* ops
 static std::unordered_map<std::string, std::vector<RF::EntityID>> s_tagIdx;
@@ -241,19 +460,9 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
     namespace Shared = ::RiftHandler::Shared;
     namespace RWire = ::RiftHandler::Wire;
     namespace RAPI = ::RiftAPI;
-    // === Inventory (alpha) ===
-    #include "src/inventory/item_types.hpp"
-    #include "src/inventory/item_defs.hpp"
-    #include "src/inventory/item_instance.hpp"
-    #include "src/inventory/equipment.hpp"
-    #include "src/inventory/inventory.hpp"
+    namespace RI = ::RiftInventory;
 
-    // Ability-facing weapon profile helper
-    #include "src/inventory/weapon_profile.hpp" // from earlier step
-
-
-
-
+    
     // If you have the enum value in RWire::Kind::S2C_ProgressHUD,
     // lock it to the literal your client uses (0x2810).
     static_assert((uint16_t)RWire::Kind::S2C_ProgressHUD == 0x2810, "S2C_ProgressHUD kind must be 0x2810");
@@ -286,29 +495,6 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         uint32_t clientBuild;
         uint32_t launcherBuild;
     };
-
-    namespace InvBoot {
-        static RF::Inv::ItemDefRegistry g_defs;
-
-        static void Seed() {
-            using namespace RF::Inv;
-            // Armor (minimal; not used for routing but OK to keep)
-            g_defs.upsert({ 1001, "Iron Helm", ItemCategory::Armor, Rarity::Common, Slot::Head, {25,0,0,5,0} });
-            // Weapons we care about (Melee, Bow, Gun)
-            {
-                ItemDef d{}; d.id = 2001; d.name = "Rusty Sword"; d.category = ItemCategory::Weapon; d.rarity = Rarity::Common;
-                d.weaponClass = WeaponClass::Melee; d.twoHanded = false; d.flat = { 0,0,8,0,0 }; g_defs.upsert(d);
-            }
-            {
-                ItemDef d{}; d.id = 2002; d.name = "Ash Bow"; d.category = ItemCategory::Weapon; d.rarity = Rarity::Uncommon;
-                d.weaponClass = WeaponClass::Bow; d.twoHanded = true; d.flat = { 0,0,10,0,1 }; g_defs.upsert(d);
-            }
-            {
-                ItemDef d{}; d.id = 2010; d.name = "Pistol"; d.category = ItemCategory::Weapon; d.rarity = Rarity::Uncommon;
-                d.weaponClass = WeaponClass::Gun; d.twoHanded = false; d.flat = { 0,0,9,0,0.5f }; g_defs.upsert(d);
-            }
-        }
-    }
 
     // ===================== Config =====================
     namespace RFK {
@@ -393,6 +579,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             return g_proj_tag.count(u) ? (u | kNetProjectileBit) : u;
         }
     }
+
 
     // ============== Snapshot frame ==============
     struct SnapshotStatsLite { uint32_t frame_bytes{ 0 }; };
@@ -520,7 +707,6 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
         bool init(uint16_t listen_port) {
             const char* bind_addrs[] = { "0.0.0.0" };
-            InvBoot::Seed();
             for (const char* addr : bind_addrs) {
                 uint16_t port = listen_port;
                 for (int attempt = 0; attempt < 16; ++attempt) {
@@ -909,12 +1095,13 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
     // ===== Ability Will cost table =====
     static int WillCostForAbility(uint32_t ability_id) {
-        using namespace RiftAbilities;
-        switch (ability_id) {
-        case A_PLAYER_SOLAR_L1_SOLAR_BURST: return 20;
-        default: return 10;
-        }
+#ifdef A_PLAYER_SOLAR_L1_SOLAR_BURST
+        if (ability_id == A_PLAYER_SOLAR_L1_SOLAR_BURST) return 20;
+#endif
+        (void)ability_id;
+        return 10;
     }
+
 
     // ===================== Minimal AOI Grid =====================
     struct AoiGrid {
@@ -986,7 +1173,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             }
         }
     };
-
+        
     // ---- Rate gate for inventory/kit UI messages ----
     struct RateGate {
         double rps = 5.0, burst = 5.0, tok = 5.0; std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
@@ -1005,6 +1192,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
     };
     #pragma pack(pop)
     static_assert(sizeof(ProgressHUDBodyLE) == 20, "ProgressHUDBodyLE must be 20 bytes");
+#if !RFS_USE_SHARDWORLD
     // ==== Multi-tile physics grid (authoritative server) ====
     struct TileSim {
         int ix = 0, iz = 0;                       // tile indices
@@ -1029,10 +1217,22 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             iz = (int)std::floor(y / cell);
         }
     };
+#endif
+
     // ============== Server =====================
-    class RiftSyncServer : public RiftServerDispatch::IHandlers {
+    struct RiftSyncServer::Impl : public RiftServerDispatch::IHandlers {
     public:
-        RiftSyncServer() = default;
+        // Components (equipment assembly)
+        std::unique_ptr<RiftComponents::IPartsCatalog> parts_;
+        std::unique_ptr<RiftComponents::ITriplets>     triplets_;
+        std::unique_ptr<RiftComponents::Engine>        compEngine_;
+
+        // Elements/Crafting registries & engines (for materials pipeline)
+        std::unique_ptr<RiftElements::Registry> elReg_;
+        std::unique_ptr<RiftElements::Engine>   elEng_;
+        std::unique_ptr<RiftCraft::Registry>    crReg_;
+        std::unique_ptr<RiftCraft::Engine>      crEng_;
+
         // ==== Progress & Ascension sidecar (alpha) ====
         struct XPEvent { uint64_t whoChar; uint32_t addClass; uint32_t addRes; };
         AscensionService ascension_;                         // server-wide service
@@ -1083,8 +1283,21 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
         bool init(uint32_t dt_us, uint64_t start_tick) {
             clock_.init(dt_us, start_tick);
-            frame_.reserve(RFK::SNAP_RESERVE_BYTES);
+#if RFS_USE_SHARDWORLD
+            world_.init(rshard::WorldConfig{ RFK::AOI_CELL_M, 24.f });
+            (void)world_.buildTerrainFromEnv(); // returns # tiles; OK to ignore
+            // expose sizes to the small shim so existing code that reads grid_.Cell/Halo compiles
+            grid_.Cell = world_.cellMeters();
+            grid_.Halo = world_.haloMeters();
+#endif
 
+
+            frame_.reserve(RFK::SNAP_RESERVE_BYTES);
+            shard_.init(
+                rshard::Config{ dt_us, (uint16_t)RFK::SNAPSHOT_HZ },
+                /*send*/ [this](rshard::ConnId c, const uint8_t* p, uint32_t n) { net_.send_to(c, p, n); },
+                /*list*/ [this](std::vector<rshard::ConnId>& out) { net_.get_active_conns(out); }
+            );
             // compute snapshot period in *server ticks*
             const double sim_hz = 1'000'000.0 / double(clock_.dt_us());
             const double period_ticks = std::max(1.0, std::round(sim_hz / double(RFK::SNAPSHOT_HZ)));
@@ -1128,9 +1341,18 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             // ---- Abilities wiring
             abilities_bus_ = std::make_unique<ServerAbilitiesBus>(ServerAbilitiesBus::Backref{ &owned_, &net_ });
             abilities_ = std::make_unique<RiftAbilities::Module>(state_, phys_, *abilities_bus_);
+            // ---- Monsters (JSON tables) ----
+            {
+                const std::filesystem::path monPath = "./data/monsters/monsters_v1.json";
+                if (!load_monsters_from(monPath)) {
+                    std::cerr << "[monsters] WARN: no monsters loaded from " << monPath.string() << "\n";
+                }
+            }
 
             // ---- Bind local gameplay API with physics hooks (no TileSim leakage)
             PhysicsHooks hooks;
+
+
 
             hooks.teleport_set = [this](RF::EntityID id, const RiftAPI::Vec3& p, float yaw) {
                 const uint32_t u = eid_u32(id);
@@ -1173,25 +1395,23 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 };
 
             hooks.los_ray_world = [this](const RiftAPI::Vec3& a, const RiftAPI::Vec3& b) -> bool {
-                // Pick tile by start point
-                int ix = 0, iz = 0;
-                SimGrid::ixiz(a.x, a.y, grid_.Cell, ix, iz);
-                auto it = grid_.tiles.find(SimGrid::key(ix, iz));
-                btDynamicsWorld* w = (it == grid_.tiles.end()) ? nullptr : it->second->world.raw();
+                // ShardWorld path: ray in the tile that contains point A
+                btDynamicsWorld* w = world_for_pos(a.x, a.y);
                 if (!w) return true;
+                auto& T = world_.ensureTileAtWorld(a.x, a.y);
 
-                const btVector3 fromL(a.x - it->second->anchor.x(), a.y - it->second->anchor.y(), a.z + 0.6f);
-                const btVector3 toL(b.x - it->second->anchor.x(), b.y - it->second->anchor.y(), b.z + 0.6f);
+                const btVector3 fromL(a.x - T.anchor.x(), a.y - T.anchor.y(), a.z + 0.6f);
+                const btVector3 toL(b.x - T.anchor.x(), b.y - T.anchor.y(), b.z + 0.6f);
 
-                // Only terrain/static should block LOS
                 btCollisionWorld::ClosestRayResultCallback cb(fromL, toL);
                 cb.m_collisionFilterGroup = btBroadphaseProxy::DefaultFilter;
-                cb.m_collisionFilterMask = btBroadphaseProxy::StaticFilter    // heightfields/meshes
-                    | btBroadphaseProxy::DefaultFilter   // other statics you added
-                    | btBroadphaseProxy::DebrisFilter;   // optional
+                cb.m_collisionFilterMask = btBroadphaseProxy::StaticFilter
+                    | btBroadphaseProxy::DefaultFilter
+                    | btBroadphaseProxy::DebrisFilter;
                 w->rayTest(fromL, toL, cb);
                 return !cb.hasHit();
                 };
+
 
             hooks.fire_hitscan = [this](RF::EntityID shooter, const RiftAPI::Vec3& tgt) {
                 ::RiftHandler::Shared::Vec3 t{ tgt.x, tgt.y, tgt.z };
@@ -1290,6 +1510,14 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 RF::EntityID id = state_.create_monster(mp);
                 ids_.push_back(id);
                 spawn_physics_for(id, mp.initial_transform);
+#if !defined(NDEBUG)
+                if (auto* Tchk = tile_of_eid(eid_u32(id))) {
+                    if (auto* Rchk = find_rb_in_tile(*Tchk, eid_u32(id))) {
+                        assert(Rchk->getUserIndex() == (int)eid_u32(id) && "UserIndex not set on dynamic capsule!");
+                    }
+                }
+#endif
+
                 register_npc(id, "grunt"); // default AI for demo spawns
 
             }
@@ -1371,6 +1599,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
             handle_conn_events();
             drain_and_apply_commands();   // << apply any console commands this tick
+            shard_.tick();
 
             // Drain & dispatch
             {
@@ -1386,6 +1615,11 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
                     // 3-field header parse (your helper)
                     const auto H = rf_parse_hdr_3field(p.bytes.data(), p.bytes.size());
+                    if (H.ok && H.ver == RWire::kVersion &&
+                        H.kind == (uint16_t)RWire::Kind::C2S_Ping) {
+                        shard_.on_packet(p.conn, p.bytes.data(), (uint32_t)p.bytes.size());
+                        continue; // stop handling Ping locally
+                    }
                     // ===== Require ClientHello before anything else =====
 
                     if (H.kind == static_cast<uint16_t>(RWire::Kind::C2S_ClientHello)) {
@@ -1464,9 +1698,21 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                                 int64_t charId = 0;
                                 if (DB::getOrCreateCharacter(userId, charId)) {
                                     conn2char_[current_conn_] = (uint64_t)charId;
-
+                                    shard_.set_conn_identity(current_conn_, (uint64_t)userId, (uint64_t)charId);
                                     // Only spawn AFTER we know the charId, so we can hydrate position/progression.
                                     RF::EntityID player = spawn_player_for(current_conn_, /*charId=*/(uint64_t)charId);
+                                    uint64_t cid = charId;
+                                    auto& cs = g_chars[cid];
+                                    if (cs.bag.view().grid.empty()) {
+                                        cs.bag = RiftBag::Bag({}, &kValidator);
+                                        uint32_t slot;
+                                        cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_SWORD_OF_WILL"), "seed", &slot);
+                                        cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_RIFLE_OF_WILL"), "seed", &slot);
+                                        cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_BOW_OF_WILL"), "seed", &slot);
+                                        // Equip Sword into L0/A/Left by default if you want:
+                                        auto iid = cs.bag.view().grid[0] ? cs.bag.view().grid[0]->iid : 0;
+                                        (void)cs.bag.equipWeapon(0, RiftBag::SetAB::A, RiftBag::Hand::Left, iid, /*lvl*/1);
+                                    }
 
                                     // Load progression + quests
                                     DB::AscSnapshot asc{}; std::vector<DB::QuestRow> qs;
@@ -1535,60 +1781,91 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     }
                     if (handled) { /* hello path done */ }
 
+                    // ---- C2S inventory handlers ----
                     if (H.ok && H.ver == RWire::kVersion) {
-
-                        // ---- C2S: RequestInventory ----
+                        // C2S_RequestInventory
                         if (H.kind == static_cast<uint16_t>(RWire::Kind::C2S_RequestInventory)) {
                             auto& gate = inv_lane_[current_conn_];
-                            if (!gate.take()) { handled = true; }
-                            auto itInv = inventories_.find(current_conn_);
-                            if (itInv != inventories_.end() && itInv->second) {
-                                S2C::S2C_InventorySummary s = make_inv_summary(*itInv->second);
+                            if (gate.take()) {
+                                // ensure per-conn inventory objects exist
+                                if (!inventories_.count(current_conn_)) {
+                                    inventories_[current_conn_] = std::make_unique<RI::Inventory>(
+                                        triplets_.get(), parts_.get(), compEngine_.get()
+                                    );
+                                    inv_view_[current_conn_] = SimpleInvView{};
+                                    ensure_simple_inv_state_for(current_conn_); // (see B.3)
+                                }
+
+                                // build & send summary
+                                S2C::S2C_InventorySummary s{};
+                                build_inventory_summary(current_conn_, s);   // (see B.4)
                                 std::vector<uint8_t> bytes; RiftHandler::Pack(bytes, s);
                                 net_.send_to(current_conn_, bytes.data(), static_cast<uint32_t>(bytes.size()));
                             }
                             handled = true;
                         }
-
-                        // ---- C2S: SwapActiveSet (Tab) ----
+                        else if (H.kind == (uint16_t)RWire::Kind::C2S_MoveGrid) {
+                            auto m = C2S::MoveGridMsg::Unpack(H.body, H.len); // fields: from (u32), to (s32)
+                            if (auto itC = conn2char_.find(current_conn_); itC != conn2char_.end()) {
+                                auto& cs = g_chars[itC->second];
+                                if (auto d = cs.bag.moveGrid(m.from, (int32_t)m.to)) {
+                                    ServerSendDelta(net_, current_conn_, *d);
+                                }
+                            }
+                            handled = true;
+                        }
+                        // C2S_SwapActiveSet (Tab)
                         else if (H.kind == static_cast<uint16_t>(RWire::Kind::C2S_SwapActiveSet)) {
                             auto& gate = inv_lane_[current_conn_];
-                            if (!gate.take()) { handled = true; }
-                            auto itInv = inventories_.find(current_conn_);
-                            if (itInv != inventories_.end() && itInv->second) {
-                                auto& inv = *itInv->second;
-                                // (Optional) if you later add a body with u8 loadoutIndex, read it from H.body here.
-                                (void)inv.quickSwapActiveSet(InvBoot::g_defs);
+                            if (gate.take()) {
+                                auto& v = inv_view_[current_conn_]; // default-constructs if missing
+                                v.activeSetB = !v.activeSetB;
 
                                 S2C::S2C_ActiveSetChanged ack{};
-                                ack.activeLoadout = inv.activeLoadout();
-                                ack.activeSetB = inv.activeIsSetB();
+                                ack.activeLoadout = v.activeLoadout;
+                                ack.activeSetB = v.activeSetB;
                                 std::vector<uint8_t> bytes; RiftHandler::Pack(bytes, ack);
-                                net_.send_to(current_conn_, bytes.data(), static_cast<uint32_t>(bytes.size()));
+                                net_.send_to(current_conn_, bytes.data(), (uint32_t)bytes.size());
+                            }
+                            handled = true;
+                        }
+
+                        // C2S_SetActiveLoadout (body: u8)
+                        else if (H.kind == static_cast<uint16_t>(RWire::Kind::C2S_SetActiveLoadout)) {
+                            auto& gate = inv_lane_[current_conn_];
+                            if (gate.take()) {
+                                uint8_t L = 0;
+                                if (H.len >= 1 && H.body) L = H.body[0];
+                                auto& v = inv_view_[current_conn_];
+                                v.activeLoadout = L;
+
+                                S2C::S2C_ActiveSetChanged ack{};
+                                ack.activeLoadout = v.activeLoadout;
+                                ack.activeSetB = v.activeSetB;
+                                std::vector<uint8_t> bytes; RiftHandler::Pack(bytes, ack);
+                                net_.send_to(current_conn_, bytes.data(), (uint32_t)bytes.size());
                             }
                             handled = true;
                         }
                     }
-                    // ---- C2S: SetActiveLoadout (body: u8 loadout index) ----
-                    else if (H.kind == static_cast<uint16_t>(RWire::Kind::C2S_SetActiveLoadout)) {
-                        auto& gate = inv_lane_[current_conn_];
-                        if (!gate.take()) { handled = true; }
-                        auto itInv = inventories_.find(current_conn_);
-                        if (itInv != inventories_.end() && itInv->second) {
-                            uint8_t L = 0;
-                            if (H.len >= 1 && H.body) L = H.body[0];
-                            if (L < RF::Inv::Inventory::MAX_LOADOUTS) itInv->second->setActiveLoadout(L);
-
-                            S2C::S2C_ActiveSetChanged ack{};
-                            ack.activeLoadout = itInv->second->activeLoadout();
-                            ack.activeSetB = itInv->second->activeIsSetB();
-                            std::vector<uint8_t> b; RiftHandler::Pack(b, ack);
-                            net_.send_to(current_conn_, b.data(), (uint32_t)b.size());
+                    if (handled) continue;
+                    else if (H.kind == (uint16_t)RWire::Kind::C2S_ChatSend) {
+                        C2S::ChatSendMsg m{};
+                        // Use your existing Unpack shim
+                        size_t off = 0;
+                        if (RiftHandler::Wire::Unpack(H.body, H.len, m, nullptr)) {
+                            auto& gate = chat_gate_[current_conn_];
+                            if (gate.take()) {
+                                // Optional anti-empty/whitespace check
+                                auto hasGraph = std::find_if(m.text.begin(), m.text.end(),
+                                    [](unsigned char ch) {return !std::isspace(ch); }) != m.text.end();
+                                if (hasGraph) route_chat(current_conn_, m);
+                            }
+                            // else silently ignore rate-limited
                         }
                         handled = true;
                     }
 
-                    if (handled) continue;
 
     #if RF_FAST_INPUT_DECODE
                     if (try_handle_inputs_fast(p.bytes, p.conn)) continue;
@@ -1759,6 +2036,37 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             int steps = 0;
             phys_accum_us_ += clock_.dt_us();
 
+
+#if RFS_USE_SHARDWORLD
+            while (phys_accum_us_ >= RFK::PHYS_STEP_US && steps < RFK::PHYS_MAX_CATCHUP) {
+                const float fixedDt = float(RFK::PHYS_STEP_US) * 1e-6f;
+
+                // mark tiles inactive
+                world_.forEachTile([&](TileSim& T) { T.active = false; });
+
+                // mark tiles that contain players as active
+                for (auto& kv : owned_) {
+                    if (kv.second.empty()) continue;
+                    RF::Transform p{}; if (!state_.get_transform(kv.second.front(), p)) continue;
+                    auto& T = world_.ensureTileAtWorld(p.px, p.py);
+                    T.active = true;
+                }
+
+                // step active tiles
+                world_.forEachTile([&](TileSim& T) {
+                    if (!T.active && T.entities.empty()) return;
+                    Perf::ScopeTimer PT;
+                    T.world.step(fixedDt, /*maxSubsteps*/1, /*fixedTimeStep*/fixedDt);
+                    total_ns += PT.elapsed_ns();
+                    });
+
+                phys_accum_us_ -= RFK::PHYS_STEP_US;
+                ++steps;
+            }
+            if (steps == RFK::PHYS_MAX_CATCHUP && phys_accum_us_ >= RFK::PHYS_STEP_US) {
+                phys_accum_us_ = 0;
+            }
+#else
             while (phys_accum_us_ >= RFK::PHYS_STEP_US && steps < RFK::PHYS_MAX_CATCHUP) {
                 const float fixedDt = float(RFK::PHYS_STEP_US) * 1e-6f;
 
@@ -1772,7 +2080,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     if (it != grid_.tiles.end()) it->second->active = true;
                 }
 
-                // step each active/occupied tile + migrate
+                // step each active/occupied tile + migrate (legacy)
                 for (auto& kv : grid_.tiles) {
                     TileSim& T = *kv.second;
                     if (!T.active && T.entities.empty()) continue;
@@ -1781,47 +2089,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     T.world.step(fixedDt, /*maxSubsteps*/1, /*fixedTimeStep*/fixedDt);
                     total_ns += PT.elapsed_ns();
 
-                    // migrate entities which left the safe area
-                    const float half = grid_.Cell * 0.5f;
-                    const float safe = half - grid_.Halo;
-                    std::vector<uint32_t> move; move.reserve(T.entities.size());
-
-                    for (uint32_t eid : T.entities) {
-                        btRigidBody* rb = find_rb_in_tile(T, eid); if (!rb) continue;
-                        const btVector3 o = rb->getWorldTransform().getOrigin(); // LOCAL
-                        if (o.x() < -safe || o.x() > safe || o.y() < -safe || o.y() > safe) {
-                            move.push_back(eid);
-                        }
-                    }
-
-                    for (uint32_t eid : move) {
-                        btRigidBody* rb = find_rb_in_tile(T, eid); if (!rb) continue;
-
-                        // WORLD pos = local + anchor
-                        const btVector3 worldP = rb->getWorldTransform().getOrigin() + T.anchor;
-
-                        int jx = 0, jz = 0; SimGrid::ixiz((float)worldP.x(), (float)worldP.y(), grid_.Cell, jx, jz);
-                        if (jx == T.ix && jz == T.iz) continue;
-
-                        TileSim& B = ensure_tile(jx, jz);
-                        auto* wA = T.world.raw();
-                        auto* wB = B.world.raw();
-
-                        // detach from A
-                        wA->removeRigidBody(rb);
-
-                        // insert into B at LOCAL coords of B
-                        btTransform tf = rb->getWorldTransform();
-                        tf.setOrigin(worldP - B.anchor);
-                        rb->setWorldTransform(tf);
-                        rb->setInterpolationWorldTransform(tf);
-                        rb->activate(true);
-                        wB->addRigidBody(rb, btBroadphaseProxy::DefaultFilter, btBroadphaseProxy::AllFilter);
-
-                        T.entities.erase(eid);
-                        B.entities.insert(eid);
-                        grid_.where[eid] = SimGrid::key(jx, jz);
-                    }
+                    // ... legacy migration stays here ...
                 }
 
                 phys_accum_us_ -= RFK::PHYS_STEP_US;
@@ -1830,6 +2098,8 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             if (steps == RFK::PHYS_MAX_CATCHUP && phys_accum_us_ >= RFK::PHYS_STEP_US) {
                 phys_accum_us_ = 0;
             }
+#endif
+
             budgets_.phys.sample(total_ns);
 
 
@@ -1871,6 +2141,26 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 life_.resize(w);
             }
             tick_arrows(dt_s);
+            // ---- Combat tick (regen, OOC timers, channels) ----
+            std::vector<RFCombat::Combatant> views;
+            views.reserve(256);
+            std::vector<RF::EntityID> eids;
+
+            state_.for_each_entity([&](RF::EntityID eid) {
+                if (!state_.is_alive(eid)) return;
+                eids.push_back(eid);
+                views.push_back(ensureCombatant(eid));
+                });
+
+            // advance combat
+            if (!views.empty()) {
+                combat_.tick(double(clock_.dt_us()) / 1'000'000.0, views.data(), views.size());
+                // write back (optional if you don't have a setter; HP/Will already get applied on damage paths)
+                for (size_t i = 0; i < views.size(); ++i) {
+                    combatByEid_[eid_u32(eids[i])].c = views[i];
+                    writeBackCombatant(eids[i]);
+                }
+            }
 
             // Build + send AOI snapshots — **only at SNAPSHOT_HZ**
             if (t >= next_snapshot_tick_) {
@@ -1968,47 +2258,69 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             clock_.step();
         }
 
+#if RFS_USE_SHARDWORLD
         void shutdown() {
-            // Remove per-tile statics and destroy per-tile worlds
-            for (auto& kv : grid_.tiles) {
-                TileSim& T = *kv.second;
-                auto* w = T.world.raw();
-                if (w) {
-                    // Remove all dynamics left (paranoia)
-                    auto& arr = w->getCollisionObjectArray();
-                    for (int i = arr.size() - 1; i >= 0; --i) {
-                        if (btRigidBody* rb = btRigidBody::upcast(arr[i])) {
-                            w->removeRigidBody(rb);
-                            if (btMotionState* ms = rb->getMotionState()) delete ms;
-                            if (btCollisionShape* sh = rb->getCollisionShape()) delete sh;
-                            delete rb;
+            // Clean up projectiles (bodies are in per-tile worlds)
+            if (!arrows_.empty()) {
+                for (auto& kv : arrows_) {
+                    ArrowProj& ap = kv.second;
+                    if (ap.body) {
+                        if (TileSim* T = world_.tileOfEid(kv.first)) {
+                            T->world.raw()->removeRigidBody(ap.body);
                         }
                         else {
-                            w->removeCollisionObject(arr[i]);
+                            // fall back to indices if present
+                            TileSim& Tf = world_.ensureTile(ap.ix, ap.iz);
+                            Tf.world.raw()->removeRigidBody(ap.body);
                         }
+                        if (btMotionState* ms = ap.body->getMotionState()) delete ms;
+                        if (btCollisionShape* sh = ap.body->getCollisionShape()) delete sh;
+                        delete ap.body;
                     }
-                    // Remove statics we added
-                    for (btCollisionObject* o : T.statics) {
-                        if (!o) continue;
-                        w->removeCollisionObject(o);
-                        delete o;
-                    }
-                    T.statics.clear();
                 }
-                T.world.shutdown();
+                arrows_.clear();
+                proj_counts_.clear();
             }
-            grid_.tiles.clear();
-            grid_.where.clear();
 
-            // Legacy world teardown (nothing left should be in it)
+            // Global phys wrapper shutdown (separate from tile worlds)
             phys_.shutdown();
 
-            // Terrain bookkeeping
+            // Terrain bookkeeping owned by legacy path; safe to clear
             terrain_bodies_.clear();
         }
+#else
+        // (keep your legacy shutdown() here)
+#endif
+
 
 
     private: // ====== C2S Handlers ======
+#if RFS_USE_SHARDWORLD
+        // ---- ShardWorld thin surface (keeps old call sites intact) ----
+        using TileSimAlias = rshard::ShardWorld::TileSim;
+
+
+        btDynamicsWorld* world_for_pos(float wx, float wy) {
+            auto& T = world_.ensureTileAtWorld(wx, wy);
+            return T.world.raw();
+        }
+
+        TileSimAlias* tile_of_eid(uint32_t eid) {
+            return world_.tileOfEid(eid); // nullptr if not found
+        }
+
+
+        void spawn_physics_for(RF::EntityID eid, const RF::Transform& t) {
+            world_.addCapsule(eid_u32(eid), t);
+            RF::Transform t0{};
+            if (state_.get_transform(eid, t0)) {
+                aoi_.on_spawn(eid_u32(eid), t0.px, t0.py);
+                world_.aoiOnSpawn(eid_u32(eid), t0.px, t0.py);
+            }
+            input_.erase(eid_u32(eid));
+        }
+#endif
+
         void On(const C2S::LoginCredentialsMsg& m)
         {
             // Rate-limit logins per-conn (simple token bucket or your RateGate)
@@ -2212,6 +2524,12 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             if (it == owned_.end() || it->second.empty()) return;
             const RF::EntityID eid = it->second.front();
             if (!gcd_ready(eid)) return;
+            // Enter combat as soon as the player sends a viable attack outside safezone.
+            bool viable = true;
+            bool inSafezone = false; // TODO: hook your real safe-zone test here
+            auto& cv = ensureCombatant(eid);
+            combat_.onAttackCommand(cv, viable, inSafezone);
+
             auto itIn = input_.find(eid_u32(eid));
             bool camValid = false;
             Shared::Vec3 camF{};
@@ -2281,6 +2599,10 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             if (it == owned_.end() || it->second.empty()) return;
             const RF::EntityID eid = it->second.front();
             if (!gcd_ready(eid)) return;
+            bool viable = true;
+            bool inSafezone = false;
+            auto& cv = ensureCombatant(eid);
+            combat_.onAttackCommand(cv, viable, inSafezone);
 
             RF::StatsComponent stats{};
             const int willCost = WillCostForAbility(m.ability_id);
@@ -2319,23 +2641,9 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         void On(const C2S::InteractMsg& /*m*/) override {}
 
         void On(const C2S::PingMsg& m) override {
-            // Body = 16 bytes: [0..7] echoed client ts (u64), [8..15] server ms (u64)
-            const uint64_t client_ts_ms = m.client_timestamp_ms;
-            const uint64_t server_ms =
-                static_cast<uint64_t>((current_tick_ * static_cast<uint64_t>(clock_.dt_us())) / 1000ull);
-
-            std::vector<uint8_t> frame;
-            frame.reserve(8 + 16);
-            RWire::Header hh{
-                static_cast<uint16_t>(RWire::Kind::S2C_Pong),
-                RWire::kVersion,
-                16u
-            };
-            RWire::PackHeader(frame, hh);
-            rf_pack_le64(frame, client_ts_ms);
-            rf_pack_le64(frame, server_ms);
-            net_.send_to(current_conn_, frame.data(), static_cast<uint32_t>(frame.size()));
+            (void)m; // shard handles Ping in the fast-path; stub to satisfy IHandlers
         }
+
 
         void On(const C2S::JoinRequestMsg& /*m*/) override {
             // Do NOT spawn here. We spawn after session token (C2S_SessionToken).
@@ -2378,107 +2686,87 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         }
 
     private: // ====== helpers ======
-
-        S2C::S2C_InventorySummary make_inv_summary(RF::Inv::Inventory& inv) {
-            using namespace RF::Inv;
-            S2C::S2C_InventorySummary s{};
-            s.activeLoadout = inv.activeLoadout();
-            s.activeSetB = inv.activeIsSetB();
-
-            // Bag
-            for (const auto& it : inv.items()) {
-                S2C::InventoryRow r{};
-                r.iid = it.iid; r.defId = it.def;
-                r.where = S2C::InvWhere::Bag;
-                s.rows.push_back(r);
-            }
-
-            // Armor
-            for (size_t i = 0; i < (size_t)Slot::COUNT; ++i) {
-                const auto& opt = inv.equipment().slots[i];
-                if (!opt) continue;
-                S2C::InventoryRow r{};
-                r.iid = opt->iid; r.defId = opt->def;
-                r.where = S2C::InvWhere::Armor;
-                r.loadoutOrSlot = (uint8_t)i; // slot index
-                s.rows.push_back(r);
-            }
-
-            // Weapons per loadout / set / hand
-            for (uint32_t L = 0; L < RF::Inv::Inventory::MAX_LOADOUTS; ++L) {
-                const auto& ld = inv.getLoadout(L);
-                auto pushW = [&](const std::optional<RF::Inv::ItemInstance>& w, uint8_t setAB, S2C::InvHand h) {
-                    if (!w) return;
-                    S2C::InventoryRow r{};
-                    r.iid = w->iid; r.defId = w->def;
-                    r.where = S2C::InvWhere::Weapon;
-                    r.loadoutOrSlot = (uint8_t)L;
-                    r.setAB = setAB;
-                    r.hand = (uint8_t)h;
-                    s.rows.push_back(r);
-                    };
-                pushW(ld.setA.mainHand, 0, S2C::InvHand::Main);
-                pushW(ld.setA.offHand, 0, S2C::InvHand::Off);
-                pushW(ld.setB.mainHand, 1, S2C::InvHand::Main);
-                pushW(ld.setB.offHand, 1, S2C::InvHand::Off);
-            }
-            return s;
-        }
-
         // ===== Inventories per connection (alpha, in-memory) =====
-        RF::Inv::MemoryStorage invStore_;
-        std::unordered_map<RiftNetTransport::ConnId, std::unique_ptr<RF::Inv::Inventory>> inventories_;
+        struct SimpleInvView {
+            uint8_t activeLoadout = 0;
+            bool    activeSetB = false;
+            // (Optionally: stash any lightweight “bag” if you want to show rows later)
+        };
+        std::unordered_map<RiftNetTransport::ConnId, SimpleInvView> inv_view_;
+        // Real Phase-2 inventories based on your new RiftInventory class
+        std::unordered_map<RiftNetTransport::ConnId, std::unique_ptr<RI::Inventory>> inventories_;
+
         // ---- Progression sidecar (alpha) ----
 
-        void seed_inventory_for(RiftNetTransport::ConnId conn, uint64_t userId, uint64_t charId) {
-            using namespace RF::Inv;
-            auto inv = std::make_unique<Inventory>((AccountId)userId, (CharacterId)charId);
-            invStore_.load((AccountId)userId, (CharacterId)charId, *inv, InvBoot::g_defs);
+        void ensure_simple_inv_state_for(RiftNetTransport::ConnId c) {
+            (void)bags_[c]; (void)equips_[c]; (void)loadouts_[c]; // default construct if missing
+        }
 
-            // If empty, bootstrap a starter kit once
-            if (inv->items().empty()) {
-                const ItemId sword = inv->add(ItemInstance{ 0, 2001, 1, 1.f, {} });
-                const ItemId bow2h = inv->add(ItemInstance{ 0, 2002, 1, 1.f, {} });
-                const ItemId pistol = inv->add(ItemInstance{ 0, 2010, 1, 1.f, {} });
-                inv->assignWeaponToLoadout(sword, 0, false, WeaponHand::Main, InvBoot::g_defs);
-                inv->assignWeaponToLoadout(bow2h, 0, true, WeaponHand::Main, InvBoot::g_defs);
-                inv->assignWeaponToLoadout(pistol, 1, false, WeaponHand::Main, InvBoot::g_defs);
-                inv->setActiveLoadout(0);
+        void seed_inventory_for(RiftNetTransport::ConnId conn, uint64_t /*userId*/, uint64_t /*charId*/) {
+            // Construct real RI::Inventory (not used heavily yet, but kept for future assemble/swap)
+
+            inventories_[conn] = std::make_unique<RI::Inventory>(triplets_.get(), parts_.get(), compEngine_.get());
+            const uint32_t DEF_SWORD_WILL = StableDefId("WEAPON:SWORD_OF_WILL");
+            const uint32_t DEF_RIFLE_WILL = StableDefId("WEAPON:RIFLE_OF_WILL");
+            const uint32_t DEF_BOW_WILL = StableDefId("WEAPON:LONGBOW_OF_WILL");
+
+            // View state defaults
+            inv_view_[conn] = SimpleInvView{};
+            ensure_simple_inv_state_for(conn);
+
+            // Set active loadout = 1 as requested
+            inv_view_[conn].activeLoadout = 1;
+            inv_view_[conn].activeSetB = false; // show A by default
+
+            // Seed items:
+            auto nextIid = [&]() { return iid_counter_.fetch_add(1, std::memory_order_relaxed); };
+
+            // Equip Sword of Will into Loadout 1, Set A, Main Hand
+            {
+                SimpleItem sword{ nextIid(), DEF_SWORD_WILL, /*kind*/0 };
+                loadouts_[conn].aMain = sword;
             }
 
-            inventories_[conn] = std::move(inv);
+            // Put Rifle of Will and Bow of Will into Bag slots 0 and 1
+            {
+                SimpleItem rifle{ nextIid(), DEF_RIFLE_WILL, 0 };
+                SimpleItem bow{ nextIid(), DEF_BOW_WILL,   0 };
+                auto& bag = bags_[conn].slots;
+                bag[0] = rifle;
+                bag[1] = bow;
+                // All other 30 slots remain empty
+            }
 
-            // Send one-time summary to the client
-            S2C::S2C_InventorySummary s = make_inv_summary(*inventories_[conn]);
-            std::vector<uint8_t> b; RiftHandler::Pack(b, s);
-            net_.send_to(conn, b.data(), (uint32_t)b.size());
+            // Send initial summary so client UI has a consistent view
+            S2C::S2C_InventorySummary s{};
+            build_inventory_summary(conn, s);
+            std::vector<uint8_t> bytes; RiftHandler::Pack(bytes, s);
+            net_.send_to(conn, bytes.data(), (uint32_t)bytes.size());
         }
 
 
         enum class WeaponMode : uint8_t { None, Melee, Bow, Gun };
 
-        WeaponMode active_weapon_mode(RiftNetTransport::ConnId conn) const {
-            using namespace RF::Inv;
-            auto it = inventories_.find(conn);
-            if (it == inventories_.end() || !it->second) return WeaponMode::None;
-            const auto wp = GetActiveWeaponProfile(*it->second, InvBoot::g_defs);
-            if (!wp.hasMain && !wp.hasOff) return WeaponMode::None;
-            if (wp.mainTwoHanded && (wp.mainClass == WeaponClass::Bow)) return WeaponMode::Bow;
-            if (wp.isRanged && (wp.mainClass == WeaponClass::Gun || wp.offClass == WeaponClass::Gun)) return WeaponMode::Gun;
-            return WeaponMode::Melee;
+        WeaponMode active_weapon_mode(RiftNetTransport::ConnId /*conn*/) const {
+            return WeaponMode::Melee; // until Phase 2 wires real equipment
         }
+
 
         // ====== Arrow projectile state ======
         struct ArrowProj {
-            RF::EntityID eid{ };
+            RF::EntityID eid{};
             btRigidBody* body{ nullptr };
             float        ttl{ 0.f };
             uint32_t     owner{ 0 };
-            float        ignoreOwnerFor{ 0.0f }; // seconds
+            float        ignoreOwnerFor{ 0.0f };
             bool         alive{ true };
             bool         stuck{ false };
-            int          pierce_left{ 0 };       // 0 = no piercing
+            int          pierce_left{ 0 };
+#if RFS_USE_SHARDWORLD
+            int          ix{ 0 }, iz{ 0 };   // current tile indices (ShardWorld)
+#endif
         };
+
         std::unordered_map<uint32_t, ArrowProj> arrows_; // key: eid_u32(proj)
         // Per-owner projectile limits
         std::unordered_map<uint32_t, int> proj_counts_;
@@ -2546,7 +2834,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             const uint32_t shooterU = eid_u32(shooter);
             if (proj_counts_[shooterU] >= max_proj_per_owner_) return RF::EntityID{};
 
-            // Create RF entity in WORLD coords
+            // RF entity in WORLD coords (projectile id)
             RF::MonsterCreateParams mp{};
             mp.archetype_id = RF::EntityFlags{ 7 };
             mp.level = 1;
@@ -2556,9 +2844,9 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             ids_.push_back(proj);
             aoi_.on_spawn(eid_u32(proj), (float)origin.x(), (float)origin.y());
 
-            // Choose tile by origin (WORLD), add dynamic sphere at LOCAL
-            TileSim& T = ensure_tile_at_world((float)origin.x(), (float)origin.y());
-            auto* w = T.world.raw();
+            // Choose tile by WORLD, create dynamic sphere in that tile's LOCAL space
+            auto& T = world_.ensureTileAtWorld((float)origin.x(), (float)origin.y());
+            btDynamicsWorld* w = T.world.raw();
 
             btCollisionShape* shape = new btSphereShape(radius_m);
             btTransform tf; tf.setIdentity(); tf.setOrigin(origin - T.anchor);
@@ -2590,20 +2878,24 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             ArrowProj ap{};
             ap.eid = proj; ap.body = rb; ap.ttl = ttl_sec; ap.owner = shooterU;
             ap.ignoreOwnerFor = 0.09f;
+#if RFS_USE_SHARDWORLD
+            ap.ix = T.ix; ap.iz = T.iz;
+#endif
             arrows_.emplace(eid_u32(proj), ap);
             proj_counts_[shooterU] += 1;
-
-            // map: projectile lives in tile T
-            T.entities.insert(eid_u32(proj));
-            grid_.where[eid_u32(proj)] = SimGrid::key(T.ix, T.iz);
 
             return proj;
         }
 
+
+#if RFS_USE_SHARDWORLD
         void tick_arrows(float dt)
         {
             std::vector<uint32_t> deadIds;
             std::vector<uint32_t> deadOwners;
+
+            const float cell = world_.cellMeters();
+            const float safe = (cell * 0.5f) - world_.haloMeters();
 
             for (auto& kv : arrows_) {
                 const uint32_t id = kv.first;
@@ -2622,53 +2914,96 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     }
                 }
 
-                // Contact probe (use this projectile's tile world)
-                TileSim* T = tile_of_eid(id);
-                if (!T) { ap.alive = false; }
-                else if (!ap.stuck) {
-                    ArrowContactCB cb(&ap, &state_);
-                    T->world.raw()->contactTest(ap.body, cb);
+                // Current tile by remembered indices (fallback to ensure by world position if needed)
+                TileSim* pT = world_.tileOfEid(id);
+                TileSim& T = pT ? *pT : world_.ensureTile(ap.ix, ap.iz);
+                btDynamicsWorld* w = T.world.raw();
 
+                // Contact probe (only if not stuck)
+                if (!ap.stuck) {
+                    struct ArrowContactCB : public btCollisionWorld::ContactResultCallback {
+                        ArrowProj* proj; RF::RiftState* st;
+                        ArrowContactCB(ArrowProj* p, RF::RiftState* s) : proj(p), st(s) {}
+                        bool needsCollision(btBroadphaseProxy* proxy0) const override {
+                            if (!btCollisionWorld::ContactResultCallback::needsCollision(proxy0)) return false;
+                            const btCollisionObject* co = static_cast<const btCollisionObject*>(proxy0->m_clientObject);
+                            if (!co) return false;
+                            const int u = co->getUserIndex();
+                            if (u == 0) return false;
+                            if (proj->ignoreOwnerFor > 0.0f && u == (int)proj->owner) return false;
+                            return true;
+                        }
+                        btScalar addSingleResult(btManifoldPoint& cp,
+                            const btCollisionObjectWrapper* col0, int, int,
+                            const btCollisionObjectWrapper* col1, int, int) override
+                        {
+                            const btCollisionObject* other =
+                                (col0->getCollisionObject() == proj->body) ? col1->getCollisionObject() : col0->getCollisionObject();
+                            const int u = other ? other->getUserIndex() : 0;
+                            if (u == 0) return 0;
+
+                            RF::EntityID tgt = eid_from_u32((uint32_t)u);
+                            const bool wasAlive = st->is_alive(tgt);
+                            st->apply_damage(tgt, eid_from_u32(proj->owner), 50);
+                            if (wasAlive && !st->is_alive(tgt)) {
+                                // xp awarded in kill path
+                            }
+
+                            // stick at contact
+                            btTransform t = proj->body->getWorldTransform();
+                            t.setOrigin(cp.m_positionWorldOnB);
+                            proj->body->setWorldTransform(t);
+                            proj->body->setInterpolationWorldTransform(t);
+                            proj->body->setLinearVelocity(btVector3(0, 0, 0));
+                            proj->body->setAngularVelocity(btVector3(0, 0, 0));
+                            proj->body->setMassProps(0, btVector3(0, 0, 0));
+                            proj->body->setCollisionFlags(proj->body->getCollisionFlags() | btCollisionObject::CF_KINEMATIC_OBJECT);
+                            proj->stuck = true;
+                            proj->alive = false;
+                            return 1;
+                        }
+                    } cb(&ap, &state_);
+                    w->contactTest(ap.body, cb);
                 }
 
-                // migrate if crossed tile boundary (use same logic as main step)
-                if (T) {
-                    const float half = grid_.Cell * 0.5f;
-                    const float safe = half - grid_.Halo;
-                    const btVector3 o = ap.body->getWorldTransform().getOrigin();
-                    if (o.x() < -safe || o.x() > safe || o.y() < -safe || o.y() > safe) {
-                        // WORLD pos
-                        const btVector3 worldP = o + T->anchor;
-                        int jx = 0, jz = 0; SimGrid::ixiz((float)worldP.x(), (float)worldP.y(), grid_.Cell, jx, jz);
-                        if (jx != T->ix || jz != T->iz) {
-                            TileSim& B = ensure_tile(jx, jz);
-                            T->world.raw()->removeRigidBody(ap.body);
-                            btTransform tf = ap.body->getWorldTransform();
-                            tf.setOrigin(worldP - B.anchor);
-                            ap.body->setWorldTransform(tf);
-                            ap.body->setInterpolationWorldTransform(tf);
-                            ap.body->activate(true);
-                            B.world.raw()->addRigidBody(ap.body, btBroadphaseProxy::DefaultFilter, btBroadphaseProxy::AllFilter);
-                            T->entities.erase(id);
-                            B.entities.insert(id);
-                            grid_.where[id] = SimGrid::key(jx, jz);
-                            T = &B;
-                        }
+                // Migration by WORLD position
+                const btVector3 oL = ap.body->getWorldTransform().getOrigin();
+                const btVector3 oW = oL + T.anchor;
+                const bool outX = (oL.x() < -safe || oL.x() > safe);
+                const bool outY = (oL.y() < -safe || oL.y() > safe);
+                if (outX || outY) {
+                    auto& B = world_.ensureTileAtWorld((float)oW.x(), (float)oW.y());
+                    if (&B != &T) {
+                        // detach from old
+                        w->removeRigidBody(ap.body);
+                        // rebase into B local
+                        btTransform tf = ap.body->getWorldTransform();
+                        tf.setOrigin(oW - B.anchor);
+                        ap.body->setWorldTransform(tf);
+                        ap.body->setInterpolationWorldTransform(tf);
+                        ap.body->activate(true);
+                        // attach to new
+                        B.world.raw()->addRigidBody(ap.body, btBroadphaseProxy::DefaultFilter, btBroadphaseProxy::AllFilter);
+                        ap.ix = B.ix; ap.iz = B.iz;
                     }
                 }
 
                 ap.ttl -= dt;
                 if (!ap.alive || ap.ttl <= 0.0f) {
-                    // Remove from AOI & physics
                     aoi_.on_despawn(id);
-                    if (T && ap.body) {
-                        T->world.raw()->removeRigidBody(ap.body);
-                        if (btMotionState* ms = ap.body->getMotionState()) delete ms;
-                        if (btCollisionShape* sh = ap.body->getCollisionShape()) delete sh;
-                        delete ap.body;
-                        T->entities.erase(id);
+                    // remove body from its current tile (by eid map or indices)
+                    if (TileSim* Ct = world_.tileOfEid(id)) {
+                        Ct->world.raw()->removeRigidBody(ap.body);
                     }
+                    else {
+                        TileSim& Ct2 = world_.ensureTile(ap.ix, ap.iz);
+                        Ct2.world.raw()->removeRigidBody(ap.body);
+                    }
+                    if (btMotionState* ms = ap.body->getMotionState()) delete ms;
+                    if (btCollisionShape* sh = ap.body->getCollisionShape()) delete sh;
+                    delete ap.body;
                     ap.body = nullptr;
+
                     state_.destroy_entity(eid_from_u32(id));
                     RFNet::untag_projectile(eid_from_u32(id));
                     deadIds.push_back(id);
@@ -2682,6 +3017,10 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 if (it != proj_counts_.end() && it->second > 0) --(it->second);
             }
         }
+#else
+        // (keep your legacy tick_arrows(...) here)
+#endif
+
 
 
 
@@ -2711,6 +3050,14 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             RF::EntityID id = state_.create_monster(mp);
             ids_.push_back(id);
             spawn_physics_for(id, mp.initial_transform);
+#if !defined(NDEBUG)
+            if (auto* Tchk = tile_of_eid(eid_u32(id))) {
+                if (auto* Rchk = find_rb_in_tile(*Tchk, eid_u32(id))) {
+                    assert(Rchk->getUserIndex() == (int)eid_u32(id) && "UserIndex not set on dynamic capsule!");
+                }
+            }
+#endif
+
             register_npc(id, w.aiPreset);
 
             // optional: tag for later despawn
@@ -2959,6 +3306,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             if (it == owned_.end() || it->second.empty()) return RF::EntityID{};
             return it->second[0];
         }
+#if !RFS_USE_SHARDWORLD
 
         void spawn_physics_for(RF::EntityID eid, const RF::Transform& t) {
             // choose tile by WORLD XY
@@ -2990,37 +3338,54 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
             input_.erase(eid_u32(eid));
         }
+#endif
 
-
+        
 
         float ComputeSpawnZ(float x, float y) {
-            auto* w = world_for_pos(x, y); // tile world by WORLD XY
+            btDynamicsWorld* w = world_for_pos(x, y);
             if (!w) return CapsuleCenterOffset();
+#if RFS_USE_SHARDWORLD
+            auto& T = world_.ensureTileAtWorld(x, y);
             float z = CapsuleCenterOffset();
-            if (SweepCapsuleDown(w, x - (float)ensure_tile_at_world(x, y).anchor.x(),
-                y - (float)ensure_tile_at_world(x, y).anchor.y(), z)) return z;
+            if (SweepCapsuleDown(w,
+                x - static_cast<float>(T.anchor.x()),
+                y - static_cast<float>(T.anchor.y()),
+                z)) {
+                return z;
+            }
             return CapsuleCenterOffset();
+#else
+            float z = CapsuleCenterOffset();
+            if (SweepCapsuleDown(w,
+                x - static_cast<float>(ensure_tile_at_world(x, y).anchor.x()),
+                y - static_cast<float>(ensure_tile_at_world(x, y).anchor.y()),
+                z)) {
+                return z;
+            }
+            return CapsuleCenterOffset();
+#endif
         }
-
 
         bool pick_xy_over_terrain(float& outX, float& outY, float& outSearchRadius) {
-            if (grid_.tiles.empty()) {
-                // Fallback: origin
-                outX = 0.0f; outY = 0.0f; outSearchRadius = 50.0f;
-                return true;
-            }
-            // Choose the first tile (any deterministic one is fine)
+#if RFS_USE_SHARDWORLD
+            auto& T = world_.ensureTileAtWorld(0.0f, 0.0f);
+            outX = static_cast<float>(T.anchor.x());
+            outY = static_cast<float>(T.anchor.y());
+            outSearchRadius = RFK::AOI_CELL_M * 0.5f;
+            return true;
+#else
+            if (grid_.tiles.empty()) { outX = 0.0f; outY = 0.0f; outSearchRadius = 50.0f; return true; }
             const auto& kv = *grid_.tiles.begin();
             const TileSim& T = *kv.second;
-
-            // If your TerrainService tiles are Cell-aligned: center at the tile anchor
-            outX = (float)T.anchor.x();
-            outY = (float)T.anchor.y();
-
-            // Reasonable search radius (half-cell) to probe safe ground
+            outX = static_cast<float>(T.anchor.x());
+            outY = static_cast<float>(T.anchor.y());
             outSearchRadius = grid_.Cell * 0.5f;
             return true;
+#endif
         }
+
+
 
         RF::EntityID spawn_player_for(RiftNetTransport::ConnId conn, uint64_t charId) {
             // default safe probe
@@ -3046,20 +3411,30 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
             RF::EntityID id = state_.create_player(pp);
             spawn_physics_for(id, pp.initial_transform);
+#if !defined(NDEBUG)
+            if (auto* Tchk = tile_of_eid(eid_u32(id))) {
+                if (auto* Rchk = find_rb_in_tile(*Tchk, eid_u32(id))) {
+                    assert(Rchk->getUserIndex() == (int)eid_u32(id) && "UserIndex not set on dynamic capsule!");
+                }
+            }
+#endif
+
             owned_[conn] = { id };
             api_.tagAdd("player", id);
             return id;
         }
 
-
         void destroy_entity(RF::EntityID id) {
             const uint32_t u = eid_u32(id);
 
-            // AOI + net tag
+#if RFS_USE_SHARDWORLD
+            world_.aoiOnDespawn(u);
+            RFNet::untag_projectile(id);
+            world_.removeBody(u);
+#else
+            // existing remove path (unchanged)
             aoi_.on_despawn(u);
             RFNet::untag_projectile(id);
-
-            // Remove rigid body from its tile world (if any)
             if (TileSim* T = tile_of_eid(u)) {
                 if (btRigidBody* rb = find_rb_in_tile(*T, u)) {
                     T->world.raw()->removeRigidBody(rb);
@@ -3070,22 +3445,20 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 T->entities.erase(u);
                 grid_.where.erase(u);
             }
+#endif
 
-            // ECS remove
+            // the rest (ECS/tag/input cleanup) stays exactly as-is
             api_.tagRemove("player", id);
             api_.tagRemove("ai_minion", id);
             api_.tagRemove("ai_boss", id);
             api_.tagRemove("ai_wanderer", id);
             state_.destroy_entity(id);
             state_.flush_destruction_queue();
-
-            // local id list cleanup
             auto it = std::find_if(ids_.begin(), ids_.end(), [&](const RF::EntityID& e) { return eid_u32(e) == u; });
             if (it != ids_.end()) { *it = ids_.back(); ids_.pop_back(); }
-
-            // input map cleanup
             input_.erase(u);
         }
+
 
 
         void handle_conn_events() {
@@ -3106,12 +3479,12 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     inventories_.erase(c);
                     // Optional: clear any provisional char mapping.
                     conn2char_.erase(c);
-
+                    shard_.on_connect(c);
                     std::cout << "[conn] connect event (conn=" << c << "), awaiting SessionToken...\n";
                 }
                 else { // Disconnect
                     const auto c = ev.conn;
-
+                    shard_.on_disconnect(c);
                     // Resolve character id (if any was established after token)
                     uint64_t cid = 0;
                     if (auto it = conn2char_.find(c); it != conn2char_.end()) cid = it->second;
@@ -3177,97 +3550,139 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         }
 
 
-        bool test_melee_capsule_sweep(RF::EntityID eid, float range_m = 3.5f) {
-            const uint32_t id = eid_u32(eid);
-            btDynamicsWorld* w = world_for_eid(id); if (!w) return false;
-            TileSim* T_local = tile_of_eid(id);
-            btRigidBody* rb = (T_local ? find_rb_in_tile(*T_local, id) : nullptr); if (!rb) return false;
+        bool test_melee_capsule_sweep(RF::EntityID eid, float range_m /*=3.5f*/)
+        {
+            const uint32_t selfU = eid_u32(eid);
+            TileSim* T0 = tile_of_eid(selfU); if (!T0) return false;
+            btRigidBody* rb0 = find_rb_in_tile(*T0, selfU); if (!rb0) return false;
 
-
-            constexpr btScalar kRadius = 0.75f;
-            constexpr btScalar kHalfCyl = 0.75f;
-            constexpr btScalar kHover = 0.50f;      // a bit higher than ground
-            constexpr btScalar kBackstep = 0.20f;      // start slightly behind
-            constexpr float    kEps = 1e-3f;      // small fraction epsilon
+            constexpr btScalar kRadius = 0.90f;   // slightly wider
+            constexpr btScalar kHalfCyl = 0.80f;   // slightly taller
+            constexpr btScalar kHover = 1.30f;   // closer to your ~1.6m centers
+            constexpr btScalar kBackstep = 0.20f;
+            constexpr float    kEps = 1e-3f;
 
             btCapsuleShapeZ capsule(kRadius, 2.0f * kHalfCyl);
-            capsule.setMargin(btScalar(0.0));
+            capsule.setMargin(btScalar(0.03f));     // tiny margin to register grazes
 
-            RF::Transform t{}; if (!state_.get_transform(eid, t)) return false;
-            const btVector3 fwd(-std::sin(t.yaw), std::cos(t.yaw), 0.0f);
+            RF::Transform me{}; if (!state_.get_transform(eid, me)) return false;
+            const btVector3 fwd(-std::sin(me.yaw), std::cos(me.yaw), 0.0f);
             const btVector3 dir = fwd.fuzzyZero() ? btVector3(0, 1, 0) : fwd.normalized();
 
-            const btTransform cur = rb->getWorldTransform();
-            const btVector3 start = cur.getOrigin() + btVector3(0, 0, kHover);
+            // Build the swing in WORLD, then rebase into any tile we test
+            const btTransform cur0 = rb0->getWorldTransform();
+            const btVector3 startL0 = cur0.getOrigin() + btVector3(0, 0, kHover);
+            const btVector3 fromW = (startL0 - dir * kBackstep) + T0->anchor;
+            const btVector3 toW = (startL0 + dir * (range_m + kBackstep)) + T0->anchor;
 
-            btTransform from = cur, to = cur;
-            from.setOrigin(start - dir * kBackstep);                 // backstep
-            to.setOrigin(start + dir * (range_m + kBackstep));     // extend
+            auto sweep_in_tile = [&](TileSim& T, const btVector3& wA, const btVector3& wB) -> int {
+                btDynamicsWorld* w = T.world.raw(); if (!w) return 0;
+                btTransform a, b; a.setIdentity(); b.setIdentity();
+                a.setOrigin(wA - T.anchor);
+                b.setOrigin(wB - T.anchor);
 
-            IgnoreSelfSweep cb(from.getOrigin(), to.getOrigin(), (int)eid_u32(eid));
-            // hit only non-static stuff (players/NPCs/characters/etc.)
-            cb.m_collisionFilterGroup =
-                (short)(btBroadphaseProxy::DefaultFilter |
-                    btBroadphaseProxy::KinematicFilter |
-                    btBroadphaseProxy::CharacterFilter);
-            cb.m_collisionFilterMask =
-                (short)(btBroadphaseProxy::DefaultFilter |
-                    btBroadphaseProxy::KinematicFilter |
-                    btBroadphaseProxy::DebrisFilter |
-                    btBroadphaseProxy::SensorTrigger |
-                    btBroadphaseProxy::CharacterFilter);
+                IgnoreSelfSweep cb(a.getOrigin(), b.getOrigin(), (int)selfU);
+                cb.m_collisionFilterGroup = btBroadphaseProxy::CharacterFilter;
+                cb.m_collisionFilterMask = btBroadphaseProxy::AllFilter;
 
-            w->convexSweepTest(static_cast<const btConvexShape*>(&capsule), from, to, cb);
+                w->convexSweepTest(static_cast<const btConvexShape*>(&capsule), a, b, cb);
+                if (!cb.hasHit()) return 0;
 
-            bool anyHit = false;
-
-            // Damage helper: returns true if we actually hit a valid target
-            const auto applyDamageTo = [&](int userIdx) -> bool {
-                if (userIdx == 0 || userIdx == (int)eid_u32(eid)) return false; // ignore self/invalid
-
-                constexpr int kDamage = 35; // your intended damage
-                RF::EntityID tgt = eid_from_u32((uint32_t)userIdx);
-
-                const bool wasAlive = state_.is_alive(tgt);
-                if (!wasAlive) return false; // already dead → no credit, no damage
-
-                state_.apply_damage(tgt, eid, kDamage);
-
-                const bool nowAlive = state_.is_alive(tgt);
-                if (wasAlive && !nowAlive) {
-                    on_kill_award_xp(eid, tgt, /*isRanged=*/false);
-                }
-                return true;
+                const btCollisionObject* co = cb.m_hitCollisionObject;
+                const int hitUser = co ? co->getUserIndex() : 0;
+                if (cb.m_closestHitFraction <= kEps && hitUser != 0) return hitUser;
+                if (hitUser != 0) return hitUser;
+                return 0;
                 };
 
-            if (cb.hasHit()) {
-                // If fraction is ~0, we likely started overlapped — treat as “touch”
-                if (cb.m_closestHitFraction <= kEps) {
-                    if (const btCollisionObject* co = cb.m_hitCollisionObject) {
-                        anyHit |= applyDamageTo(co->getUserIndex());
-                    }
-                    // fall through to ghost test just in case we started deep-overlapping
+            auto applyDamageTo = [&](int userIdx)->bool {
+                if (userIdx == 0 || userIdx == (int)selfU) return false;
+                constexpr int kDamage = 35;
+                RF::EntityID tgt = eid_from_u32((uint32_t)userIdx);
+                const bool wasAlive = state_.is_alive(tgt);
+                if (!wasAlive) return false;
+
+                auto& atk = ensureCombatant(eid);
+                auto& def = ensureCombatant(tgt);
+                combat_.basicAttackHit(atk, def);
+                combat_.applyDamage(&atk, def, kDamage);
+                combatByEid_[eid_u32(eid)].c = atk;
+                combatByEid_[eid_u32(tgt)].c = def;
+                state_.apply_damage(tgt, eid, kDamage);
+
+                if (wasAlive && !state_.is_alive(tgt)) on_kill_award_xp(eid, tgt, /*isRanged=*/false);
+                return true;
+                };
+            // ----- FAN + MULTI-TILE SWEEP (±15° and center = ~30° arc) -----
+            auto rotZ = [&](const btVector3& v, float ang)->btVector3 {
+                const float c = std::cos(ang), s = std::sin(ang);
+                return btVector3(c * v.x() - s * v.y(), s * v.x() + c * v.y(), v.z());
+                };
+
+            // Sample three directions across ~30°: center, left, right
+            const float deg = 3.14159265f / 180.0f;
+            const float fanAngles[3] = { 0.0f, +15.0f * deg, -15.0f * deg };
+
+            // Helper: sweep one segment across all tiles touched by that segment
+            auto try_segment_world = [&](const btVector3& segFromW, const btVector3& segToW)->int {
+                // sample points along the segment → dedupe tiles
+                const btVector3 ptsW[5] = {
+                    segFromW,
+                    segFromW.lerp(segToW, btScalar(0.25)),
+                    segFromW.lerp(segToW, btScalar(0.50)),
+                    segFromW.lerp(segToW, btScalar(0.75)),
+                    segToW
+                };
+                rshard::ShardWorld::TileSim* tested[12] = { nullptr }; int testedN = 0;
+                auto already = [&](rshard::ShardWorld::TileSim* T) { for (int i = 0; i < testedN; ++i) if (tested[i] == T) return true; return false; };
+
+                for (const btVector3& pW : ptsW) {
+                    rshard::ShardWorld::TileSim& T = world_.ensureTileAtWorld((float)pW.x(), (float)pW.y());
+                    if (already(&T)) continue;
+                    if (int u = sweep_in_tile(T, segFromW, segToW)) return u;  // early out on first hit
+                    tested[testedN++] = &T; if (testedN == 12) break;
                 }
-                else {
-                    // Nudge back a hair to avoid “grazing past”
-                    const float safeFrac = std::max(0.0f, cb.m_closestHitFraction - kEps);
-                    (void)safeFrac; // kept for debugging
-                    if (const btCollisionObject* co = cb.m_hitCollisionObject) {
-                        anyHit |= applyDamageTo(co->getUserIndex());
-                    }
-                    if (anyHit) return true; // confirmed a hit on sweep path
-                    spdlog::info("[melee] hit eid={} obj={} frac={}", eid_u32(eid),
-                        cb.m_hitCollisionObject ? cb.m_hitCollisionObject->getUserIndex() : 0,
-                        cb.m_closestHitFraction);
+                return 0;
+                };
+
+            for (float th : fanAngles) {
+                const btVector3 dFan = rotZ(dir, th).normalized();
+                const btVector3 fromFanW = (startL0 - dFan * kBackstep) + T0->anchor;
+                const btVector3 toFanW = (startL0 + dFan * (range_m + kBackstep)) + T0->anchor;
+
+                if (int u = try_segment_world(fromFanW, toFanW)) {
+                    return applyDamageTo(u);
                 }
-        
             }
 
-           
-            std::cout << "[melee] MISS eid=" << eid_u32(eid) << "\n";
-            return false;
+#if !defined(NDEBUG)
+            {
+                RF::Transform me{};
+                if (state_.get_transform(eid, me)) {
+                    float bestD2 = 1e9f; uint32_t bestU = 0;
+                    state_.for_each_entity([&](RF::EntityID e2) {
+                        const uint32_t u2 = eid_u32(e2);
+                        if (u2 == selfU) return;
+                        RF::Transform t2{}; if (!state_.get_transform(e2, t2)) return;
+                        const float dx = t2.px - me.px, dy = t2.py - me.py;
+                        const float d2 = dx * dx + dy * dy;
+                        if (d2 < bestD2) { bestD2 = d2; bestU = u2; }
+                        });
+                    if (bestU) {
+                        std::cout << "[melee.debug] nearest=" << bestU
+                            << " dist=" << std::sqrt(bestD2) << "m\n";
+                    }
+                }
+            }
+#endif
 
+            std::cout << "[melee] MISS eid=" << selfU << "\n";
+
+
+            return false;
         }
+
+
 
         bool test_projectile_raycast(RF::EntityID eid, const Shared::Vec3* aimTargetOpt, float range_m) {
             const uint32_t id = eid_u32(eid);
@@ -3275,11 +3690,9 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             btDynamicsWorld* w = T->world.raw(); if (!w) return false;
             btRigidBody* rb = find_rb_in_tile(*T, id); if (!rb) return false;
 
-            // Local (tile) origin for physics, world origin for ECS
             const btVector3 originL = rb->getWorldTransform().getOrigin() + btVector3(0, 0, 0.6f);
             const btVector3 originW = originL + T->anchor;
 
-            // Build the ray end in the SAME space (local)
             btVector3 toL;
             if (aimTargetOpt) {
                 const btVector3 toW(aimTargetOpt->x, aimTargetOpt->y, aimTargetOpt->z);
@@ -3293,45 +3706,37 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
             IgnoreSelfRay cb(originL, toL, (int)id);
             cb.m_collisionFilterGroup = btBroadphaseProxy::DefaultFilter;
-            // Only characters/kinematics; avoid terrain/static for damage:
             cb.m_collisionFilterMask = btBroadphaseProxy::AllFilter;
             w->rayTest(originL, toL, cb);
 
             const btVector3 hitL = cb.hasHit() ? cb.m_hitPointWorld : toL;
             const btVector3 endW = hitL + T->anchor;
 
-            // === Damage / impulse on hit (GUN = 25) ===
             if (cb.hasHit()) {
                 const btCollisionObject* co = cb.m_collisionObject;
                 const int hitUser = co ? co->getUserIndex() : 0;
                 if (hitUser != 0 && hitUser != (int)id) {
                     RF::EntityID tgt = eid_from_u32((uint32_t)hitUser);
-
                     const bool wasAlive = state_.is_alive(tgt);
-                    state_.apply_damage(tgt, eid, /*damage*/25);
+                    state_.apply_damage(tgt, eid, 25);
                     if (wasAlive && !state_.is_alive(tgt)) {
                         on_kill_award_xp(eid, tgt, /*isRanged=*/true);
                     }
-
-                    // small physical nudge if the thing we hit is dynamic
                     if (btRigidBody* hitRb = btRigidBody::upcast(const_cast<btCollisionObject*>(co))) {
                         const btVector3 dirN = (hitL - originL).normalized();
                         hitRb->applyCentralImpulse(dirN * 2.0f);
                         hitRb->activate(true);
                     }
-                    if (cb.hasHit()) std::cout << "[gun] hit user=" << hitUser << " dmg=25\n";
-
+                    std::cout << "[gun] hit user=" << hitUser << " dmg=25\n";
                 }
             }
 
-            // ---- Spawn a short-lived visual tracer (sensor) ----
+            // Visual tracer (sensor) — no grid_.where
             RF::MonsterCreateParams mp{}; mp.archetype_id = RF::EntityFlags{ 3 };
             mp.initial_transform = RF::Transform{ (float)originW.x(), (float)originW.y(), (float)originW.z(), 0.0f };
             RF::EntityID proj = state_.create_monster(mp);
             RFNet::tag_projectile(proj);
             ids_.push_back(proj);
-            T->entities.insert(eid_u32(proj));
-            grid_.where[eid_u32(proj)] = SimGrid::key(T->ix, T->iz);
             aoi_.on_spawn(eid_u32(proj), (float)originW.x(), (float)originW.y());
 
             constexpr float kTracerRadius = 0.10f, kTracerLifeSec = 0.35f;
@@ -3354,6 +3759,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             if (!cb.hasHit()) std::cout << "[proj] MISS eid=" << id << "\n";
             return true;
         }
+
 
 
 
@@ -3488,9 +3894,9 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
             std::string root = rootEnv ? rootEnv : "Terrains";
             int   res = resEnv ? std::max(2, atoi(resEnv)) : 4096;
-            float mps = mpsEnv ? (float)atof(mpsEnv) : 1.0f;
+            float mps = mpsEnv ? (float)atof(mpsEnv) : 1000.0f;
             std::string pattern = patEnv ? patEnv : "hm_{x}_{y}";
-            float hrng = rngEnv ? (float)atof(rngEnv) : 300.0f;
+            float hrng = rngEnv ? (float)atof(rngEnv) : 500.0f;
             float hoff = hofEnv ? (float)atof(hofEnv) : 0.0f;
             bool  pref = prfEnv ? (atoi(prfEnv) != 0) : true;
 
@@ -3544,24 +3950,408 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     << " mask=" << (h ? h->m_collisionFilterMask : -1) << "\n";
             }
         }
+        void build_inventory_summary(RiftNetTransport::ConnId conn, S2C::S2C_InventorySummary& s) {
+            const auto itv = inv_view_.find(conn);
+            const uint8_t activeL = (itv != inv_view_.end()) ? itv->second.activeLoadout : 0;
+            const bool    setB = (itv != inv_view_.end()) ? itv->second.activeSetB : false;
+            s.activeLoadout = activeL;
+            s.activeSetB = setB;
+
+            // Bag rows (S2C::InvWhere::Bag)
+            if (auto it = bags_.find(conn); it != bags_.end()) {
+                const auto& bag = it->second.slots;
+                for (const auto& opt : bag) {
+                    if (!opt) continue;
+                    S2C::InventoryRow r{};
+                    r.iid = opt->iid;
+                    r.defId = opt->defId;
+                    r.where = S2C::InvWhere::Bag;
+                    s.rows.push_back(r);
+                }
+            }
+
+            // Armor rows (S2C::InvWhere::Armor) – we just expose slots; empty by default
+            if (auto it = equips_.find(conn); it != equips_.end()) {
+                const auto& eq = it->second.slots;
+                for (size_t i = 0; i < eq.size(); ++i) {
+                    if (!eq[i]) continue;
+                    S2C::InventoryRow r{};
+                    r.iid = eq[i]->iid;
+                    r.defId = eq[i]->defId;
+                    r.where = S2C::InvWhere::Armor;
+                    r.loadoutOrSlot = static_cast<uint8_t>(i); // slot index
+                    s.rows.push_back(r);
+                }
+            }
+
+            // Weapon rows (S2C::InvWhere::Weapon) for both sets, both hands across loadouts
+            // For Phase-2 we only fill Loadout 1 (index=1) with aMain; others empty.
+            if (auto it = loadouts_.find(conn); it != loadouts_.end()) {
+                const auto& L = it->second;
+
+                auto pushW = [&](const std::optional<SimpleItem>& w, uint8_t loadoutIndex, uint8_t setAB, S2C::InvHand hand) {
+                    if (!w) return;
+                    S2C::InventoryRow r{};
+                    r.iid = w->iid;
+                    r.defId = w->defId;
+                    r.where = S2C::InvWhere::Weapon;
+                    r.loadoutOrSlot = loadoutIndex;  // 0..N-1
+                    r.setAB = setAB;                 // 0=A, 1=B
+                    r.hand = (uint8_t)hand;         // main/off
+                    s.rows.push_back(r);
+                    };
+
+                // Loadout 1 (index = 1)
+                pushW(L.aMain, 1, /*A*/0, S2C::InvHand::Main);
+                pushW(L.aOff, 1, /*A*/0, S2C::InvHand::Off);
+                pushW(L.bMain, 1, /*B*/1, S2C::InvHand::Main);
+                pushW(L.bOff, 1, /*B*/1, S2C::InvHand::Off);
+            }
+        }
+
+        static inline uint32_t StableDefId(const char* s) {
+            return (uint32_t)std::hash<std::string>{}(std::string(s));
+        }
 
         // RiftSyncServer Private
     private:
-        std::unordered_map<uint32_t, std::pair<float, float>> npc_vel_staged_;
+        RFCombat::System combat_;
+        struct CombatView { RFCombat::Combatant c; bool alive{ false }; };
+        std::unordered_map<uint32_t, CombatView> combatByEid_; // key = eid_u32
 
+        RFCombat::Combatant& ensureCombatant(RF::EntityID eid) {
+            const uint32_t u = eid_u32(eid);
+            auto& slot = combatByEid_[u];
+            slot.alive = state_.is_alive(eid);
+
+            // Build/refresh from StatsComponent
+            RF::StatsComponent sc{};
+            if (state_.get_stats(eid, sc)) {
+                slot.c.id = std::to_string(u);
+                slot.c.name = "EID:" + std::to_string(u);
+                slot.c.netId = RFNet::to_net_id(eid); // optional
+
+                slot.c.health.max = double(sc.maxHealth);
+                slot.c.health.current = std::clamp(double(sc.health), 0.0, slot.c.health.max);
+
+                slot.c.will.max = double(sc.maxWill);
+                slot.c.will.current = std::clamp(double(sc.will), 0.0, slot.c.will.max);
+            }
+            return slot.c;
+        }
+
+        void writeBackCombatant(RF::EntityID eid) {
+            const uint32_t u = eid_u32(eid);
+            auto it = combatByEid_.find(u);
+            if (it == combatByEid_.end()) return;
+            auto& cv = it->second;
+            if (!cv.alive) return;
+
+            RF::StatsComponent sc{};
+            if (!state_.get_stats(eid, sc)) return;
+            sc.health = (int32_t)std::lround(cv.c.health.current);
+            sc.will = (int32_t)std::lround(cv.c.will.current);
+            sc.isAlive = sc.health > 0;
+            // (Assuming set_stats mutator isn’t exposed; apply_damage handles death. If you only have apply_damage, skip.)
+            // If you only can write via apply_damage/spend_will, you can compute deltas and call those instead.
+            // But since the bench worked with direct assignment, leave as-is if your RiftState set_stats exists; else omit.
+
+            // If you have no setter, skip writeback & rely on applyDamage/hooks to keep stats consistent.
+        }
+
+        // Combine three 64-bit values into one seed (simple xors/rot)
+        static inline uint64_t mix3(uint64_t a, uint64_t b, uint64_t c) {
+            a ^= b + 0x9e3779b97f4a7c15ull + (a << 6) + (a >> 2);
+            a ^= c + 0x9e3779b97f4a7c15ull + (a << 6) + (a >> 2);
+            a ^= (b << 17) ^ (c >> 23);
+            return a;
+        }
+
+        // Map particle tag -> stable id; element triad -> stable id.
+        // You can change the prefixes to match your materials catalog.
+        static inline uint32_t StableIdForParticle(const std::string& tag) {
+            // e.g. PARTICLE:SOL  (matches your particles_v1.json ids)
+            const std::string sid = "PARTICLE:" + tag;
+            return StableDefId(sid.c_str());
+        }
+        static inline uint32_t StableIdForElement(const std::string& triadId) {
+            // e.g. ELEMENT:ELM_IRON (matches elements_v1.json triad ids)
+            const std::string sid = "ELEMENT:" + triadId;
+            return StableDefId(sid.c_str());
+        }
+
+        // Put a DropRoll into the character’s RiftBag.
+        // Grid-only for now; you can later route to crafting bins, etc.
+        void award_drops_to_character(uint64_t charId, const DropRoll& drop) {
+            auto it = std::find_if(conn2char_.begin(), conn2char_.end(),
+                [&](const auto& kv) { return kv.second == charId; });
+            if (it == conn2char_.end()) {
+                // If the player is offline, you could stash to DB here.
+                std::cerr << "[loot] char " << charId << " offline; TODO: persist to DB.\n";
+                return;
+            }
+            RiftNetTransport::ConnId c = it->first;
+            auto itC = g_chars.find(charId);
+            if (itC == g_chars.end()) return;
+            auto& cs = itC->second;
+
+            // Particles
+            for (const auto& kv : drop.particles) {
+                const uint32_t def = StableIdForParticle(kv.first);
+                int qty = std::max(1, kv.second);
+                while (qty-- > 0) {
+                    uint32_t slot = 0;
+                    (void)cs.bag.addToGrid(def, "drop", &slot);
+                }
+            }
+            // Elements
+            for (const auto& triad : drop.elements) {
+                const uint32_t def = StableIdForElement(triad);
+                uint32_t slot = 0;
+                (void)cs.bag.addToGrid(def, "drop", &slot);
+            }
+            // Send deltas as they are produced (no flushDelta() in RiftBag)
+            for (const auto& kv : drop.particles) {
+                const uint32_t def = StableIdForParticle(kv.first);
+                int qty = std::max(1, kv.second);
+                while (qty-- > 0) {
+                    uint32_t slot = 0;
+                    if (auto d = cs.bag.addToGrid(def, "drop", &slot)) {
+                        ServerSendDelta(net_, c, *d);
+                    }
+                }
+            }
+            for (const auto& triad : drop.elements) {
+                const uint32_t def = StableIdForElement(triad);
+                uint32_t slot = 0;
+                if (auto d = cs.bag.addToGrid(def, "drop", &slot)) {
+                    ServerSendDelta(net_, c, *d);
+                }
+            }
+
+        }
+
+        // Pick & spawn N monsters near a world point (target level with optional filters)
+        void spawn_pack_near_world(
+            float wx, float wy, float ringRadiusM,
+            int targetLevel, uint32_t count,
+            std::string_view archetypeFilter = {},
+            std::string_view requireSpecies = {})
+        {
+            const MonsterDef* md = pick_monster_for_level(targetLevel, archetypeFilter, requireSpecies);
+            if (!md) { std::cerr << "[monsters] no defs available\n"; return; }
+
+            auto* w = phys_.raw();
+            // centerpoint adjusted to terrain
+            float cx = wx, cy = wy, searchR = std::max(20.0f, ringRadiusM + 10.0f);
+            (void)pick_xy_over_terrain(cx, cy, searchR);
+
+            const float R = std::max(1.0f, ringRadiusM);
+            const float golden = 2.39996323f;
+
+            std::vector<RF::EntityID> spawned;
+            spawned.reserve(count);
+
+            for (uint32_t i = 0; i < count; ++i) {
+                const float t = golden * float(i + 1);
+                const float r = R * std::sqrt(float(i + 1) / float(count));
+                const float ox = r * std::cos(t);
+                const float oy = r * std::sin(t);
+
+                // safe ground Z
+                SpawnPoint sp = FindSafeSpawn(w, cx + ox, cy + oy, std::max(searchR, 50.0f));
+                RF::Transform where{ sp.x, sp.y, sp.z, 0.0f };
+
+                spawn_monster_from_def(
+                    state_, world_, *md, targetLevel, where, spawned,
+                    [this](RF::EntityID id, const std::string& preset) { register_npc(id, preset); },
+                    [this](RF::EntityID id, const RF::Transform& t) { spawn_physics_for(id, t); }
+                );
+
+            }
+            std::cout << "[monsters] spawned " << spawned.size()
+                << " x '" << md->id << "' at L" << targetLevel << " near ("
+                << cx << "," << cy << ")\n";
+        }
+
+        // --- Chat anti-spam: 3 msgs/sec with 6 burst
+        std::unordered_map<RiftNetTransport::ConnId, RateGate> chat_gate_;
+
+        // Resolve display name quickly (fill on login or load from DB)
+        std::unordered_map<uint64_t/*userId*/, std::string> user_display_;
+        std::unordered_map<uint64_t/*charId*/, std::string> char_display_;
+
+        // Helper: pack + send one chat line
+        void send_chat_to(RiftNetTransport::ConnId conn, const S2C::S2C_ChatMessage& m) {
+            std::vector<uint8_t> b; RiftHandler::Pack(b, m);
+            net_.send_to(conn, b.data(), (uint32_t)b.size());
+        }
+
+        // Find recipients by channel
+        void route_chat(RiftNetTransport::ConnId fromConn,
+            const C2S::ChatSendMsg& in)
+        {
+            // Build the outbound envelope once
+            S2C::S2C_ChatMessage out{};
+            out.server_tick = (uint32_t)current_tick_;
+            out.channel = in.channel;
+            // fill ids
+            if (auto itU = conn2user_.find(fromConn); itU != conn2user_.end()) out.from_user = itU->second;
+            if (auto itC = conn2char_.find(fromConn); itC != conn2char_.end()) out.from_char = itC->second;
+            if (auto itOwned = owned_.find(fromConn); itOwned != owned_.end() && !itOwned->second.empty())
+                out.from_entity = eid_u32(itOwned->second.front());
+
+            // Bound message length server-side (hard cap 256)
+            const size_t kMaxText = 256;
+            out.text = (in.text.size() > kMaxText) ? in.text.substr(0, kMaxText) : in.text;
+
+            switch (in.channel) {
+            case Shared::Channel::Local: {
+                // Local radius
+                const float R = 60.0f;
+                RF::Transform me{};
+                if (out.from_entity && state_.get_transform(eid_from_u32((uint32_t)out.from_entity), me)) {
+                    // naive: broadcast to all conns whose player is within R (use your AOI for scale)
+                    std::vector<RiftNetTransport::ConnId> conns;
+                    net_.get_active_conns(conns);
+                    for (auto c : conns) {
+                        auto itOwn = owned_.find(c);
+                        if (itOwn == owned_.end() || itOwn->second.empty()) continue;
+                        RF::Transform pt{};
+                        if (!state_.get_transform(itOwn->second.front(), pt)) continue;
+                        const float dx = pt.px - me.px, dy = pt.py - me.py;
+                        if ((dx * dx + dy * dy) <= (R * R)) send_chat_to(c, out);
+                    }
+                }
+                break;
+            }
+
+            case Shared::Channel::Whisper: {
+                // Resolve by exact targetName
+                std::string target = in.targetName;
+                if (target.empty()) break;
+                // Try match against char_display_ first; else user_display_
+                RiftNetTransport::ConnId tgtConn = 0;
+                // scan online only (simple)
+                for (auto& kv : conn2char_) {
+                    const auto c = kv.first;
+                    const auto cid = kv.second;
+                    auto itName = char_display_.find(cid);
+                    if (itName != char_display_.end() && _stricmp(itName->second.c_str(), target.c_str()) == 0) {
+                        tgtConn = c; break;
+                    }
+                }
+                if (!tgtConn) {
+                    for (auto& kv : conn2user_) {
+                        const auto c = kv.first;
+                        const auto uid = kv.second;
+                        auto itName = user_display_.find(uid);
+                        if (itName != user_display_.end() && _stricmp(itName->second.c_str(), target.c_str()) == 0) {
+                            tgtConn = c; break;
+                        }
+                    }
+                }
+                if (tgtConn) {
+                    // echo to both sides (sender sees their whisper)
+                    send_chat_to(tgtConn, out);
+                    send_chat_to(fromConn, out);
+                }
+                break;
+            }
+
+            case Shared::Channel::Global: {
+                // Very simple global
+                std::vector<RiftNetTransport::ConnId> conns;
+                net_.get_active_conns(conns);
+                for (auto c : conns) send_chat_to(c, out);
+                break;
+            }
+
+            case Shared::Channel::Party:
+            case Shared::Channel::Guild:
+            default:
+                // Stubs; integrate with your party/guild later
+                send_chat_to(fromConn, out); // at least send back to sender for now
+                break;
+            }
+        }
+
+        struct CharState {
+            RiftBag::Bag bag;
+            // …later: SQL rowversion, lastSaveTick, etc.
+        };
+
+        std::unordered_map<uint64_t/*charId*/, CharState> g_chars;
+        std::unordered_map<RiftNetTransport::ConnId, uint64_t/*charId*/> conn2char;
+
+        // trivial validator using your gating later (RiftComponents/RiftInventory)
+        struct ServerValidator : RiftBag::IValidator {
+            bool canPerformArmor(uint32_t def, RiftBag::Armor slot, int lvl, std::string* why) const override {
+                (void)def; (void)slot; (void)lvl; if (why) why->clear(); return true; // TODO hook gates
+            }
+            bool canPerformWeapon(uint32_t def, uint8_t loadout, RiftBag::SetAB set, RiftBag::Hand hand,
+                int lvl, std::string* why) const override {
+                (void)def; (void)loadout; (void)set; (void)hand; (void)lvl; if (why) why->clear(); return true;
+            }
+        } kValidator;
+
+#if RFS_USE_SHARDWORLD
+        rshard::ShardWorld world_;
+#endif
+        // ---- Simple item + containers for Phase-2 ----
+        struct SimpleItem { uint64_t iid{ 0 }; uint32_t defId{ 0 }; uint8_t kind{ 0 }; }; // kind optional
+        struct SimpleBag { static constexpr size_t SLOTS = 32; std::array<std::optional<SimpleItem>, SLOTS> slots; };
+        enum class ArmorSlot : uint8_t { Head, Chest, Legs, Hands, Feet, COUNT };
+        struct SimpleEquip { std::array<std::optional<SimpleItem>, (size_t)ArmorSlot::COUNT> slots; };
+
+        struct SimpleLoadoutSets {
+            // Set A + Set B, main/off
+            std::optional<SimpleItem> aMain, aOff, bMain, bOff;
+        };
+
+        // per-connection storage
+        std::unordered_map<RiftNetTransport::ConnId, SimpleBag>        bags_;
+        std::unordered_map<RiftNetTransport::ConnId, SimpleEquip>      equips_;
+        std::unordered_map<RiftNetTransport::ConnId, SimpleLoadoutSets> loadouts_;
+        std::atomic<uint64_t> iid_counter_{ 1 };
+    
+        std::unordered_map<uint32_t, std::pair<float, float>> npc_vel_staged_;
         // --- Persistence state ---
         std::unordered_map<uint64_t, std::array<uint8_t, 8>> rowver_;     // CharId -> rowversion
         std::unordered_map<uint64_t, bool>                  dirty_;       // CharId -> needs save
         uint64_t                                            last_auto_save_tick_ = 0;
         std::unordered_map<RiftNetTransport::ConnId, uint64_t> conn2user_;
+        rshard::RiftShard shard_;
 
         inline void mark_dirty(uint64_t cid) { dirty_[cid] = true; }
 
         // Multi-tile physics
-        SimGrid grid_;
+#if RFS_USE_SHARDWORLD
+    // ShardWorld instance + compatibility aliases
+        using TileSim = rshard::ShardWorld::TileSim;
 
+        // Lightweight shim so legacy code that reads grid_.Cell/Halo still compiles
+        struct GridShim { float Cell{ 512.f }; float Halo{ 24.f }; } grid_;
+#else
+    // Legacy multi-tile grid
+        SimGrid grid_;
+#endif
+#if RFS_USE_SHARDWORLD
+        btDynamicsWorld* world_for_eid(uint32_t eid) {
+            return world_.worldForEid(eid);
+        }
+
+
+#endif
+
+#if RFS_USE_SHARDWORLD
+        // ShardWorld wrapper: return the tile by indices
         TileSim& ensure_tile(int ix, int iz) {
-            const int64_t k = SimGrid::key(ix, iz);
+            return world_.ensureTile(ix, iz);
+        }
+#else
+        TileSim& ensure_tile(int ix, int iz) {
+            const int64_t k = ShardWorld::SimGrid::key(ix, iz);
             auto it = grid_.tiles.find(k);
             if (it != grid_.tiles.end()) return *it->second;
 
@@ -3581,19 +4371,21 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             auto [insIt, ok] = grid_.tiles.emplace(k, std::move(ts));
             return *insIt->second;
         }
-
+#endif
         TileSim& ensure_tile_at_world(float wx, float wy) {
-            int ix = 0, iz = 0; SimGrid::ixiz(wx, wy, grid_.Cell, ix, iz);
+            int ix = 0, iz = 0; ShardWorld::SimGrid::ixiz(wx, wy, grid_.Cell, ix, iz);
             return ensure_tile(ix, iz);
         }
+#if RFS_USE_SHARDWORLD
 
+#else
         TileSim* tile_of_eid(uint32_t eid) {
             auto it = grid_.where.find(eid);
             if (it == grid_.where.end()) return nullptr;
             auto jt = grid_.tiles.find(it->second);
             return jt == grid_.tiles.end() ? nullptr : jt->second.get();
         }
-
+#endif
         btRigidBody* find_rb_in_tile(TileSim& T, uint32_t eid) {
             auto* w = T.world.raw(); if (!w) return nullptr;
             auto& arr = w->getCollisionObjectArray();
@@ -3649,6 +4441,87 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             frame.insert(frame.end(), body.begin(), body.end());
             net_.send_to(conn, frame.data(), (uint32_t)frame.size());
         }
+        // ---- Inventory delta → wire ----
+        static void ServerSendDelta(RiftNetTransport& net,
+            RiftNetTransport::ConnId conn,
+            const RiftBag::Delta& d)
+        {
+
+            for (const auto& r : d.rows) {
+                switch (r.where) {
+                case RiftBag::Where::Grid:
+                    if (r.slotIndex == -1) {
+                        S2C::S2C_InventoryGridResized msg{};
+                        msg.newCapacity = static_cast<uint8_t>(r.qty);
+                        std::vector<uint8_t> b; RH::Pack(b, msg);
+                        net.send_to(conn, b.data(), (uint32_t)b.size());
+                    }
+                    else {
+                        S2C::InventoryRow row{};
+                        row.where = S2C::InvWhere::Bag;
+                        row.loadoutOrSlot = static_cast<uint8_t>(r.slotIndex);
+                        row.iid = r.iid;
+                        row.defId = r.def;
+
+                        S2C::S2C_InventoryDelta one{};
+                        one.rows.push_back(row);
+                        std::vector<uint8_t> b; RH::Pack(b, one);
+                        net.send_to(conn, b.data(), (uint32_t)b.size());
+                    }
+                    break;
+
+                case RiftBag::Where::Armor: {
+                    S2C::InventoryRow row{};
+                    row.where = S2C::InvWhere::Armor;
+                    row.loadoutOrSlot = static_cast<uint8_t>(r.slotIndex);
+                    row.iid = r.iid;
+                    row.defId = r.def;
+
+                    S2C::S2C_InventoryDelta one{};
+                    one.rows.push_back(row);
+                    std::vector<uint8_t> b; RH::Pack(b, one);
+                    net.send_to(conn, b.data(), (uint32_t)b.size());
+                    break;
+                }
+
+                case RiftBag::Where::Weapon: {
+                    const uint32_t key = static_cast<uint32_t>(r.slotIndex);
+                    const uint8_t loadout = static_cast<uint8_t>(key >> 16);
+                    const uint8_t setAB = static_cast<uint8_t>((key >> 8) & 0xFF);
+                    const uint8_t hand = static_cast<uint8_t>(key & 0xFF);
+
+                    S2C::InventoryRow row{};
+                    row.where = S2C::InvWhere::Weapon;
+                    row.loadoutOrSlot = loadout;
+                    row.setAB = setAB;
+                    row.hand = hand;
+                    row.iid = r.iid;
+                    row.defId = r.def;
+
+                    S2C::S2C_InventoryDelta one{};
+                    one.rows.push_back(row);
+                    std::vector<uint8_t> b; RH::Pack(b, one);
+                    net.send_to(conn, b.data(), (uint32_t)b.size());
+                    break;
+                }
+
+                case RiftBag::Where::Active: {
+                    const uint32_t key = static_cast<uint32_t>(r.slotIndex);
+                    const uint8_t loadout = static_cast<uint8_t>(key >> 8);
+                    const uint8_t setAB = static_cast<uint8_t>(key & 0xFF);
+
+                    S2C::S2C_ActiveSetChanged ack{};
+                    ack.activeLoadout = loadout;
+                    ack.activeSetB = (setAB == 1);
+                    std::vector<uint8_t> b; RH::Pack(b, ack);
+                    net.send_to(conn, b.data(), (uint32_t)b.size());
+                    break;
+                }
+
+                default: break;
+                }
+            }
+        }
 
         void send_update_directive_and_close(RiftNetTransport::ConnId conn, const BuildInfo& b)
         {
@@ -3676,31 +4549,43 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             uint64_t cid = 0;
             RiftNetTransport::ConnId ownerConn = 0;
             for (auto& kv : owned_) {
-                for (auto id : kv.second) if (eid_u32(id) == eid_u32(killer)) { ownerConn = kv.first; break; }
+                for (auto id : kv.second) { if (eid_u32(id) == eid_u32(killer)) { ownerConn = kv.first; break; } }
+                if (ownerConn) break;
             }
             if (!ownerConn) return;
             cid = conn2char_[ownerConn];
 
+            // ---- XP side ----
             AscCharState& ds = ascension_.ofChar(cid);
             const uint32_t classGain = ranged ? 15u : 12u;
             const uint32_t resGain = ranged ? 8u : 10u;
             ds.cx += classGain;
             ds.rx += resGain;
 
-            // Simple curves (placeholder)
             auto needCL = [](uint16_t L)->uint32_t { return 100u + 25u * L; };
             auto needRL = [](uint16_t L)->uint32_t { return  80u + 20u * L; };
-
             while (ds.cx >= needCL(ds.cl)) { ds.cx -= needCL(ds.cl); ++ds.cl; }
             while (ds.rx >= needRL(ds.rl)) { ds.rx -= needRL(ds.rl); ++ds.rl; }
             mark_dirty(cid);
 
+            // HUD push
+            if (auto itC = owned_.find(ownerConn); itC != owned_.end() && !itC->second.empty()) {
+                send_progress_hud(ownerConn, itC->second.front());
+            }
+            const MonsterDef* md = nullptr;
+            // TODO: when you attach md->id to spawned entity, replace the next two lines with a real lookup.
+            int victimLevel = 1;
+            if (RF::StatsComponent sc{}; state_.get_stats(target, sc)) { if (sc.level > 0) victimLevel = sc.level; }
+            md = pick_monster_for_level(victimLevel);
 
-            // Progress HUD push
-            auto itC = owned_.find(ownerConn);
-            if (itC != owned_.end() && !itC->second.empty()) send_progress_hud(ownerConn, itC->second.front());
-
-            // Quest ticks
+            if (md) {
+                uint64_t mdHash = std::hash<std::string>{}(md->id);
+                uint64_t seed = mix3(cid, mdHash, current_tick_);
+                std::mt19937_64 rng(seed);
+                DropRoll dr = roll_drops_rng(*md, rng);
+                award_drops_to_character(cid, dr);   // pushes into RiftBag + emits S2C_InventoryDelta
+            }
+            // ---- Quest ticks (unchanged simple demo) ----
             auto& qv = quests_[cid];
             for (auto& q : qv) {
                 if (q.done) continue;
@@ -3710,6 +4595,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 }
             }
         }
+
 
         // ---- Version/handshake gate per connection ----
         struct ConnGate { bool hello_ok = false; bool token_ok = false; uint16_t caps = 0; uint64_t userId = 0; uint32_t clientBuild = 0; uint32_t launcherBuild = 0; };
@@ -3846,67 +4732,44 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 return ClosestRayResultCallback::addSingleResult(rayResult, normalInWorldSpace);
             }
         };
-        btDynamicsWorld* world_for_pos(float wx, float wy) {
-            TileSim& T = ensure_tile_at_world(wx, wy);
-            return T.world.raw();
-        }
 
-        btDynamicsWorld* world_for_eid(uint32_t eid) {
-            TileSim* T = tile_of_eid(eid);
-            return T ? T->world.raw() : nullptr;
-        }
 
-        // old signature:
+
         // bool has_line_of_sight(const RF::Transform& a, const RF::Transform& b, uint32_t ignoreEid)
         bool has_line_of_sight(const RF::Transform& a,
             const RF::Transform& b,
             uint32_t shooterEid,
             uint32_t targetEid)
         {
+            // Use shooter's tile
             TileSim* T = tile_of_eid(shooterEid);
             if (!T) return true;
-
             btDynamicsWorld* w = T->world.raw();
             if (!w) return true;
 
-            // Convert WORLD→LOCAL (tile space)
-            const btVector3 fromL(a.px - T->anchor.x(),
-                a.py - T->anchor.y(),
-                a.pz + 0.6f);
-            const btVector3 toL(b.px - T->anchor.x(),
-                b.py - T->anchor.y(),
-                b.pz + 0.6f);
+            const btVector3 fromL(a.px - T->anchor.x(), a.py - T->anchor.y(), a.pz + 0.6f);
+            const btVector3 toL(b.px - T->anchor.x(), b.py - T->anchor.y(), b.pz + 0.6f);
 
-            // Guard bad inputs / zero-length rays
+            // Avoid absurd rays (DBVT edge cases)
             const btVector3 d = toL - fromL;
-            const btScalar d2 = d.length2();
-            if (!(std::isfinite((double)fromL.x()) && std::isfinite((double)fromL.y()) && std::isfinite((double)fromL.z()))) return true;
-            if (!(std::isfinite((double)toL.x()) && std::isfinite((double)toL.y()) && std::isfinite((double)toL.z())))   return true;
+            const btScalar  d2 = d.length2();
             if (d2 < btScalar(1e-8)) return true;
 
-            // Clamp inside this tile’s safe area to avoid DBVT issues with huge rays
-            const btScalar maxSeg = btScalar(grid_.Cell * 0.5f - grid_.Halo - 0.25f);
-            btVector3 endL = toL;
-            const btScalar dLen = btSqrt(d2);
-            if (dLen > maxSeg) endL = fromL + (d / dLen) * maxSeg;
-
-            // Use AllHits – no custom addSingleResult; we’ll filter after
-            btCollisionWorld::AllHitsRayResultCallback cb(fromL, endL);
+            btCollisionWorld::AllHitsRayResultCallback cb(fromL, toL);
             cb.m_collisionFilterGroup = btBroadphaseProxy::DefaultFilter;
-            cb.m_collisionFilterMask = btBroadphaseProxy::AllFilter; // statics should block
-
-            w->rayTest(fromL, endL, cb);
+            cb.m_collisionFilterMask = btBroadphaseProxy::AllFilter;
+            w->rayTest(fromL, toL, cb);
             if (!cb.hasHit()) return true;
 
-            // Any hit that isn't the shooter or target blocks LOS
             for (int i = 0; i < cb.m_collisionObjects.size(); ++i) {
                 const btCollisionObject* co = cb.m_collisionObjects[i];
                 const int u = co ? co->getUserIndex() : 0;
                 if (u == (int)shooterEid || u == (int)targetEid) continue;
-                return false; // blocked by something else (terrain, another entity, etc.)
+                return false;
             }
             return true;
         }
+
 
         void register_npc(RF::EntityID id, const std::string& aiPresetStr) {
             std::string p = aiPresetStr; for (auto& c : p) c = (char)std::tolower((unsigned char)c);
@@ -3948,7 +4811,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
     };
 
     // ===== Console helpers: out-of-class definitions =====
-    bool RiftSyncServer::ConsoleAscDump() {
+    bool RiftSyncServer::Impl::ConsoleAscDump() {
         if (owned_.empty()) return false;
         auto conn = owned_.begin()->first;
 
@@ -3968,7 +4831,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         return true;
     }
 
-    bool RiftSyncServer::ConsoleAscRank(uint32_t nodeId) {
+    bool RiftSyncServer::Impl::ConsoleAscRank(uint32_t nodeId) {
         if (nodeId == 0 || owned_.empty()) return false;
         auto conn = owned_.begin()->first;
 
@@ -3990,74 +4853,124 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         return true;
     }
 
-
-    // ===================== main() =====================
-    int main() {
-        RiftNet::Logging::Logger::Init();
-        TimerResolutionScope _hires(1);
-        std::cout << "--- RiftSyncServer (TerrainService RAW32 tiling) ---\n";
-        try {
-            RiftSyncServer server;
-
-            if (!server.init(RFK::DT_US, 0)) { std::cerr << "ERROR: init failed\n"; return 1; }
-            if (!server.start_network(RFK::LISTEN_PORT)) { std::cerr << "ERROR: network init failed\n"; return 2; }
-            server.spawn_entities_clustered(RFK::ENTS, /*ringRadiusM=*/150.f,
-                /*clusters=*/8, /*clusterRadius=*/7.5f,
-                /*make_ai=*/true);
-            const double hertz = 1'000'000.0 / RFK::DT_US;
-            std::cout << "Starting loop at " << hertz << " Hz.\n";
-            std::cout << "Type commands (e.g. \"spawn --arch=1 x=0 y=0 count=5\"), or \"quit\" to stop.\n";
-
-            std::stop_source stop_src;
-
-            // game loop
-            std::jthread loop([&](std::stop_token st) {
-                const auto tick_dur = std::chrono::microseconds(RFK::DT_US);
-                while (!st.stop_requested()) {
-                    auto t0 = std::chrono::steady_clock::now();
-                    server.tick_once();
-                    auto t1 = std::chrono::steady_clock::now();
-                    auto el = t1 - t0; if (el < tick_dur) std::this_thread::sleep_for(tick_dur - el);
-                }
-                });
-
-            // stdin admin console
-            std::jthread console([&](std::stop_token st) {
-                std::string line;
-                while (!st.stop_requested() && std::getline(std::cin, line)) {
-                    if (line == "quit" || line == "exit") { stop_src.request_stop(); break; }
-                    riftcmd::Command cmd{};
-                    if (line.rfind("asc ", 0) == 0) {
-                        // asc dump | asc rank 1000a
-                        std::istringstream ss(line);
-                        std::string asc, sub; ss >> asc >> sub;
-                        if (sub == "dump") {
-                            (void)server.ConsoleAscDump();
-                            continue;
-                        }
-                        else if (sub == "rank") {
-                            uint32_t node = 0; ss >> node;
-                            (void)server.ConsoleAscRank(node);
-                            continue;
-                        }
-                    }
-                    if (riftcmd::parseTextLine(line, cmd)) {
-                        server.enqueue_command(cmd);
-                    }
-                    else if (!line.empty()) {
-                        std::cout << "[cmd] parse failed: " << line << "\n";
-                    }
-                }
-                });
-
-            console.join();
-            stop_src.request_stop();
-            loop.join();
-            std::cout << "Server shut down cleanly.\n";
-            return 0;
-
-        }
-        catch (const std::exception& e) { std::cerr << "Fatal exception: " << e.what() << "\n"; }
-        catch (...) { std::cerr << "Fatal exception: unknown\n"; }
-        return 99;
+    // ---------- RiftSyncServer public facade (pImpl) ----------
+    RiftSyncServer::RiftSyncServer()
+        : impl_(new RiftSyncServer::Impl()) {
     }
+
+    RiftSyncServer::~RiftSyncServer() {
+        delete impl_;
+        impl_ = nullptr;
+    }
+
+    bool RiftSyncServer::init(uint32_t dt_us, uint64_t start_tick) {
+        return impl_->init(dt_us, start_tick);
+    }
+
+    bool RiftSyncServer::start_network(uint16_t port) {
+        return impl_->start_network(port);
+    }
+
+    void RiftSyncServer::tick_once() {
+        impl_->tick_once();
+    }
+
+    void RiftSyncServer::shutdown() {
+        impl_->shutdown();
+    }
+
+    void RiftSyncServer::enqueue_command(const riftcmd::Command& c) {
+        impl_->enqueue_command(c);
+    }
+
+    void RiftSyncServer::spawn_entities_clustered(uint32_t n,
+        float ringRadiusM,
+        int   clusters,
+        float clusterRadius,
+        bool  make_ai) {
+        impl_->spawn_entities_clustered(n, ringRadiusM, clusters, clusterRadius, make_ai);
+    }
+
+    bool RiftSyncServer::ConsoleAscDump() {
+        return impl_->ConsoleAscDump();
+    }
+
+    bool RiftSyncServer::ConsoleAscRank(uint32_t nodeId) {
+        return impl_->ConsoleAscRank(nodeId);
+    }
+
+    //// ===================== main() =====================
+    //int main() {
+    //    RiftNet::Logging::Logger::Init();
+    //    TimerResolutionScope _hires(1);
+    //    std::cout << "--- RiftSyncServer (TerrainService RAW32 tiling) ---\n";
+
+    //    try {
+  
+
+    //        RiftSyncServer server;
+
+    //        if (!server.init(RFK::DT_US, 0)) { std::cerr << "ERROR: init failed\n"; return 1; }
+
+    //        if (!server.start_network(RFK::LISTEN_PORT)) { std::cerr << "ERROR: network init failed\n"; return 2; }
+    //        server.spawn_entities_clustered(RFK::ENTS, /*ringRadiusM=*/150.f,
+    //            /*clusters=*/8, /*clusterRadius=*/7.5f,
+    //            /*make_ai=*/true);
+    //        const double hertz = 1'000'000.0 / RFK::DT_US;
+    //        std::cout << "Starting loop at " << hertz << " Hz.\n";
+    //        std::cout << "Type commands (e.g. \"spawn --arch=1 x=0 y=0 count=5\"), or \"quit\" to stop.\n";
+
+    //        std::stop_source stop_src;
+
+    //        // game loop
+    //        std::jthread loop([&](std::stop_token st) {
+    //            const auto tick_dur = std::chrono::microseconds(RFK::DT_US);
+    //            while (!st.stop_requested()) {
+    //                auto t0 = std::chrono::steady_clock::now();
+    //                server.tick_once();
+    //                auto t1 = std::chrono::steady_clock::now();
+    //                auto el = t1 - t0; if (el < tick_dur) std::this_thread::sleep_for(tick_dur - el);
+    //            }
+
+    //            });
+
+    //        // stdin admin console
+    //        std::jthread console([&](std::stop_token st) {
+    //            std::string line;
+    //            while (!st.stop_requested() && std::getline(std::cin, line)) {
+    //                if (line == "quit" || line == "exit") { stop_src.request_stop(); break; }
+    //                riftcmd::Command cmd{};
+    //                if (line.rfind("asc ", 0) == 0) {
+    //                    // asc dump | asc rank 1000a
+    //                    std::istringstream ss(line);
+    //                    std::string asc, sub; ss >> asc >> sub;
+    //                    if (sub == "dump") {
+    //                        (void)server.ConsoleAscDump();
+    //                        continue;
+    //                    }
+    //                    else if (sub == "rank") {
+    //                        uint32_t node = 0; ss >> node;
+    //                        (void)server.ConsoleAscRank(node);
+    //                        continue;
+    //                    }
+    //                }
+    //                if (riftcmd::parseTextLine(line, cmd)) {
+    //                    server.enqueue_command(cmd);
+    //                }
+    //                else if (!line.empty()) {
+    //                    std::cout << "[cmd] parse failed: " << line << "\n";
+    //                }
+    //            }
+    //            });
+
+    //        console.join();
+    //        stop_src.request_stop();
+    //        loop.join();
+    //        std::cout << "Server shut down cleanly.\n";
+    //        return 0;
+
+    //    }
+    //    catch (const std::exception& e) { std::cerr << "Fatal exception: " << e.what() << "\n"; }
+    //    catch (...) { std::cerr << "Fatal exception: unknown\n"; }
+    //    return 99;
+    //}

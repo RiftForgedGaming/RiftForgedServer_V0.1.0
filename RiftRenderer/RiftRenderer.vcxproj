@@ -130,6 +130,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <AdditionalIncludeDirectories>C:\Users\brinn\Source Builds\ozz-animation\include;c:\users\brinn\riftforged\riftanimations;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -146,10 +147,12 @@
     <ClInclude Include="framework.h" />
     <ClInclude Include="include\RiftRenderer\rr_api.hpp" />
     <ClInclude Include="include\RiftRenderer\rr_backend_d3d11.hpp" />
+    <ClInclude Include="include\RiftRenderer\rr_backend_gl.hpp" />
     <ClInclude Include="include\RiftRenderer\rr_bench.hpp" />
     <ClInclude Include="include\RiftRenderer\rr_buffer.hpp" />
     <ClInclude Include="include\RiftRenderer\rr_command.hpp" />
     <ClInclude Include="include\RiftRenderer\rr_device.hpp" />
+    <ClInclude Include="include\RiftRenderer\rr_dx11.hpp" />
     <ClInclude Include="include\RiftRenderer\rr_framegraph.hpp" />
     <ClInclude Include="include\RiftRenderer\rr_gltf.hpp" />
     <ClInclude Include="include\RiftRenderer\rr_pipeline.hpp" />
@@ -178,7 +181,14 @@
     <ClCompile Include="src\d3d11\Profiler_D3D11.cpp" />
     <ClCompile Include="src\d3d11\Shader_D3D11.cpp" />
     <ClCompile Include="src\d3d11\Texture_D3D11.cpp" />
+    <ClCompile Include="src\glsl\rr_glsl.glslinc">
+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="src\gltf\rr_gltf.cpp" />
+    <ClCompile Include="src\rr_dx11.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="src\glsl\example_glsl.vert" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

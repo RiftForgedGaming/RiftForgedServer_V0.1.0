@@ -264,4 +264,11 @@ namespace RiftHandler::S2C {
         if (!UnpackScalarLE(d, o, M, m.flags)) return false;
         return true;
     }
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_InventoryGridResized& m) {
+        return ::RiftHandler::Wire::UnpackScalarLE(src, off, len, m.newCapacity);
+    }
+    inline bool Unpack(const uint8_t* src, size_t& off, size_t len, S2C_InventoryDelta& m) {
+        return ::RiftHandler::Wire::UnpackVectorLE(src, off, len, m.rows);
+    }
+
 } // namespace RiftHandler::S2C

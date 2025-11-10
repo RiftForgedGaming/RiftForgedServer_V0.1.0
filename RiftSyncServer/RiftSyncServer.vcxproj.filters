@@ -34,6 +34,12 @@
     <Filter Include="src\core\Server\RiftSelfCheck">
       <UniqueIdentifier>{98e4838f-a61f-4840-a3b3-69915d6b51e0}</UniqueIdentifier>
     </Filter>
+    <Filter Include="include\RFDataBridge">
+      <UniqueIdentifier>{072ed0e6-ce3b-4c8b-9c63-e4f3a4fe27bd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core\Server\RFDataBridge">
+      <UniqueIdentifier>{1850ec5e-9597-4fc3-b570-cc260b9a0f04}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="RiftSyncServer.cpp">
@@ -50,6 +56,9 @@
     </ClCompile>
     <ClCompile Include="RiftAPI_LocalBind.cpp">
       <Filter>entry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\Server\RFDataBridge\RFDataBridge.cpp">
+      <Filter>src\core\Server\RFDataBridge</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -70,6 +79,12 @@
     </ClInclude>
     <ClInclude Include="include\rfh_public.hpp">
       <Filter>include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftSyncServer.hpp">
+      <Filter>include</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RFDataBridge\RFDataBridge.hpp">
+      <Filter>include\RFDataBridge</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

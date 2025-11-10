@@ -14,6 +14,11 @@
 
 #define NOMINMAX
 #define SDL_MAIN_HANDLED
+// Build this file without any rendering or bgfx by leaving this as 1.
+// If you ever want the old renderer back in this file, set to 0.
+#ifndef RIFT_NO_RENDER
+#define RIFT_NO_RENDER 1
+#endif
 
 #include <sdl2/SDL.h>
 #include <sdl2/SDL_syswm.h>
@@ -43,6 +48,20 @@
 #include <memory>
 #include <deque>
 #include <limits> // NEW: terrain bounds
+// ozz public API
+#include <ozz/base/io/archive.h>
+#include <ozz/base/io/stream.h>
+#include <ozz/base/span.h>
+
+#include <ozz/base/maths/soa_transform.h>
+#include <ozz/base/maths/soa_float4x4.h>
+
+#include <ozz/animation/runtime/skeleton.h>
+#include <ozz/animation/runtime/animation.h>
+#include <ozz/animation/runtime/sampling_job.h>
+#include <ozz/animation/runtime/local_to_model_job.h>
+
+#include "include/RiftAnimations/RiftAnimations.hpp"
 
 // ---------- RiftNet / RFH includes ----------
 #include "../RiftNet/include/RiftNet/RiftClient.hpp"
@@ -84,6 +103,49 @@ static float g_targetPixels = 36.0f;      // when pinned, target on-screen heigh
 static bx::Vec3 g_eyeLocal = { 0,1,0 };
 static float    g_fovYRad = 60.0f * bx::kPi / 180.0f;
 static float    g_screenH = 900.0f;
+// ---- Ozz animation state ----
+static RF::RigPackage gRigPkg;
+static RF::Player     gAnimPlayer;
+
+// Map server clip ids to names → Ozz bank (optional, for later server triggers)
+static std::unordered_map<uint16_t, std::string> g_clipNameById;
+static std::unordered_map<std::string, uint16_t> g_clipIdByName;
+// --- ozz inverse bind (computed once after skeleton load)
+static std::vector<std::array<float, 16>> g_invBindF16;
+
+// -- Ozz <-> float[16] conversions (column-major)
+static inline void OzzToF16(const ozz::math::Float4x4& M, float out[16]) {
+    out[0] = ozz::math::GetX(M.cols[0]);
+    out[1] = ozz::math::GetY(M.cols[0]);
+    out[2] = ozz::math::GetZ(M.cols[0]);
+    out[3] = ozz::math::GetW(M.cols[0]);
+    out[4] = ozz::math::GetX(M.cols[1]);
+    out[5] = ozz::math::GetY(M.cols[1]);
+    out[6] = ozz::math::GetZ(M.cols[1]);
+    out[7] = ozz::math::GetW(M.cols[1]);
+    out[8] = ozz::math::GetX(M.cols[2]);
+    out[9] = ozz::math::GetY(M.cols[2]);
+    out[10] = ozz::math::GetZ(M.cols[2]);
+    out[11] = ozz::math::GetW(M.cols[2]);
+    out[12] = ozz::math::GetX(M.cols[3]);
+    out[13] = ozz::math::GetY(M.cols[3]);
+    out[14] = ozz::math::GetZ(M.cols[3]);
+    out[15] = ozz::math::GetW(M.cols[3]);
+}
+
+// -------------- float[16] ops (column-major) using bx --------------
+static inline void MulF16(float out[16], const float A[16], const float B[16]) {
+    // out = A * B (column-major)
+    bx::mtxMul(out, A, B);
+}
+static inline void InvertF16(float out[16], const float in[16]) {
+    // bx::mtxInverse returns void; writes inverse into 'out'
+    bx::mtxInverse(out, in);
+}
+
+
+// naive 4x4 inverse (column-major). Replace with your preferred math if you have one.
+static bool InvertOzzMat4(const ozz::math::Float4x4& M, ozz::math::Float4x4& out);
 
 // ===== Version gate (launcher + client) =====
 namespace Version {
@@ -645,8 +707,8 @@ static void SendMovement(NetState& st, float strafe, float forward, float /*yawD
     m.local_direction_intent = { -strafe, forward, 0.0f };
     m.aim_direction = { aimX, aimY, 0.0f };
     TxPackSend(m, false);
-    // (removed TurnIntent here)
 }
+
 static void SendTurnDelta(NetState& st, float deltaDeg) {
     if (std::fabs(deltaDeg) < 0.001f) return;
     if (!st.turnLimiter.consume()) return;
@@ -916,16 +978,19 @@ struct SkinnedPrim { bgfx::VertexBufferHandle vbh; bgfx::IndexBufferHandle ibh; 
 struct SkinnedV {
     float x, y, z;      // POSITION
     float nx, ny, nz;   // NORMAL
-    float u, v;        // TEXCOORD0
-    uint8_t jx, jy, jz, jw;   // BLENDINDICES0
-    uint8_t wx, wy, wz, ww;   // BLENDWEIGHT0 (UNORM)
+    float u, v;         // TEXCOORD0
+    uint8_t jx, jy, jz, jw;   // INDICES (u8)
+    uint8_t wx, wy, wz, ww;   // WEIGHTS (UNORM8)
     static void layout(bgfx::VertexLayout& L) {
         L.begin()
             .add(bgfx::Attrib::Position, 3, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float, true, false)
+            // NOTE: normals are floats; NOT normalized
+            .add(bgfx::Attrib::Normal, 3, bgfx::AttribType::Float, false /*normalized*/)
             .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::Indices, 4, bgfx::AttribType::Uint8)       // JOINTS_0
-            .add(bgfx::Attrib::Weight, 4, bgfx::AttribType::Uint8, true) // WEIGHTS_0 as UNORM
+            // a_indices : u8vec4 (not normalized)
+            .add(bgfx::Attrib::Indices, 4, bgfx::AttribType::Uint8, false)
+            // a_weight  : UNORM8 → normalized=true
+            .add(bgfx::Attrib::Weight, 4, bgfx::AttribType::Uint8, true)
             .end();
     }
 };
@@ -1125,6 +1190,7 @@ static void DrawInventoryOverlay(uint16_t scrW, uint16_t scrH,
         bgfx::dbgTextPrintf(2, line + 1, 0x08, "... (%u more)", (unsigned)((int)g_invRows.size() - shown));
     }
 }
+
 static void DrawProgressBarsTopCenter(uint16_t scrW, uint16_t scrH)
 {
     if (!g_hasProgress) return;
@@ -1193,6 +1259,7 @@ static void DrawHUD_MyBars(const NetState& st, uint16_t scrW, uint16_t scrH) {
     DrawBar2D(x0, y0, bw, bh, hpFrac, back, hpFg);
     DrawBar2D(x0, y0 + bh + gap, bw, bh, willFrac, back, mpFg);
 }
+// --- Shard tile anchor from world XY (matches server: Cell = res*mps) ---
 
 struct TerrainCfg;
 static bool sampleHeightAt(const TerrainCfg& cfg, float wx, float wz, float& outY);
@@ -1217,8 +1284,16 @@ static void DrawNameplates(const NetState& st, const float* view, const float* p
 
         // (keeps existing isProjectileLike skip, but ID already handled)
         if (isProjectileLike(id, t)) continue;
-
         float headY = t.pz + kEyeFromCenter + 0.15f;
+
+        // Clamp the bar baseline to terrain height at this world XY so it never renders under ground.
+        float terrY;
+        if (sampleHeightAt(tcfg, t.px, t.py, terrY)) {
+            // Bars sit a bit above the head or at least above terrain + small pad.
+            const float minBarY = terrY + 0.30f;
+            if (headY < minBarY) headY = minBarY;
+        }
+
         bx::Vec3 headWorld = { t.px, headY, t.py };
         float sx = 0.f, sy = 0.f;
         if (!WorldToScreen(headWorld, view, proj, float(scrW), float(scrH), sx, sy)) continue;
@@ -1319,7 +1394,13 @@ static bgfx::UniformHandle      s_diffuse = BGFX_INVALID_HANDLE;
 static bgfx::UniformHandle      s_normal = BGFX_INVALID_HANDLE;
 static bgfx::TextureHandle      g_texDiffuse = BGFX_INVALID_HANDLE;
 static bgfx::TextureHandle      g_texNormal = BGFX_INVALID_HANDLE;
-
+static inline void ComputeTileAnchor(const TerrainCfg& cfg, float wx, float wz, float& outAx, float& outAz) {
+    const float cell = float(cfg.res) * cfg.mps;         // tile size in meters
+    const int   ix = (int)std::floor(wx / cell);
+    const int   iz = (int)std::floor(wz / cell);
+    outAx = ix * cell;
+    outAz = iz * cell;
+}
 // NEW: global bounds across all tiles
 struct TerrainBounds {
     bool  ready{ false };
@@ -1532,7 +1613,7 @@ static void drawTerrain(const std::vector<TerrainMesh>& meshes, CullMode cm, con
     }
 }
 
-static bool AddPrimitive_Skinned(const tinygltf::Model& m, const tinygltf::Primitive& p, uint32_t skinIndex)
+static bool AddPrimitive_Skinned(const tinygltf::Model& m, const tinygltf::Primitive& p, uint32_t /*skinIndex*/)
 {
     auto need = [&](const char* k) { return p.attributes.find(k) != p.attributes.end(); };
     if (!need("POSITION") || !need("NORMAL") || !need("TEXCOORD_0") || !need("JOINTS_0") || !need("WEIGHTS_0"))
@@ -1568,8 +1649,7 @@ static bool AddPrimitive_Skinned(const tinygltf::Model& m, const tinygltf::Primi
         rdF3(pNrm, sn, i, N);
         rdF2(pUv, su, i, UV);
 
-        uint8_t Jx = 0, Jy = 0, Jz = 0, Jw = 0, Wx = 0, Wy = 0, Wz = 0, Ww = 0;
-
+        uint8_t Jx = 0, Jy = 0, Jz = 0, Jw = 0;
         // JOINTS_0
         if (aJ.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
             const uint8_t* v = pJnt + i * sj;
@@ -1577,15 +1657,18 @@ static bool AddPrimitive_Skinned(const tinygltf::Model& m, const tinygltf::Primi
         }
         else if (aJ.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
             const uint16_t* v = reinterpret_cast<const uint16_t*>(pJnt + i * sj);
-            Jx = (uint8_t)bx::min<uint16_t>(v[0], 255); Jy = (uint8_t)bx::min<uint16_t>(v[1], 255);
-            Jz = (uint8_t)bx::min<uint16_t>(v[2], 255); Jw = (uint8_t)bx::min<uint16_t>(v[3], 255);
+            Jx = (uint8_t)bx::min<uint16_t>(v[0], 255);
+            Jy = (uint8_t)bx::min<uint16_t>(v[1], 255);
+            Jz = (uint8_t)bx::min<uint16_t>(v[2], 255);
+            Jw = (uint8_t)bx::min<uint16_t>(v[3], 255);
         }
         else return false;
 
-        // WEIGHTS_0
+        // WEIGHTS_0 → UNORM8
+        uint8_t Wx = 0, Wy = 0, Wz = 0, Ww = 0;
         if (aW.componentType == TINYGLTF_COMPONENT_TYPE_FLOAT) {
             const float* v = reinterpret_cast<const float*>(pWgt + i * sw);
-            float sum = v[0] + v[1] + v[2] + v[3]; if (sum < 1e-6f) sum = 1.f;
+            float sum = v[0] + v[1] + v[2] + v[3]; if (sum < 1e-6f) sum = 1.0f;
             Wx = (uint8_t)bx::clamp(int(v[0] / sum * 255.f + 0.5f), 0, 255);
             Wy = (uint8_t)bx::clamp(int(v[1] / sum * 255.f + 0.5f), 0, 255);
             Wz = (uint8_t)bx::clamp(int(v[2] / sum * 255.f + 0.5f), 0, 255);
@@ -1606,18 +1689,49 @@ static bool AddPrimitive_Skinned(const tinygltf::Model& m, const tinygltf::Primi
         verts[i] = { P[0],P[1],P[2], N[0],N[1],N[2], UV[0],UV[1], Jx,Jy,Jz,Jw, Wx,Wy,Wz,Ww };
     }
 
-    // indices (same as your rigid path) ...
-    std::vector<uint32_t> idx; /* fill from p.indices like your existing code */
+    // Indices
+    std::vector<uint32_t> idx;
+    if (p.indices >= 0) {
+        const tinygltf::Accessor& ia = m.accessors[p.indices];
+        if (ia.count == 0 || ia.bufferView < 0) return false;
+        const tinygltf::BufferView& ibv = m.bufferViews[ia.bufferView];
+        const tinygltf::Buffer& ibf = m.buffers[ibv.buffer];
+        const size_t base = (size_t)ibv.byteOffset + (size_t)ia.byteOffset;
+        const uint8_t* src = ibf.data.data() + base;
 
+        idx.resize((size_t)ia.count);
+        switch (ia.componentType) {
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT: {
+            std::memcpy(idx.data(), src, sizeof(uint32_t) * (size_t)ia.count);
+        } break;
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: {
+            const uint16_t* p16 = reinterpret_cast<const uint16_t*>(src);
+            for (size_t i = 0; i < (size_t)ia.count; ++i) idx[i] = (uint32_t)p16[i];
+        } break;
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: {
+            const uint8_t* p8 = src;
+            for (size_t i = 0; i < (size_t)ia.count; ++i) idx[i] = (uint32_t)p8[i];
+        } break;
+        default: return false;
+        }
+    }
+    else {
+        if (n < 3) return false;
+        idx.resize(n);
+        for (uint32_t i = 0; i < (uint32_t)n; ++i) idx[i] = i;
+    }
+
+    // Submit buffers
     const bgfx::Memory* vbmem = bgfx::copy(verts.data(), (uint32_t)(verts.size() * sizeof(SkinnedV)));
     const bgfx::Memory* ibmem = bgfx::copy(idx.data(), (uint32_t)(idx.size() * sizeof(uint32_t)));
     bgfx::VertexBufferHandle vbh = bgfx::createVertexBuffer(vbmem, g_skinLayout);
     bgfx::IndexBufferHandle  ibh = bgfx::createIndexBuffer(ibmem, BGFX_BUFFER_INDEX32);
     if (!bgfx::isValid(vbh) || !bgfx::isValid(ibh)) return false;
 
-    g_superSkinned.push_back({ vbh, ibh, (uint32_t)idx.size(), skinIndex });
+    g_superSkinned.push_back({ vbh, ibh, (uint32_t)idx.size(), 0 });
     return true;
 }
+
 
 // ====== GLTF (rigid fallback) ======
 static bool AddPrimitive_PosOnly(const tinygltf::Model& m, const tinygltf::Primitive& p)
@@ -1694,16 +1808,42 @@ static bool AddPrimitive_PosOnly(const tinygltf::Model& m, const tinygltf::Primi
 }
 static bool BuildSuperhumanFromGLB(const std::vector<uint8_t>& glb)
 {
-    if (glb.size() < 12 || std::memcmp(glb.data(), "glTF", 4) != 0) { spdlog::error("[glb] not a GLB (missing 'glTF' magic), size={}", glb.size()); return false; }
+    if (glb.size() < 12 || std::memcmp(glb.data(), "glTF", 4) != 0) {
+        spdlog::error("[glb] not a GLB (missing 'glTF' magic), size={}", glb.size());
+        return false;
+    }
     tinygltf::TinyGLTF loader; tinygltf::Model model; std::string err, warn;
     bool ok = loader.LoadBinaryFromMemory(&model, &err, &warn, glb.data(), (unsigned)glb.size(), "", 0);
     if (!warn.empty()) spdlog::warn("[glb] {}", warn);
     if (!ok) { spdlog::error("[glb] parse failed: {}", err); return false; }
+
+    // Try SKINNED first
+    SkinnedV::layout(g_skinLayout);
+    size_t addedSkinned = 0;
+    for (const auto& mesh : model.meshes) {
+        for (const auto& prim : mesh.primitives) {
+            auto has = [&](const char* k) { return prim.attributes.find(k) != prim.attributes.end(); };
+            if (has("POSITION") && has("NORMAL") && has("TEXCOORD_0") && has("JOINTS_0") && has("WEIGHTS_0")) {
+                if (AddPrimitive_Skinned(model, prim, /*skinIndex*/0)) ++addedSkinned;
+            }
+        }
+    }
+    if (addedSkinned > 0) {
+        spdlog::info("[glb] SKINNED built {} primitive(s).", addedSkinned);
+        return true;
+    }
+
+    // Fallback: RIGID pos-only
     PosOnly::layout(g_vlayout);
-    size_t added = 0; for (const auto& mesh : model.meshes) for (const auto& prim : mesh.primitives) if (AddPrimitive_PosOnly(model, prim)) ++added;
-    spdlog::info("[glb] built {} primitive(s) into g_superhuman", added);
-    return added > 0;
+    size_t addedRigid = 0;
+    for (const auto& mesh : model.meshes)
+        for (const auto& prim : mesh.primitives)
+            if (AddPrimitive_PosOnly(model, prim)) ++addedRigid;
+
+    spdlog::info("[glb] RIGID built {} primitive(s).", addedRigid);
+    return addedRigid > 0;
 }
+
 
 // ====== SKINNED (bind-pose) ======
 static void BuildBindPosePalette(std::vector<float>& out,
@@ -1747,81 +1887,78 @@ static void BuildBindPosePalette(std::vector<float>& out,
 }
 
 // ---- safe joint upload helper ----
-static void UploadJointPaletteSafe()
+static void UploadOzzPaletteToBgfx()
 {
-    if (g_palette.empty()) return;
+    const ozz::math::Float4x4* M_ozz = gAnimPlayer.palette();
+    int J = gAnimPlayer.paletteSize();
+    const int Jmax = std::min((int)kMaxJoints, (int)gRigPkg.rig.numJoints());
 
-    const uint16_t jointCount = (uint16_t)std::min<size_t>(g_palette.size() / 16, kMaxJoints);
-    if (jointCount == 0) return;
-
-    uint16_t capA = 0, capB = 0;
-    if (bgfx::isValid(u_jointA)) { bgfx::UniformInfo ui; bgfx::getUniformInfo(u_jointA, ui); capA = ui.num; }
-    if (bgfx::isValid(u_jointB)) { bgfx::UniformInfo ui; bgfx::getUniformInfo(u_jointB, ui); capB = ui.num; }
-
-    uint16_t nA = (uint16_t)bx::min<uint16_t>(jointCount, 48);
-    uint16_t nB = (jointCount > 48) ? (uint16_t)(jointCount - 48) : 0;
-
-    nA = (uint16_t)bx::min<uint16_t>(nA, capA);
-    nB = (uint16_t)bx::min<uint16_t>(nB, capB);
-
-    const size_t haveFloats = g_palette.size();
-    const size_t maxByData = haveFloats / 16;
-    if ((size_t)nA > maxByData) { nA = (uint16_t)maxByData; nB = 0; }
-    else if ((size_t)(nA + nB) > maxByData) {
-        nB = (uint16_t)(maxByData - nA);
+    if (J <= 0 || !M_ozz) {
+        // No ozz pose yet -> T-POSE (identity skin matrices)
+        if (Jmax <= 0) return;
+        std::vector<float> A(std::min(Jmax, 48) * 16), B(std::max(0, Jmax - 48) * 16);
+        float I[16]; bx::mtxIdentity(I);
+        for (int j = 0; j < Jmax; ++j) {
+            float* dst = (j < 48) ? (A.data() + j * 16) : (B.data() + (j - 48) * 16);
+            std::memcpy(dst, I, sizeof(I));
+        }
+        if (int nA = std::min(Jmax, 48); nA > 0 && bgfx::isValid(u_jointA)) bgfx::setUniform(u_jointA, A.data(), (uint16_t)nA);
+        if (int nB = std::max(0, Jmax - 48); nB > 0 && bgfx::isValid(u_jointB)) bgfx::setUniform(u_jointB, B.data(), (uint16_t)std::min(nB, 16));
+        return;
     }
 
-    if (nA == 0 && nB == 0) return;
-
-    static float scratchA[48 * 16];
-    static float scratchB[16 * 16];
-
-    if (nA) {
-        std::memcpy(scratchA, g_palette.data(), size_t(nA) * 16 * sizeof(float));
-        bgfx::setUniform(u_jointA, scratchA, nA);
+    // Have ozz pose. If invBind not built yet, still draw T-POSE (identity).
+    if ((int)g_invBindF16.size() < Jmax) {
+        std::vector<float> A(std::min(J, 48) * 16), B(std::max(0, J - 48) * 16);
+        float I[16]; bx::mtxIdentity(I);
+        for (int j = 0; j < J; ++j) {
+            float* dst = (j < 48) ? (A.data() + j * 16) : (B.data() + (j - 48) * 16);
+            std::memcpy(dst, I, sizeof(I));
+        }
+        if (int nA = std::min(J, 48); nA > 0 && bgfx::isValid(u_jointA)) bgfx::setUniform(u_jointA, A.data(), (uint16_t)nA);
+        if (int nB = std::max(0, J - 48); nB > 0 && bgfx::isValid(u_jointB)) bgfx::setUniform(u_jointB, B.data(), (uint16_t)std::min(nB, 16));
+        spdlog::warn("[ozz] invBindF16 not ready ({}), uploaded identity palette.", (int)g_invBindF16.size());
+        return;
     }
-    if (nB) {
-        const float* srcB = g_palette.data() + 48 * 16;
-        std::memcpy(scratchB, srcB, size_t(nB) * 16 * sizeof(float));
-        bgfx::setUniform(u_jointB, scratchB, nB);
+
+    // Normal path: upload R = M * invBind.
+    const int Juse = std::min(J, Jmax);
+    std::vector<float> A(std::min(Juse, 48) * 16), B(std::max(0, Juse - 48) * 16);
+    float Mj[16], R[16];
+    for (int j = 0; j < Juse; ++j) {
+        OzzToF16(M_ozz[j], Mj);
+        MulF16(R, Mj, g_invBindF16[j].data()); // R = M * invBind
+        float* dst = (j < 48) ? (A.data() + j * 16) : (B.data() + (j - 48) * 16);
+        std::memcpy(dst, R, sizeof(R));
     }
+    if (int nA = std::min(Juse, 48); nA > 0 && bgfx::isValid(u_jointA)) bgfx::setUniform(u_jointA, A.data(), (uint16_t)nA);
+    if (int nB = std::max(0, Juse - 48); nB > 0 && bgfx::isValid(u_jointB)) bgfx::setUniform(u_jointB, B.data(), (uint16_t)std::min(nB, 16));
 }
 
 static void drawSuperhumanSkinned(const float* model, const float* view, const float* proj, uint32_t colorABGR)
 {
     if (g_superSkinned.empty() || !bgfx::isValid(g_skinProg)) return;
 
-    // Calculate the View-Projection matrix first
-    float vp[16];
-    bx::mtxMul(vp, proj, view); // vp = proj * view
-
-    // ✨ CORRECTION: Multiply in the correct order for column-major matrices
-    float mvp[16];
-    bx::mtxMul(mvp, vp, model); // mvp = (proj * view) * model
-
-    float tint[4];
-    abgrToFloat4(colorABGR, tint);
+    // bgfx will build u_modelViewProj from setTransform + setViewTransform you did earlier
+    float tint[4]; abgrToFloat4(colorABGR, tint);
     const uint64_t state = BGFX_STATE_DEFAULT | BGFX_STATE_DEPTH_TEST_LESS;
 
     for (const auto& p : g_superSkinned) {
         if (!bgfx::isValid(p.vbh) || !bgfx::isValid(p.ibh)) continue;
 
-        // Set our custom MVP uniform.
-        bgfx::setUniform(u_mvp, mvp);
-
-        // setTransform is no longer needed
-        // bgfx::setTransform(model);
+        bgfx::setTransform(model);           // <-- put model matrix here
+        // (view/proj already set with bgfx::setViewTransform(0, view, proj) in your frame loop)
 
         bgfx::setVertexBuffer(0, p.vbh);
         bgfx::setIndexBuffer(p.ibh, 0, p.numIdx);
 
-        UploadJointPaletteSafe();
-
+        UploadOzzPaletteToBgfx();            // sets u_jointA/u_jointB
         bgfx::setUniform(u_tint, tint);
         bgfx::setState(state);
         bgfx::submit(0, g_skinProg);
     }
 }
+
 
 static void drawSuperhuman(const float* mtx, uint32_t colorABGR)
 {
@@ -2131,8 +2268,6 @@ int main(int argc, char** argv)
         // DO NOT create u_modelViewProj; use setTransform + setViewTransform.
         u_jointA = bgfx::createUniform("u_jointA", bgfx::UniformType::Mat4, 48);
         u_jointB = bgfx::createUniform("u_jointB", bgfx::UniformType::Mat4, 16);
-        u_mvp = bgfx::createUniform("u_mvp", bgfx::UniformType::Mat4);
-
     }
 
     TerrainV::layout(g_terrainLayout);
@@ -2150,6 +2285,84 @@ int main(int argc, char** argv)
     }
     catch (const std::exception& e) {
         spdlog::critical("Failed to open RPAK '{}': {}", rpakPath.c_str(), e.what()); return 14;
+    }
+    {
+        // Root where you placed skeleton.ozz and clips/*.ozz
+        // If yours are inside the exe folder: e.g., "."
+        const std::string root = ".";
+
+        // (name, relative-or-absolute path). Keep names short (used later by server id mapping)
+        std::vector<std::pair<std::string, std::string>> clips = {
+            {"A_TPose", "Animations/AnimationLibrary_Godot_Standard/clips/A_TPose.ozz"},
+            {"Idle",    "Animations/AnimationLibrary_Godot_Standard/clips/Idle.ozz"},
+            {"Melee",   "Animations/AnimationLibrary_Godot_Standard/clips/Melee_Slash.ozz"},
+            {"Bow",     "Animations/AnimationLibrary_Godot_Standard/clips/Bow_Shoot.ozz"},
+            {"Run",     "Animations/AnimationLibrary_Godot_Standard/clips/Run.ozz"},
+        };
+
+        if (!gRigPkg.load(root, clips)) {
+            spdlog::error("[ozz] rig package load failed (skeleton+clips)");
+        }
+        const ozz::animation::Animation* idle =
+            gRigPkg.bank.get("Idle") ? gRigPkg.bank.get("Idle") : gRigPkg.bank.get("A_TPose");
+        if (idle && !gAnimPlayer.bind(&gRigPkg.rig, idle)) {
+            spdlog::warn("[ozz] bind failed (clip duration 0 or bad skeleton)");
+            spdlog::info("[ozz] joints={}  Idle? {}  Tpose? {}",
+                gRigPkg.rig.numJoints(),
+                gRigPkg.bank.get("Idle") ? "yes" : "no",
+                gRigPkg.bank.get("A_TPose") ? "yes" : "no");
+
+        }
+        if (gRigPkg.rig.numJoints() > 0) gAnimPlayer.tick(0.f);
+
+        else {
+            // --- BUILD INVERSE BIND HERE (float[16]) ---
+            {
+                const int J = gRigPkg.rig.numJoints();
+                g_invBindF16.assign(J, {}); // J entries of float[16]
+
+                // Rest pose locals = identity (bind pose).
+                std::vector<ozz::math::SoaTransform> restLoc(J);
+                for (auto& l : restLoc) {
+                    l.translation = ozz::math::SoaFloat3::zero();
+                    l.rotation = ozz::math::SoaQuaternion::identity();
+                    l.scale = ozz::math::SoaFloat3::one();
+                }
+
+                // Bind (rest) globals from ozz.
+                std::vector<ozz::math::Float4x4> bindGlobals(J);
+                ozz::animation::LocalToModelJob l2m{};
+                l2m.skeleton = &gRigPkg.rig.skeleton;
+                l2m.input = ozz::make_span(restLoc);
+                l2m.output = ozz::make_span(bindGlobals);
+                l2m.root = nullptr;
+                l2m.Run();
+
+                // Invert each to float[16].
+                for (int j = 0; j < J; ++j) {
+                    float M[16];
+                    OzzToF16(bindGlobals[j], M);
+                    InvertF16(g_invBindF16[j].data(), M); // bx::mtxInverse writes to out
+                }
+
+                spdlog::info("[ozz] built invBindF16: {}", (int)g_invBindF16.size());
+            }
+
+
+            spdlog::info("[ozz] built invBindF16={} joints; first invBind[0][0]={:.3f}",
+                (int)g_invBindF16.size(),
+                g_invBindF16.empty() ? 0.f : g_invBindF16[0][0]);
+
+            // ...then bind a clip and tick as you already do:
+            const ozz::animation::Animation* idle =
+                gRigPkg.bank.get("Idle") ? gRigPkg.bank.get("Idle") : gRigPkg.bank.get("A_TPose");
+            if (idle && !gAnimPlayer.bind(&gRigPkg.rig, idle)) {
+                spdlog::warn("[ozz] bind failed (clip duration 0 or bad skeleton)");
+            }
+            if (gRigPkg.rig.numJoints() > 0) gAnimPlayer.tick(0.f);
+            // ...
+        }
+
     }
 
     // Superhuman model (prefer skinned, fallback to rigid)
@@ -2170,6 +2383,9 @@ int main(int argc, char** argv)
             spdlog::warn("Superhuman_Man not found in pack; cubes will be used.");
         }
     }
+    spdlog::info("skinned prims: {}", g_superSkinned.size());
+    spdlog::info("rigid prims:   {}", g_superhuman.size());
+    spdlog::info("joints: {}", gRigPkg.rig.numJoints());
 
     // Load terrain textures from RPAK by hash
     {
@@ -2364,7 +2580,7 @@ int main(int argc, char** argv)
 
         // NEW: decide projectile/actor for every entity BEFORE any rendering
         UpdateTracksForFrame(net, dt);
-
+        gAnimPlayer.tick(dt);
         gc_tracks();
         double tnowSec = nowSeconds();
 
@@ -2441,9 +2657,27 @@ int main(int argc, char** argv)
         const bool sprintHeld = shiftL || shiftR;
         if (!netDegraded) {
             SendTurnDelta(net, yawDeltaDeg);
-            if (net.moveLimiter.consume() && (strafe || forward)) {
-                SendMovementRawWithFlags(net, strafe, forward, aimX, aimY, sprintHeld);
+            // file-scope
+            static float g_prevStrafe = 0.f, g_prevForward = 0.f;
+
+            // each frame:
+            const bool changed = (strafe != g_prevStrafe) || (forward != g_prevForward);
+
+            if (net.moveLimiter.consume()) {
+                // Always send on change, and also send at least a heartbeat every ~150ms
+                static double lastSend = 0.0;
+                const double now = nowSeconds();
+                const bool heartbeat = (now - lastSend) > 0.15;
+
+                if (changed || heartbeat) {
+                    SendMovementRawWithFlags(net, strafe, forward, aimX, aimY, sprintHeld);
+                    lastSend = now;
+                }
             }
+
+            g_prevStrafe = strafe;
+            g_prevForward = forward;
+
             if (firedBasic)  SendBasicAttack(net);
             if (firedHeavy)  SendAbilityIntent(net, kHeavyAttackAbilityId);
             if (spaceHeld && !prevSpace) {
@@ -2478,7 +2712,24 @@ int main(int argc, char** argv)
 
         float view[16]; bx::mtxLookAt(view, eye, anchor, bx::Vec3{ 0,1,0 });
         float proj[16]; bx::mtxProj(proj, 60.0f, float(drawW) / float(drawH), 0.1f, 6000.0f, bgfx::getCaps()->homogeneousDepth);
+        // Find current tile anchor (Shard "point") from my position (or 0,0 if unknown)
+        float tileAx = 0.0f, tileAz = 0.0f;
+        {
+            // Use my entity if present; else leave at 0,0 (terrain still renders fine)
+            const uint32_t my = net.my_id.load();
+            if (auto it = net.ents.find(my); it != net.ents.end()) {
+                ComputeTileAnchor(tcfg, it->second.px, it->second.py, tileAx, tileAz);
+            }
+        }
+
+        // Build view with an extra translate of -tileAnchor in XZ (Y is up)
+        float viewRaw[16];  bx::mtxLookAt(viewRaw, eye, anchor, bx::Vec3{ 0,1,0 });
+        float Ttile[16];    bx::mtxTranslate(Ttile, -tileAx, 0.0f, -tileAz);
+
+
         bgfx::setViewTransform(0, view, proj);
+
+        //bgfx::setViewTransform(0, view, proj);
         bgfx::touch(0);
 
         float viewProj[16]; bx::mtxMul(viewProj, proj, view);
@@ -2546,6 +2797,10 @@ int main(int argc, char** argv)
 
             // rebuild palette for current pose
             BuildBindPosePalette(g_palette, cur, g_skinJoints, g_invBind);
+            if (g_palette.empty() && !g_skinJoints.empty() && !g_invBind.empty()) {
+                BuildBindPosePalette(g_palette, g_nodes, g_skinJoints, g_invBind);
+            }
+    
         }
 
 
@@ -2580,7 +2835,17 @@ int main(int argc, char** argv)
             bx::mtxMul(M, M0, T);
 
             const uint32_t col = (id == myId) ? RGBA(255, 220, 80) : RGBA(216, 216, 216);
+            static bool loggedOnce = false;
+            if (!loggedOnce) {
+                spdlog::info("Uploading palette for {} joints (ozz={}  invBind={})",
+                    std::min((int)gRigPkg.rig.numJoints(), (int)kMaxJoints),
+                    gAnimPlayer.paletteSize(),
+                    (int)g_invBindF16.size());
+                loggedOnce = true;
+            }
+
             if (!g_superSkinned.empty() && bgfx::isValid(g_skinProg))
+
                 drawSuperhumanSkinned(M, view, proj, col);
             else
                 drawSuperhuman(M, col);
@@ -2698,7 +2963,6 @@ int main(int argc, char** argv)
     if (bgfx::isValid(g_ibCube)) bgfx::destroy(g_ibCube);
     if (bgfx::isValid(g_vbCube)) bgfx::destroy(g_vbCube);
     if (bgfx::isValid(g_prog))   bgfx::destroy(g_prog);
-    if (bgfx::isValid(u_mvp))        bgfx::destroy(u_mvp);
 
     bgfx::shutdown();
     SDL_DestroyWindow(win);

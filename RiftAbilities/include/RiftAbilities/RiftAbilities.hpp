@@ -6,7 +6,7 @@
 #include <functional>
 
 #include "include/riftstate/RiftState.hpp"                        // RF::RiftState
-#include "RiftPhys/RiftPhysAPI.hpp"             // RFPhys::World
+#include "include/riftPhys/RiftPhysAPI.hpp"             // RFPhys::World
 #include "src/core/common_types/common_types.hpp" // ::RiftHandler::Shared::Vec3
 
 namespace RiftAbilities {
@@ -56,6 +56,7 @@ namespace RiftAbilities {
         IBus& bus_;
         std::unordered_map<uint32_t, Pending> pending_;
         AbilHooks hooks_;
+
         void do_riftstep(uint32_t conn, RF::EntityID eid, const ::RiftHandler::Shared::Vec3& dir);
     };
 

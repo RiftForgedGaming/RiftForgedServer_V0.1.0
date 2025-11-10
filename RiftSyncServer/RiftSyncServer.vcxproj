@@ -46,7 +46,7 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
+    <ConfigurationType>StaticLibrary</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
@@ -123,7 +123,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet\include\riftnet;C:\users\brinn\riftforged\RiftPhys\include;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;C:\users\brinn\riftforged\RiftAbilities;C:\users\brinn\riftforged\riftworld;C:\users\brinn\riftforged\riftapi;C:\users\brinn\riftforged\riftai;C:\users\brinn\riftforged\RiftAscension;c:\users\brinn\riftforged\riftcommands;c:\users\brinn\riftforged\riftinventory;C:\Users\brinn\source\repos\RiftForged_AccountsServer\Server\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\RiftPhys;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;C:\users\brinn\riftforged\RiftAbilities;C:\users\brinn\riftforged\riftworld;C:\users\brinn\riftforged\riftapi;C:\users\brinn\riftforged\riftai;C:\users\brinn\riftforged\RiftAscension;c:\users\brinn\riftforged\riftcommands;c:\users\brinn\riftforged\riftinventory;C:\Users\brinn\source\repos\RiftForged_AccountsServer\Server\include;C:\users\brinn\riftforged\riftshard\;c:\users\brinn\riftforged\RiftParticles;c:\users\brinn\riftforged\RiftElements;c:\users\brinn\riftforged\RiftComponents;c:\users\brinn\riftforged\riftcrafting;c:\users\brinn\riftforged\riftbag;c:\users\brinn\riftforged\riftcombat;c:\users\brinn\riftforged\riftmonsters;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
@@ -133,7 +133,7 @@
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\Release;C:\users\brinn\source\repos\RiftEncrypt\x64\Release;C:\users\brinn\source\repos\riftcompress\x64\Release;C:\Program Files\Git\vcpkg\installed\x64-windows-static\lib;C:\users\brinn\source\repos\RiftEventBus\x64\release;C:\Users\brinn\source\repos\RiftForged_AccountsServer\x64\Release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>RiftEventBus.lib;RiftTime.lib;RiftState.lib;RiftSnapshot.lib;RiftHandler.lib;RiftNet.lib;RiftEncrypt.lib;RiftCompress.lib;RiftPhys.lib;BulletDynamics.lib;BulletCollision.lib;BulletSoftBody.lib;Bullet2FileLoader.lib;Bullet3Collision.lib;Bullet3Common.lib;Bullet3Dynamics.lib;Bullet3Geometry.lib;BulletInverseDynamics.lib;LinearMath.lib;RiftWorld.lib;RiftAbilities.lib;RiftAI.lib;RiftAPI.lib;RiftCommands.lib;RiftAscension.lib;RiftInventory.lib;Server.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>RiftEventBus.lib;RiftTime.lib;RiftState.lib;RiftSnapshot.lib;RiftHandler.lib;RiftNet.lib;RiftEncrypt.lib;RiftCompress.lib;RiftPhys.lib;BulletDynamics.lib;BulletCollision.lib;BulletSoftBody.lib;Bullet2FileLoader.lib;Bullet3Collision.lib;Bullet3Common.lib;Bullet3Dynamics.lib;Bullet3Geometry.lib;BulletInverseDynamics.lib;LinearMath.lib;RiftWorld.lib;RiftAbilities.lib;RiftAI.lib;RiftAPI.lib;RiftCommands.lib;RiftAscension.lib;RiftInventory.lib;Server.lib;RiftShard.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -142,9 +142,12 @@
     <ClCompile Include="RS_CreateMonster.cpp" />
     <ClCompile Include="src\commands\AdminCommands\AdminCommands.cpp" />
     <ClCompile Include="src\commands\ServerCommands\ServerCommands.cpp" />
+    <ClCompile Include="src\core\Server\RFDataBridge\RFDataBridge.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="include\RFDataBridge\RFDataBridge.hpp" />
     <ClInclude Include="include\rfh_public.hpp" />
+    <ClInclude Include="include\RiftSyncServer.hpp" />
     <ClInclude Include="src\commands\AdminCommands\AdminCommands.hpp" />
     <ClInclude Include="src\commands\ServerCommands\ServerCommands.hpp" />
     <ClInclude Include="src\core\Server\RFH_Wire_Decode\RFH_DecodeAdapter.hpp" />

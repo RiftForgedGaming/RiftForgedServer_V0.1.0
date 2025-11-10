@@ -13,10 +13,13 @@
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
     </Filter>
-    <Filter Include="src\inventory">
+    <Filter Include="include\RiftInventory">
+      <UniqueIdentifier>{a9521efd-8349-4307-bb69-cc95988ea77e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\RiftInventory">
       <UniqueIdentifier>{eed713a0-8558-4156-a66e-0fd9c940eb8c}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\abilities">
+    <Filter Include="src\RiftAbilities">
       <UniqueIdentifier>{b0af85aa-6b69-4afa-a519-e22641ecdd4b}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
@@ -27,37 +30,16 @@
     <ClInclude Include="pch.h">
       <Filter>pch</Filter>
     </ClInclude>
-    <ClInclude Include="src\inventory\item_types.hpp">
-      <Filter>src\inventory</Filter>
-    </ClInclude>
-    <ClInclude Include="src\inventory\item_defs.hpp">
-      <Filter>src\inventory</Filter>
-    </ClInclude>
-    <ClInclude Include="src\inventory\item_instance.hpp">
-      <Filter>src\inventory</Filter>
-    </ClInclude>
-    <ClInclude Include="src\inventory\equipment.hpp">
-      <Filter>src\inventory</Filter>
-    </ClInclude>
-    <ClInclude Include="src\inventory\inventory.hpp">
-      <Filter>src\inventory</Filter>
-    </ClInclude>
-    <ClInclude Include="src\inventory\weapon_profile.hpp">
-      <Filter>src\inventory</Filter>
-    </ClInclude>
-    <ClInclude Include="src\abilities\weapon_mods.hpp">
-      <Filter>src\abilities</Filter>
-    </ClInclude>
-    <ClInclude Include="src\inventory\rf_data_bootstrap.hpp">
-      <Filter>src\inventory</Filter>
+    <ClInclude Include="include\RiftInventory\RiftInventory.hpp">
+      <Filter>include\RiftInventory</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
       <Filter>pch</Filter>
     </ClCompile>
-    <ClCompile Include="src\inventory\inventory.cpp">
-      <Filter>src\inventory</Filter>
+    <ClCompile Include="src\RiftInventory\RiftInventory.cpp">
+      <Filter>src\RiftInventory</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

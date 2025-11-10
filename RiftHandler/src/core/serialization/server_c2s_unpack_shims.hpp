@@ -133,4 +133,52 @@ namespace RiftHandler::C2S {
 
         return true;
     }
+    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, MoveGridMsg& m) {
+        using Wire::UnpackScalarLE;
+        return UnpackScalarLE(d, o, M, m.from)
+            && UnpackScalarLE(d, o, M, m.to);
+    }
+
+    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, EquipArmorMsg& m) {
+        using Wire::UnpackScalarLE;
+        return UnpackScalarLE(d, o, M, m.slot)
+            && UnpackScalarLE(d, o, M, m.playerLevel)
+            && UnpackScalarLE(d, o, M, m.iid);
+    }
+
+    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, UnequipArmorMsg& m) {
+        using Wire::UnpackScalarLE;
+        return UnpackScalarLE(d, o, M, m.slot)
+            && UnpackScalarLE(d, o, M, m.toGridHasValue)
+            && UnpackScalarLE(d, o, M, m.toGrid);
+    }
+
+    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, EquipWeaponMsg& m) {
+        using Wire::UnpackScalarLE;
+        return UnpackScalarLE(d, o, M, m.loadout)
+            && UnpackScalarLE(d, o, M, m.set)
+            && UnpackScalarLE(d, o, M, m.hand)
+            && UnpackScalarLE(d, o, M, m.playerLevel)
+            && UnpackScalarLE(d, o, M, m.iid);
+    }
+
+    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, UnequipWeaponMsg& m) {
+        using Wire::UnpackScalarLE;
+        return UnpackScalarLE(d, o, M, m.loadout)
+            && UnpackScalarLE(d, o, M, m.set)
+            && UnpackScalarLE(d, o, M, m.hand)
+            && UnpackScalarLE(d, o, M, m.toGridHasValue)
+            && UnpackScalarLE(d, o, M, m.toGrid);
+    }
+
+    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, ResizeGridMsg& m) {
+        return ::RiftHandler::Wire::UnpackScalarLE(d, o, M, m.newCap);
+    }
+
+    inline bool Unpack(const uint8_t* d, size_t& o, size_t M, SetActiveSetMsg& m) {
+        using Wire::UnpackScalarLE;
+        return UnpackScalarLE(d, o, M, m.loadout)
+            && UnpackScalarLE(d, o, M, m.set);
+    }
+
 } // namespace RiftHandler::C2S

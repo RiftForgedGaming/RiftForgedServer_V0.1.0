@@ -127,6 +127,11 @@
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifttime;C:\users\brinn\riftforged\RiftPhys;C:\users\brinn\riftforged\RiftAI;C:\users\brinn\riftforged\RiftAbilities;C:\users\brinn\riftforged\rifthandler;C:\users\brinn\riftforged\riftstate;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;c:\users\brinn\riftforged\riftapi;c:\users\brinn\riftforged\riftworld;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -136,7 +141,23 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
+    <ClInclude Include="include\RiftShard\Config.hpp" />
+    <ClInclude Include="include\RiftShard\RiftShard.hpp" />
+    <ClInclude Include="include\RiftShard\ShardWorld.hpp" />
+    <ClInclude Include="include\RiftShard\Types.hpp" />
     <ClInclude Include="pch.h" />
+    <ClInclude Include="src\RiftShard\internal\AbilitiesBus.hpp" />
+    <ClInclude Include="src\RiftShard\internal\AoiGrid.hpp" />
+    <ClInclude Include="src\RiftShard\internal\ApiBridge.hpp" />
+    <ClInclude Include="src\RiftShard\internal\Combat.hpp" />
+    <ClInclude Include="src\RiftShard\internal\Console.hpp" />
+    <ClInclude Include="src\RiftShard\internal\Inventory.hpp" />
+    <ClInclude Include="src\RiftShard\internal\Packets.hpp" />
+    <ClInclude Include="src\RiftShard\internal\Physics.hpp" />
+    <ClInclude Include="src\RiftShard\internal\Projectiles.hpp" />
+    <ClInclude Include="src\RiftShard\internal\ShardImpl.hpp" />
+    <ClInclude Include="src\RiftShard\internal\SimGrid.hpp" />
+    <ClInclude Include="src\RiftShard\internal\Terrain.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -145,7 +166,9 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Create</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="RiftShard.cpp" />
+    <ClCompile Include="src\RiftShard\internal\ShardImpl.cpp" />
+    <ClCompile Include="src\RiftShard\internal\ShardWorld.cpp" />
+    <ClCompile Include="src\RiftShard\RiftShard.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

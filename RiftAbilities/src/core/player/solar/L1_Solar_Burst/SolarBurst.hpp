@@ -1,6 +1,6 @@
 #pragma once
-#include "RiftState.hpp"
-#include "RiftPhys/RiftPhysAPI.hpp"
+#include "include/RiftState/RiftState.hpp"
+#include "include/RiftPhys/RiftPhysAPI.hpp"
 
 namespace RiftAbilities::Player::Solar::SolarBurst {
 

@@ -118,14 +118,14 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftinventory\src;C:\users\brinn\riftforged\riftabilities;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftinventory;C:\users\brinn\riftforged\riftabilities;C:\users\brinn\riftforged\RiftParticles;C:\users\brinn\riftforged\RiftComponents;C:\users\brinn\riftforged\RiftElements;C:\users\brinn\riftforged\RiftCrafting;C:\users\brinn\riftforged\RiftState;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>c:\users\brinn\riftforged\x64\release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>RiftInventory.lib;RiftAbilities.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\Release</AdditionalLibraryDirectories>
+      <AdditionalDependencies>RiftInventory.lib;RiftAbilities.lib;RiftParticles.lib;RiftElements.lib;RiftComponents.lib;RiftCrafting.lib;RiftState.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>

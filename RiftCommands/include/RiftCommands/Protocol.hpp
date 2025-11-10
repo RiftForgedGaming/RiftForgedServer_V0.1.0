@@ -59,8 +59,8 @@ namespace riftcmd {
     };
 
     struct Spawn {
-        RF::ArchetypeID   archetype{};     // plain integral or small struct (no .v here)
-        RiftAPI::Vec3     pos{};
+        RF::ArchetypeID   archetype{};  // existing
+        RiftAPI::Vec3     pos{};        // (you used RiftAPI::Vec3; keep as is)
         float             yaw{ 0.f };
         uint16_t          team{ 0 };
         uint32_t          owner{ 0 };
@@ -69,7 +69,12 @@ namespace riftcmd {
         float             radius{ 0.f };
         uint32_t          count{ 1 };
         float             lifespanSec{ 0.f };
+
+        // NEW (optional, append-only):
+        std::string       monsterId;    // if non-empty, spawn from MonsterDefs
+        uint16_t          levelOverride{ 0 }; // 0 = auto/pick by archetype or md.lvlMin
     };
+
     struct Despawn {
         std::string tag;
         std::vector<RF::EntityID> ids;
@@ -118,6 +123,10 @@ namespace riftcmd {
             f32(out, c.spawn.radius);
             u32(out, c.spawn.count);
             f32(out, c.spawn.lifespanSec);
+            // append-only extras (write presence + payload):
+            rf_le::u8(out, c.spawn.monsterId.empty() ? 0u : 1u);
+            if (!c.spawn.monsterId.empty()) { rf_le::str(out, c.spawn.monsterId); }
+            rf_le::u16(out, c.spawn.levelOverride);
             break;
         }
         case Op::Despawn: {
@@ -177,6 +186,17 @@ namespace riftcmd {
             if (!rd_f32(p, e, out.spawn.radius)) return false;
             if (!rd_u32(p, e, out.spawn.count)) return false;
             if (!rd_f32(p, e, out.spawn.lifespanSec)) return false;
+
+            // appended optional fields; guard with remaining length
+            uint8_t hasId = 0;
+            if (p < e && rf_le::rd_u8(p, e, hasId)) {
+                if (hasId) {
+                    if (!rf_le::rd_str(p, e, out.spawn.monsterId)) return false;
+                }
+                uint16_t lvl = 0;
+                if (!rf_le::rd_u16(p, e, lvl)) return false;
+                out.spawn.levelOverride = lvl;
+            }
             break;
         }
         case Op::Despawn: {

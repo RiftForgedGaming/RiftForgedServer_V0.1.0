@@ -29,6 +29,14 @@ namespace RiftHandler::Wire {
     template<> struct ToKind<::RiftHandler::C2S::SessionResumeMsg> { static constexpr Kind value = Kind::C2S_SessionResume; };
     template<> struct ToKind<::RiftHandler::C2S::RedeemKeyMsg> { static constexpr Kind value = Kind::C2S_RedeemKey; };
     template<> struct ToKind<::RiftHandler::C2S::ChatSendMsg> { static constexpr Kind value = Kind::C2S_ChatSend; };
+    template<> struct ToKind<::RiftHandler::C2S::MoveGridMsg> { static constexpr Kind value = Kind::C2S_MoveGrid; };
+    template<> struct ToKind<::RiftHandler::C2S::EquipArmorMsg> { static constexpr Kind value = Kind::C2S_EquipArmor; };
+    template<> struct ToKind<::RiftHandler::C2S::UnequipArmorMsg> { static constexpr Kind value = Kind::C2S_UnequipArmor; };
+    template<> struct ToKind<::RiftHandler::C2S::EquipWeaponMsg> { static constexpr Kind value = Kind::C2S_EquipWeapon; };
+    template<> struct ToKind<::RiftHandler::C2S::UnequipWeaponMsg> { static constexpr Kind value = Kind::C2S_UnequipWeapon; };
+    template<> struct ToKind<::RiftHandler::C2S::ResizeGridMsg> { static constexpr Kind value = Kind::C2S_ResizeGrid; };
+    template<> struct ToKind<::RiftHandler::C2S::SetActiveSetMsg> { static constexpr Kind value = Kind::C2S_SetActiveSet; };
+
 } // namespace RiftHandler::Wire
 
 
@@ -169,6 +177,60 @@ namespace RiftHandler::C2S {
         PackEnumLE(out, m.channel);
         PackStr16(out, text);
         PackStr16(out, tgt);
+    }
+    // MoveGrid
+    inline void PackBody(std::vector<uint8_t>& out, const MoveGridMsg& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        PackScalarLE(out, m.from);   // u32
+        PackScalarLE(out, m.to);     // i32
+    }
+
+    // EquipArmor
+    inline void PackBody(std::vector<uint8_t>& out, const EquipArmorMsg& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        PackScalarLE(out, m.slot);         // u8
+        PackScalarLE(out, m.playerLevel);  // u16
+        PackScalarLE(out, m.iid);          // u64
+    }
+
+    // UnequipArmor
+    inline void PackBody(std::vector<uint8_t>& out, const UnequipArmorMsg& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        PackScalarLE(out, m.slot);           // u8
+        PackScalarLE(out, m.toGridHasValue); // u8
+        PackScalarLE(out, m.toGrid);         // u32
+    }
+
+    // EquipWeapon
+    inline void PackBody(std::vector<uint8_t>& out, const EquipWeaponMsg& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        PackScalarLE(out, m.loadout);      // u8
+        PackScalarLE(out, m.set);          // u8
+        PackScalarLE(out, m.hand);         // u8
+        PackScalarLE(out, m.playerLevel);  // u16
+        PackScalarLE(out, m.iid);          // u64
+    }
+
+    // UnequipWeapon
+    inline void PackBody(std::vector<uint8_t>& out, const UnequipWeaponMsg& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        PackScalarLE(out, m.loadout);        // u8
+        PackScalarLE(out, m.set);            // u8
+        PackScalarLE(out, m.hand);           // u8
+        PackScalarLE(out, m.toGridHasValue); // u8
+        PackScalarLE(out, m.toGrid);         // u32
+    }
+
+    // ResizeGrid
+    inline void PackBody(std::vector<uint8_t>& out, const ResizeGridMsg& m) {
+        ::RiftHandler::Wire::PackScalarLE(out, m.newCap); // u8
+    }
+
+    // SetActiveSet
+    inline void PackBody(std::vector<uint8_t>& out, const SetActiveSetMsg& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        PackScalarLE(out, m.loadout); // u8
+        PackScalarLE(out, m.set);     // u8
     }
 
 } // namespace RiftHandler::C2S

@@ -337,6 +337,67 @@
                 return out; // use pack shim file instead
             }
         };
+
+        // =================== Inventory / Bag / Equip ===================
+
+// ---- add to each new C2S struct in c2s_messages.hpp ----
+        struct MoveGridMsg {
+            uint32_t from{ 0 }; int32_t to{ 0 };
+            static MoveGridMsg Unpack(const uint8_t* data, size_t n) {
+                StreamReader r(data, n); MoveGridMsg m{};
+                m.from = r.read<uint32_t>(); m.to = r.read<int32_t>(); return m;
+            }
+        };
+
+        struct EquipArmorMsg {
+            uint8_t slot{ 0 }; uint16_t playerLevel{ 1 }; uint64_t iid{ 0 };
+            static EquipArmorMsg Unpack(const uint8_t* d, size_t n) {
+                StreamReader r(d, n); EquipArmorMsg m{};
+                m.slot = r.read<uint8_t>(); m.playerLevel = r.read<uint16_t>(); m.iid = r.read<uint64_t>(); return m;
+            }
+        };
+
+        struct UnequipArmorMsg {
+            uint8_t slot{ 0 }; uint8_t toGridHasValue{ 0 }; uint32_t toGrid{ 0 };
+            static UnequipArmorMsg Unpack(const uint8_t* d, size_t n) {
+                StreamReader r(d, n); UnequipArmorMsg m{};
+                m.slot = r.read<uint8_t>(); m.toGridHasValue = r.read<uint8_t>(); m.toGrid = r.read<uint32_t>(); return m;
+            }
+        };
+
+        struct EquipWeaponMsg {
+            uint8_t loadout{ 0 }, set{ 0 }, hand{ 0 }; uint16_t playerLevel{ 1 }; uint64_t iid{ 0 };
+            static EquipWeaponMsg Unpack(const uint8_t* d, size_t n) {
+                StreamReader r(d, n); EquipWeaponMsg m{};
+                m.loadout = r.read<uint8_t>(); m.set = r.read<uint8_t>(); m.hand = r.read<uint8_t>();
+                m.playerLevel = r.read<uint16_t>(); m.iid = r.read<uint64_t>(); return m;
+            }
+        };
+
+        struct UnequipWeaponMsg {
+            uint8_t loadout{ 0 }, set{ 0 }, hand{ 0 }, toGridHasValue{ 0 }; uint32_t toGrid{ 0 };
+            static UnequipWeaponMsg Unpack(const uint8_t* d, size_t n) {
+                StreamReader r(d, n); UnequipWeaponMsg m{};
+                m.loadout = r.read<uint8_t>(); m.set = r.read<uint8_t>(); m.hand = r.read<uint8_t>();
+                m.toGridHasValue = r.read<uint8_t>(); m.toGrid = r.read<uint32_t>(); return m;
+            }
+        };
+
+        struct ResizeGridMsg {
+            uint8_t newCap{ 32 };
+            static ResizeGridMsg Unpack(const uint8_t* d, size_t n) {
+                StreamReader r(d, n); ResizeGridMsg m{}; m.newCap = r.read<uint8_t>(); return m;
+            }
+        };
+
+        struct SetActiveSetMsg {
+            uint8_t loadout{ 0 }, set{ 0 };
+            static SetActiveSetMsg Unpack(const uint8_t* d, size_t n) {
+                StreamReader r(d, n); SetActiveSetMsg m{}; m.loadout = r.read<uint8_t>(); m.set = r.read<uint8_t>(); return m;
+            }
+        };
+
+
     #pragma pack(pop)
 
     } // namespace RiftHandler::C2S

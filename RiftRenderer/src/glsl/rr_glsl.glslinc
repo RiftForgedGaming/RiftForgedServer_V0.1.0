@@ -1,0 +1,34 @@
+// rr_glsl.glslinc — include from .vert/.frag *after* #version
+#ifndef RR_GLSL_COMMON_INCLUDED
+#define RR_GLSL_COMMON_INCLUDED
+
+// UBOs (GLSL only). Caller must be 450 core or enable ARB_shading_language_420pack.
+#ifdef GL_core_profile
+
+layout(std140, binding = 0) uniform PerFrame {
+    mat4 M_view;
+    mat4 M_proj;
+    mat4 M_viewProj;
+    vec4 CameraPos_ws; // xyz + 1
+};
+
+layout(std140, binding = 1) uniform PerObject {
+    mat4 M_obj;
+    mat4 M_objIT;   // normal matrix (upper-left 3x3 valid)
+};
+
+layout(std140, binding = 2) uniform PerMaterial {
+    vec4 BaseColor;
+    float Roughness; float Metallic; float Emissive; float _pad;
+};
+
+#endif // GL_core_profile
+
+// Canonical attribute locations (must match C++ mapping)
+#define RR_ATTR_POSITION0     0
+#define RR_ATTR_NORMAL0       1
+#define RR_ATTR_TEXCOORD0     2
+#define RR_ATTR_BLENDINDICES0 3
+#define RR_ATTR_BLENDWEIGHT0  4
+
+#endif // RR_GLSL_COMMON_INCLUDED

@@ -132,9 +132,10 @@
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifthandler\;C:\users\brinn\riftforged\riftstate\include\RiftState;C:\users\brinn\riftforged\RiftPhys\include;C:\users\brinn\riftforged\;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;C:\users\brinn\riftforged\riftstate;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifthandler\;C:\users\brinn\riftforged\riftstate;C:\users\brinn\riftforged\RiftPhys;C:\users\brinn\riftforged\;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;c:\users\brinn\riftforged\riftapi;C:\users\brinn\riftforged\riftutilities;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -144,9 +145,13 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
-    <ClInclude Include="include\RiftAbilities\AbilityCommon.hpp" />
-    <ClInclude Include="include\RiftAbilities\AbilityIds.hpp" />
+    <ClInclude Include="include\RiftAbilities\AbilityBundle.hpp" />
+    <ClInclude Include="include\RiftAbilities\AbilityLoader.hpp" />
+    <ClInclude Include="include\RiftAbilities\AbilityData.hpp" />
+    <ClInclude Include="include\RiftAbilities\AbilityRuntime.hpp" />
+    <ClInclude Include="include\RiftAbilities\DamageTypes.hpp" />
     <ClInclude Include="include\RiftAbilities\RiftAbilities.hpp" />
+    <ClInclude Include="include\RiftAbilities\RiftAbilitiesHooks.hpp" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="src\core\basic\BasicAttack.hpp" />
     <ClInclude Include="src\core\player\riftstep\riftstep.hpp" />
@@ -154,6 +159,7 @@
     <ClInclude Include="src\core\player\solar\L3_Sunscorch\Sunscorch.hpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="include\RiftAbilities\AbilityRuntime.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Create</PrecompiledHeader>
@@ -164,6 +170,7 @@
     <ClCompile Include="src\core\player\riftstep\riftstep.cpp" />
     <ClCompile Include="src\core\player\solar\L1_Solar_Burst\SolarBurst.cpp" />
     <ClCompile Include="src\core\player\solar\L3_Sunscorch\Sunscorch.cpp" />
+    <ClCompile Include="src\RiftAbilities\NativeAdapters.cpp" />
     <ClCompile Include="src\RiftAbilities\RiftAbilities.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

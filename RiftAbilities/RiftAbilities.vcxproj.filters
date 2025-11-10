@@ -72,13 +72,13 @@
     <ClInclude Include="pch.h">
       <Filter>pch_framework</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftAbilities\AbilityIds.hpp">
+    <ClInclude Include="include\RiftAbilities\AbilityData.hpp">
       <Filter>include\RiftAbilities</Filter>
     </ClInclude>
     <ClInclude Include="include\RiftAbilities\RiftAbilities.hpp">
       <Filter>include\RiftAbilities</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftAbilities\AbilityCommon.hpp">
+    <ClInclude Include="include\RiftAbilities\AbilityLoader.hpp">
       <Filter>include\RiftAbilities</Filter>
     </ClInclude>
     <ClInclude Include="src\core\player\riftstep\riftstep.hpp">
@@ -92,6 +92,18 @@
     </ClInclude>
     <ClInclude Include="src\core\basic\BasicAttack.hpp">
       <Filter>src\core\basic</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAbilities\AbilityRuntime.hpp">
+      <Filter>include\RiftAbilities</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAbilities\RiftAbilitiesHooks.hpp">
+      <Filter>include\RiftAbilities</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAbilities\AbilityBundle.hpp">
+      <Filter>include\RiftAbilities</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAbilities\DamageTypes.hpp">
+      <Filter>include\RiftAbilities</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -112,6 +124,12 @@
     </ClCompile>
     <ClCompile Include="src\core\basic\BasicAttack.cpp">
       <Filter>src\core\basic</Filter>
+    </ClCompile>
+    <ClCompile Include="include\RiftAbilities\AbilityRuntime.cpp">
+      <Filter>include\RiftAbilities</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RiftAbilities\NativeAdapters.cpp">
+      <Filter>src\RiftAbilities</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

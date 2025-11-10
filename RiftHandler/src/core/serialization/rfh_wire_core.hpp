@@ -66,6 +66,9 @@ namespace RiftHandler::Wire {
         C2S_UseInteract = 1014,
         C2S_RequestInventory = 0x1801,
         C2S_SwapActiveSet = 0x1802,
+        S2C_InventoryGridResized = 0x2803,
+        S2C_InventoryDelta = 0x2804,
+
         // rfh_wire_core.hpp  (enum class Kind : uint16_t)
         C2S_SetActiveLoadout = 0x1803,
         C2S_ClientHello = 0x1804,
@@ -74,7 +77,16 @@ namespace RiftHandler::Wire {
         C2S_LoginCredentials = 1100,  // encrypted; email+password (+clientVersion, channel, platform)
         C2S_RedeemKey = 1101,  // encrypted; code (optional step if no access)
         C2S_SessionResume = 1102,  // encrypted; 16B session guid (launcher reconnect)
-        C2S_ChatSend = 0x1900
+        C2S_ChatSend = 0x1900,
+        // add near other 0x180x kinds
+        C2S_MoveGrid = 0x1804,
+        C2S_EquipArmor = 0x1805,
+        C2S_UnequipArmor = 0x1806,
+        C2S_EquipWeapon = 0x1807,
+        C2S_UnequipWeapon = 0x1808,
+        C2S_ResizeGrid = 0x1809,
+        C2S_SetActiveSet = 0x180A,
+
     };
 
     struct Header {

@@ -239,5 +239,8 @@
     <ClCompile Include="src\abi\riftnet_abi.cpp">
       <Filter>src\abi</Filter>
     </ClCompile>
+    <ClCompile Include="include\RiftNet\RiftNet_Impl.cpp">
+      <Filter>RiftNet\include\RiftNet</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

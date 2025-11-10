@@ -130,7 +130,8 @@ namespace RiftHandler::Shared {
         Global = 1,   // world
         Party = 2,   // group/party
         Whisper = 3,   // direct player
-        System = 4    // server/system broadcast
+        Guild = 4,
+        System = 5    // server/system broadcast
     };
 
     struct SenderInfo {

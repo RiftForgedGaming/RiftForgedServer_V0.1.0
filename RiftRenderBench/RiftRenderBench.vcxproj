@@ -116,7 +116,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>RR_BUILD;RR_STATIC;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftRenderer\include\RiftRenderer;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftRenderer\include\RiftRenderer;c:\users\brinn\riftforged\riftanimations;C:\Users\brinn\Source Builds\ozz-animation\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
@@ -124,8 +124,8 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>RiftRenderer.lib;d3d11.lib;dxgi.lib;d3dcompiler.lib;shell32.lib;user32.lib;gdi32.lib;dxguid.lib;Ole32.Lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\release;C:\Users\brinn\Source Builds\ozz-animation\build\src\animation\runtime\Release;C:\Users\brinn\Source Builds\ozz-animation\build\src\base\Release;C:\Users\brinn\Source Builds\ozz-animation\build\src\geometry\runtime\Release;C:\Users\brinn\Source Builds\ozz-animation\build\src\options\Release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>RiftRenderer.lib;d3d11.lib;dxgi.lib;d3dcompiler.lib;shell32.lib;user32.lib;gdi32.lib;dxguid.lib;Ole32.Lib;ozz_options_r.lib;ozz_geometry_r.lib;ozz_base_r.lib;ozz_animation_r.lib;RiftAnimations.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>

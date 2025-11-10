@@ -6,7 +6,7 @@
 #include "include/RiftAPI/RiftAPI.hpp"
 
 #include "include/RiftState/RiftState.hpp"
-#include "RiftPhys/RiftPhysAPI.hpp"
+#include "include/RiftPhys/RiftPhysAPI.hpp"
 
 #include <algorithm>
 #include <cmath>

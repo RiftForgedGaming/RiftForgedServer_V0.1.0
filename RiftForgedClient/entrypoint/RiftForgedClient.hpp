@@ -1,6 +1,8 @@
 ﻿// RiftForgedClient.hpp
 // Public declarations & knobs for RiftForgedClient3D (SDL2 + bgfx + RWire)
 // Save as: RiftForgedClient.hpp
+#define BX_CONFIG_DEBUG 0
+#include <bx/bx.h>
 
 #pragma once
 

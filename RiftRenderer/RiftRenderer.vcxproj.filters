@@ -28,6 +28,9 @@
     <Filter Include="src\gltf">
       <UniqueIdentifier>{99530c8f-6e3d-461c-9d5b-699848dc1f78}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\glsl">
+      <UniqueIdentifier>{ab0d4791-c3a0-4c94-8d48-2cc940aa764b}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">
@@ -78,6 +81,12 @@
     <ClInclude Include="include\RiftRenderer\rr_gltf.hpp">
       <Filter>include\RiftRenderer</Filter>
     </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_backend_gl.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_dx11.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -119,5 +128,16 @@
     <ClCompile Include="src\d3d11\D3D11_Backend.cpp">
       <Filter>src\d3d11</Filter>
     </ClCompile>
+    <ClCompile Include="src\glsl\rr_glsl.glslinc">
+      <Filter>src\glsl</Filter>
+    </ClCompile>
+    <ClCompile Include="src\rr_dx11.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="src\glsl\example_glsl.vert">
+      <Filter>src\glsl</Filter>
+    </None>
   </ItemGroup>
 </Project>

@@ -4,17 +4,15 @@
 
 namespace rr {
 
-    struct InputElement {
-        const char* semantic; uint32_t semanticIndex; Format format; uint32_t slot; uint32_t alignedByteOffset; bool perInstance = false; uint32_t stepRate = 0;
-    };
     struct InputLayoutDesc { const InputElement* elements; uint32_t count; }; // Optional; if null, reflect from VS
 
     class Shader;
 
     struct PipelineDesc {
-        Shader* vs = nullptr; Shader* ps = nullptr;
-        const InputLayoutDesc* input = nullptr; // null -> reflect from vs
-        bool depthTest = true, depthWrite = true;
+        Shader* vs = nullptr;
+        Shader* ps = nullptr;
+        const InputElement* input = nullptr;  // explicit IL (preferred)
+        uint32_t            inputCount = 0;   // NEW
         Topology topology = Topology::Triangles;
     };
 

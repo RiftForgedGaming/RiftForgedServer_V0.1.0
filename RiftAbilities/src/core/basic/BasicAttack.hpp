@@ -1,8 +1,8 @@
 // BasicAttack.hpp — Basic melee attack ability
 #pragma once
 #include <cstdint>
-#include "RiftState.hpp"                          // RF::RiftState, RF::Transform, RF::EntityID
-#include "RiftPhys/RiftPhysAPI.hpp"               // RFPhys::World
+#include "include/RiftState/RiftState.hpp"
+#include "include/RiftPhys/RiftPhysAPI.hpp"               // RFPhys::World
 #include "src/core/common_types/common_types.hpp" // ::RiftHandler::Shared::Vec3
 
 namespace RiftAbilities::Player::Combat::BasicAttack {

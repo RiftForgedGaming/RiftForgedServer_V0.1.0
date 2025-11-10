@@ -791,4 +791,28 @@ namespace RiftHandler::S2C {
         std::string name;        // utf-8, reasonable length (<64)
         uint8_t flags{ 0 };        // bit0=remove (when set, ignore `name`)
     };
+    // after InventoryRow/S2C_InventorySummary
+
+// Notify client to rebuild bag grid to new capacity
+    struct S2C_InventoryGridResized {
+        uint8_t newCapacity{ 32 };
+        void Pack(std::vector<uint8_t>& out) const {
+            Wire::PackScalarLE(out, newCapacity);
+        }
+        bool Unpack(const uint8_t* d, size_t& off, size_t max) {
+            return Wire::UnpackScalarLE(d, off, max, newCapacity);
+        }
+    };
+
+    // A small “delta of rows” packet (bag/armor/weapon changes)
+    struct S2C_InventoryDelta {
+        std::vector<InventoryRow> rows;
+        void Pack(std::vector<uint8_t>& out) const {
+            Wire::PackVectorLE(out, rows);
+        }
+        bool Unpack(const uint8_t* d, size_t& off, size_t max) {
+            return Wire::UnpackVectorLE(d, off, max, rows);
+        }
+    };
+
 } // namespace RiftHandler::S2C

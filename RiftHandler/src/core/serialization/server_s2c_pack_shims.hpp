@@ -43,6 +43,12 @@ namespace RiftHandler::Wire {
     template<> struct ToKind<::RiftHandler::S2C::S2C_NameplateUpdate> {
         static constexpr Kind value = Kind::S2C_NameplateUpdate;
     };
+    template<> struct ToKind<::RiftHandler::S2C::S2C_InventoryGridResized> { static constexpr Kind value = Kind::S2C_InventoryGridResized; };
+    template<> struct ToKind<::RiftHandler::S2C::S2C_InventoryDelta> { static constexpr Kind value = Kind::S2C_InventoryDelta; };
+    // ...existing ToKind specializations...
+    template<> struct ToKind<::RiftHandler::S2C::S2C_ChatMessage> {
+        static constexpr Kind value = Kind::S2C_ChatMessage;
+    };
 
     // ---- Tiny helpers for quantized net types ----
     inline void PackQPos3(std::vector<uint8_t>& out, const ::RiftHandler::S2C::QPos3& p) {
@@ -290,6 +296,43 @@ namespace RiftHandler::S2C {
         PackScalarLE(out, m.entity_id);   // u64
         PackStr16(out, bounded);          // u16 + bytes
         PackScalarLE(out, m.flags);       // u8
+    }
+    // --- Inventory Grid resized (tiny UI hint)
+    inline void PackBody(std::vector<uint8_t>& out, const S2C_InventoryGridResized& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        PackScalarLE(out, m.newCapacity);   // u8
+    }
+
+    // --- Inventory delta (one-or-more rows)
+    inline void PackBody(std::vector<uint8_t>& out, const S2C_InventoryDelta& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        // count
+        PackScalarLE(out, static_cast<uint32_t>(m.rows.size()));
+        // rows
+        for (const auto& r : m.rows) {
+            PackBody(out, r); // reuses PackBody(InventoryRow)
+        }
+    }
+    inline void PackBody(std::vector<uint8_t>& out, const S2C_ChatMessage& m) {
+        using ::RiftHandler::Wire::PackScalarLE;
+        using ::RiftHandler::Wire::PackEnumLE;
+
+        // Bound text length (just in case we didn't already)
+        const size_t kMaxText = 256;
+        const std::string text = (m.text.size() > kMaxText) ? m.text.substr(0, kMaxText) : m.text;
+
+        PackScalarLE(out, m.server_tick);     // u32
+        PackEnumLE(out, m.channel);           // u8 (Shared::Channel)
+        PackScalarLE(out, m.from_user);       // u64
+        PackScalarLE(out, m.from_char);       // u64
+        PackScalarLE(out, m.from_entity);     // u64
+        PackScalarLE(out, m.to_user);         // u64
+        PackScalarLE(out, m.to_char);         // u64
+
+        // str16 helper (already present in this file)
+        PackStr16(out, text);
+
+        PackScalarLE(out, m.flags);           // u8
     }
 
 } // namespace RiftHandler::S2C

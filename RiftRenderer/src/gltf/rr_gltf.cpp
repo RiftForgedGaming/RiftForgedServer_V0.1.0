@@ -24,34 +24,48 @@ namespace rr {
 
     // ====================== row-major math helpers ======================
 
+    // --- column-major math (4x4) ----------------------------------------------
+
     static inline void MatIdentity(std::array<float, 16>& M) {
         M = { 1,0,0,0,
-             0,1,0,0,
-             0,0,1,0,
-             0,0,0,1 };
+              0,1,0,0,
+              0,0,1,0,
+              0,0,0,1 };
     }
 
-    static inline void MatMul(const std::array<float, 16>& A, const std::array<float, 16>& B, std::array<float, 16>& O) {
-        // O = A * B (row-major)
-        O[0] = A[0] * B[0] + A[1] * B[4] + A[2] * B[8] + A[3] * B[12];
-        O[1] = A[0] * B[1] + A[1] * B[5] + A[2] * B[9] + A[3] * B[13];
-        O[2] = A[0] * B[2] + A[1] * B[6] + A[2] * B[10] + A[3] * B[14];
-        O[3] = A[0] * B[3] + A[1] * B[7] + A[2] * B[11] + A[3] * B[15];
+    // O = A * B  (column-major)
+    static inline void MatMul(const std::array<float, 16>& A,
+        const std::array<float, 16>& B,
+        std::array<float, 16>& O)
+    {
+        // Column-wise multiply. For each column c in B, O.col(c) = A * B.col(c)
+        for (int c = 0; c < 4; ++c) {
+            const int bc = 4 * c;
+            O[0 + bc] = A[0] * B[0 + bc] + A[4] * B[1 + bc] + A[8] * B[2 + bc] + A[12] * B[3 + bc];
+            O[1 + bc] = A[1] * B[0 + bc] + A[5] * B[1 + bc] + A[9] * B[2 + bc] + A[13] * B[3 + bc];
+            O[2 + bc] = A[2] * B[0 + bc] + A[6] * B[1 + bc] + A[10] * B[2 + bc] + A[14] * B[3 + bc];
+            O[3 + bc] = A[3] * B[0 + bc] + A[7] * B[1 + bc] + A[11] * B[2 + bc] + A[15] * B[3 + bc];
+        }
+    }
 
-        O[4] = A[4] * B[0] + A[5] * B[4] + A[6] * B[8] + A[7] * B[12];
-        O[5] = A[4] * B[1] + A[5] * B[5] + A[6] * B[9] + A[7] * B[13];
-        O[6] = A[4] * B[2] + A[5] * B[6] + A[6] * B[10] + A[7] * B[14];
-        O[7] = A[4] * B[3] + A[5] * B[7] + A[6] * B[11] + A[7] * B[15];
+    // Build TRS (column-major). R is quaternion (x,y,z,w); translation in 4th column.
+    static inline void TRS(const std::array<float, 3>& T,
+        const std::array<float, 4>& R, // x,y,z,w
+        const std::array<float, 3>& S,
+        std::array<float, 16>& M)
+    {
+        const float x = R[0], y = R[1], z = R[2], w = R[3];
+        const float xx = x * x, yy = y * y, zz = z * z;
+        const float xy = x * y, xz = x * z, yz = y * z;
+        const float wx = w * x, wy = w * y, wz = w * z;
 
-        O[8] = A[8] * B[0] + A[9] * B[4] + A[10] * B[8] + A[11] * B[12];
-        O[9] = A[8] * B[1] + A[9] * B[5] + A[10] * B[9] + A[11] * B[13];
-        O[10] = A[8] * B[2] + A[9] * B[6] + A[10] * B[10] + A[11] * B[14];
-        O[11] = A[8] * B[3] + A[9] * B[7] + A[10] * B[11] + A[11] * B[15];
+        const float sx = S[0], sy = S[1], sz = S[2];
 
-        O[12] = A[12] * B[0] + A[13] * B[4] + A[14] * B[8] + A[15] * B[12];
-        O[13] = A[12] * B[1] + A[13] * B[5] + A[14] * B[9] + A[15] * B[13];
-        O[14] = A[12] * B[2] + A[13] * B[6] + A[14] * B[10] + A[15] * B[14];
-        O[15] = A[12] * B[3] + A[13] * B[7] + A[14] * B[11] + A[15] * B[15];
+        // 3x3 rotation * scale, written in column-major slots
+        M[0] = (1 - 2 * (yy + zz)) * sx;  M[4] = (2 * (xy + wz)) * sy;  M[8] = (2 * (xz - wy)) * sz;  M[12] = T[0];
+        M[1] = (2 * (xy - wz)) * sx;      M[5] = (1 - 2 * (xx + zz)) * sy;  M[9] = (2 * (yz + wx)) * sz;  M[13] = T[1];
+        M[2] = (2 * (xz + wy)) * sx;      M[6] = (2 * (yz - wx)) * sy;  M[10] = (1 - 2 * (xx + yy)) * sz;  M[14] = T[2];
+        M[3] = 0;                       M[7] = 0;                    M[11] = 0;                      M[15] = 1;
     }
 
     static inline void QuatNormalize(std::array<float, 4>& q) {
@@ -81,25 +95,6 @@ namespace rr {
         out[2] = k0 * az + k1 * bb[2];
         out[3] = k0 * aw + k1 * bb[3];
         QuatNormalize(out);
-    }
-
-    static inline void TRS(const std::array<float, 3>& T,
-        const std::array<float, 4>& R,   // x,y,z,w
-        const std::array<float, 3>& S,
-        std::array<float, 16>& M)
-    {
-        // Row-major: M = T * R * S
-        float x = R[0], y = R[1], z = R[2], w = R[3];
-        float xx = x * x, yy = y * y, zz = z * z;
-        float xy = x * y, xz = x * z, yz = y * z;
-        float wx = w * x, wy = w * y, wz = w * z;
-
-        float sx = S[0], sy = S[1], sz = S[2];
-
-        M[0] = (1 - 2 * (yy + zz)) * sx; M[1] = (2 * (xy - wz)) * sx;   M[2] = (2 * (xz + wy)) * sx;   M[3] = 0;
-        M[4] = (2 * (xy + wz)) * sy; M[5] = (1 - 2 * (xx + zz)) * sy;   M[6] = (2 * (yz - wx)) * sy;   M[7] = 0;
-        M[8] = (2 * (xz - wy)) * sz; M[9] = (2 * (yz + wx)) * sz;   M[10] = (1 - 2 * (xx + yy)) * sz;   M[11] = 0;
-        M[12] = T[0];             M[13] = T[1];               M[14] = T[2];               M[15] = 1;
     }
 
     static inline void Lerp3(const std::array<float, 3>& a, const std::array<float, 3>& b, float t, std::array<float, 3>& o) {
@@ -254,22 +249,17 @@ namespace rr {
         for (int n = 0; n < nodeCount; n++) if (data->nodes[n].parent)
             out.skin.nodeParent[n] = (int)(data->nodes[n].parent - data->nodes);
 
-        // inverseBindMatrices col-major -> store row-major
+        // inverseBindMatrices: glTF stores column-major. Keep as-is (no transpose).
         out.skin.invBind.resize(jc);
         if (skin->inverse_bind_matrices && skin->inverse_bind_matrices->count >= jc) {
-            for (size_t j = 0; j < jc; j++) {
+            for (size_t j = 0; j < jc; ++j) {
                 float cm[16] = { 0 };
                 cgltf_accessor_read_float(skin->inverse_bind_matrices, j, cm, 16);
-                out.skin.invBind[j] = {
-                    cm[0], cm[4], cm[8],  cm[12],
-                    cm[1], cm[5], cm[9],  cm[13],
-                    cm[2], cm[6], cm[10], cm[14],
-                    cm[3], cm[7], cm[11], cm[15]
-                };
+                std::copy(cm, cm + 16, out.skin.invBind[j].begin());
             }
         }
         else {
-            for (size_t j = 0; j < jc; j++) MatIdentity(out.skin.invBind[j]);
+            for (size_t j = 0; j < jc; ++j) MatIdentity(out.skin.invBind[j]);
         }
 
         // animation (optional)
@@ -383,6 +373,7 @@ namespace rr {
             if (parent >= 0) MatMul(p.global[parent], p.local[n], p.global[n]);
             else             p.global[n] = p.local[n];
         }
+
     }
 
     void BuildPaletteB2(const GLTFScene& sc, const Pose& p, std::vector<std::array<float, 16>>& palette) {

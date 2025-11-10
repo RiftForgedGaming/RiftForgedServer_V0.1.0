@@ -30,13 +30,16 @@
     <ClInclude Include="pch.h">
       <Filter>pch_framework</Filter>
     </ClInclude>
+    <ClInclude Include="include\RiftCombat\RiftCombat.hpp">
+      <Filter>include\RiftCombat</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="RiftCombat.cpp">
-      <Filter>src</Filter>
-    </ClCompile>
     <ClCompile Include="pch.cpp">
       <Filter>pch_framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\RiftCombat.cpp">
+      <Filter>src\api</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

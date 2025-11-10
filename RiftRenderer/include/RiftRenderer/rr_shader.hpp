@@ -6,7 +6,14 @@
 namespace rr {
 
     struct ShaderDesc {
-        const void* bytecode = nullptr; size_t size = 0; ShaderStage stage = ShaderStage::VS;
+        //const void* bytecode = nullptr; size_t size = 0; ShaderStage stage = ShaderStage::VS;
+        const void* data = nullptr;
+        size_t      size = 0;
+        ShaderStage stage = ShaderStage::VS;
+        enum class ShaderLang : uint32_t { Bytecode, GLSL, HLSL, MSL };
+        ShaderLang  lang = ShaderLang::Bytecode;
+        const char* entry = "main";          // used by GLSL/HLSL/MSL
+        const char** defines = nullptr;      // optional null-terminated pairs
     };
 
     class RR_API Shader {

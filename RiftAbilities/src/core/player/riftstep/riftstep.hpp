@@ -1,6 +1,6 @@
 #pragma once
-#include "RiftState.hpp"
-#include "RiftPhys/RiftPhysAPI.hpp"
+#include "include/RiftState/RiftState.hpp"
+#include "include/RiftPhys/RiftPhysAPI.hpp"
 #include "src/core/common_types/common_types.hpp" // ::RiftHandler::Shared::Vec3
 
 namespace RiftAbilities::Player::Riftstep {

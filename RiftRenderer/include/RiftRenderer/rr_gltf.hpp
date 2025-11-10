@@ -20,7 +20,7 @@ namespace rr {
         std::vector<GLTFMeshPart> parts;
     };
 
-    // Skinning info (node indices, inverse bind matrices, hierarchy parents)
+    // Skinning info (node indices, inverse bind matrices (column-major), hierarchy parents)
     struct GLTFSkin {
         std::vector<int> joints;                      // node index per joint
         std::vector<std::array<float, 16>> invBind;    // row-major inverse bind per joint
@@ -51,7 +51,7 @@ namespace rr {
     // ---------- CPU pose used to build palette ----------
 
     struct  Pose {
-        // local/global row-major matrices per node in the scene graph (size = skin.nodeParent.size())
+        // local/global column-major matrices per node in the scene graph (size = skin.nodeParent.size())
         std::vector<std::array<float, 16>> local;
         std::vector<std::array<float, 16>> global;
     };
@@ -71,7 +71,7 @@ namespace rr {
     // Compute 'pose.global' from 'pose.local' using the hierarchy in sc.skin.nodeParent.
     void ComputeGlobals(const GLTFSkin& skin, Pose& p);
 
-    // Build the skinning palette as (boneWorld * inverseBindPose) per joint (row-major).
+    // Build the skinning palette as (boneWorld * inverseBindPose) per joint (column-major).
     void BuildPaletteB2(const GLTFScene& sc, const Pose& p, std::vector<std::array<float, 16>>& palette);
 
     // Optional: row-major 4x4 matrix multiply (out = A * B)

@@ -88,6 +88,7 @@ namespace RF {
         }
         using DespawnCallback = std::function<void(EntityID)>;
         void set_on_despawn(DespawnCallback cb);
+        bool set_health_will(EntityID id, int32_t newHealth, int32_t newWill);
 
     private:
         void enumerate_entities(const std::function<void(EntityID)>& fn);

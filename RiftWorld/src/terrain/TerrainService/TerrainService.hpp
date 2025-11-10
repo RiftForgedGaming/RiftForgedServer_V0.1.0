@@ -7,7 +7,7 @@
 
 // ---- Forward decls (Bullet) ----
 class btHeightfieldTerrainShape;
-class btDefaultMotionState;
+struct btDefaultMotionState;
 class btRigidBody;
 class btDiscreteDynamicsWorld;
 
