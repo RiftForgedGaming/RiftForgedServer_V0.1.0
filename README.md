@@ -1,9 +1,9 @@
 SOFTWARE LICENSE AGREEMENT  
 for RIFTFORGED (Server & Client)  
 Version 1.0  
-Effective as of: [_____ / _____ / 20__]  
+Effective as of:  November  12th  2025
 
-THIS AGREEMENT (the “Agreement”) is made between [Your Legal Entity Name], a [State/Province] [corporation/LLC/…] (“Licensor”), and the individual or entity that installs, accesses or uses the software (“Licensee”).  
+THIS AGREEMENT (the “Agreement”) is made between RiftForged Development Corp, a Ontario, Canada corporation (“Licensor”), and the individual or entity that installs, accesses or uses the software (“Licensee”).  
 
 BY INSTALLING, COPYING, OR OTHERWISE USING THE SOFTWARE, THE LICENSEE ACKNOWLEDGES THAT THEY HAVE READ THIS AGREEMENT, UNDERSTAND IT, AND AGREE TO BE BOUND BY ITS TERMS.
 
