@@ -97,6 +97,22 @@ StyleCopReport.xml
 *.pidb
 *.svclog
 *.scc
+# Ignore heavy binaries and proprietary data
+*.rpak
+*.pak
+*.bin
+*.dds
+*.png
+*.jpg
+*.fbx
+*.glb
+*.wav
+*.mp3
+*.ttf
+/build
+/dist
+/obj
+*.zip
 
 # Chutzpah Test files
 _Chutzpah*
