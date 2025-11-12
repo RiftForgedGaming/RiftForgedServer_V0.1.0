@@ -116,14 +116,25 @@ static inline void mtxRotateY(float out[16], float angle) {
     out[0] = c; out[2] = s;
     out[8] = -s; out[10] = c;
 }
+// Corrected Row-Major mtxMul
 static inline void mtxMul(float out[16], const float A[16], const float B[16]) {
     float r[16];
-    for (int c = 0; c < 4; ++c)
-        for (int r0 = 0; r0 < 4; ++r0)
-            r[c * 4 + r0] = A[0 * 4 + r0] * B[c * 4 + 0] + A[1 * 4 + r0] * B[c * 4 + 1] + A[2 * 4 + r0] * B[c * 4 + 2] + A[3 * 4 + r0] * B[c * 4 + 3];
+    for (int i_row = 0; i_row < 4; ++i_row) {
+        for (int i_col = 0; i_col < 4; ++i_col) {
+            // New value for out[row][col]
+            float sum = 0.0f;
+            // Dot product of A's row and B's column
+            for (int k = 0; k < 4; ++k) {
+                // A[row][k] * B[k][col]
+                sum += A[i_row * 4 + k] * B[k * 4 + i_col];
+            }
+            r[i_row * 4 + i_col] = sum;
+        }
+    }
     std::memcpy(out, r, sizeof(r));
 }
-
+static constexpr float kCameraNear = 0.1f;
+static constexpr float kCameraFar = 6000.0f;
 // ======================= UI stubs (HUD/text/rects) =======================
 // These do nothing for now. Replace with your own DX11 immediate UI later.
 static inline uint32_t RGBA(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255) {
@@ -632,7 +643,8 @@ namespace simpledx {
     static ComPtr<ID3D11DepthStencilState> g_dssLessEqual, g_dssLess, g_dssSkyNoDepth;
     static DirectX::XMFLOAT4X4 g_lastVPRow{};
     static bool                        g_ready = false;
-
+    static Microsoft::WRL::ComPtr<ID3D11RasterizerState> g_rsCullNoneCCW, g_rsCullFrontCCW, g_rsCullBackCCW;
+    static Microsoft::WRL::ComPtr<ID3D11RasterizerState> g_rsWireNoneCCW; // debug
     // Very small HLSL (compiled at runtime)
     static const char* VS_TERRAIN_SRC = R"(
 cbuffer VSConstants : register(b0) { float4x4 mvp; }
@@ -737,8 +749,9 @@ float4 main(PSIn i) : SV_Target {
                 uint32_t v1 = v0 + 1;
                 uint32_t v2 = (z + 1) * VX + x;
                 uint32_t v3 = v2 + 1;
-                idx.push_back(v0); idx.push_back(v1); idx.push_back(v2);
-                idx.push_back(v1); idx.push_back(v3); idx.push_back(v2);
+                idx.push_back(v0); idx.push_back(v2); idx.push_back(v1);
+                idx.push_back(v1); idx.push_back(v2); idx.push_back(v3);
+
             }
         }
         g_terrainIndexCount = (UINT)idx.size();
@@ -762,23 +775,37 @@ float4 main(PSIn i) : SV_Target {
         dev->CreateBuffer(&bd, &init, g_vbSky.ReleaseAndGetAddressOf());
     }
 
-    // Create common states
     static void BuildStates(ID3D11Device* dev) {
-        D3D11_RASTERIZER_DESC rs{};
-        rs.FillMode = D3D11_FILL_SOLID;
-        rs.CullMode = D3D11_CULL_NONE;
-        dev->CreateRasterizerState(&rs, g_rsCullNone.ReleaseAndGetAddressOf());
-        rs.CullMode = D3D11_CULL_FRONT;
-        dev->CreateRasterizerState(&rs, g_rsCullFront.ReleaseAndGetAddressOf());
-        rs.CullMode = D3D11_CULL_BACK;
-        dev->CreateRasterizerState(&rs, g_rsCullBack.ReleaseAndGetAddressOf());
+        // CW = front (D3D default)
+        {
+            D3D11_RASTERIZER_DESC rs{};
+            rs.FillMode = D3D11_FILL_SOLID;
+            rs.FrontCounterClockwise = FALSE; // CW is front
+            rs.CullMode = D3D11_CULL_NONE;   dev->CreateRasterizerState(&rs, g_rsCullNone.ReleaseAndGetAddressOf());
+            rs.CullMode = D3D11_CULL_FRONT;  dev->CreateRasterizerState(&rs, g_rsCullFront.ReleaseAndGetAddressOf());
+            rs.CullMode = D3D11_CULL_BACK;   dev->CreateRasterizerState(&rs, g_rsCullBack.ReleaseAndGetAddressOf());
+        }
+        // CCW = front (typical for RH +Y-up content)
+        {
+            D3D11_RASTERIZER_DESC rs{};
+            rs.FillMode = D3D11_FILL_SOLID;
+            rs.FrontCounterClockwise = TRUE; // CCW is front
+            rs.CullMode = D3D11_CULL_NONE;   dev->CreateRasterizerState(&rs, g_rsCullNoneCCW.ReleaseAndGetAddressOf());
+            rs.CullMode = D3D11_CULL_FRONT;  dev->CreateRasterizerState(&rs, g_rsCullFrontCCW.ReleaseAndGetAddressOf());
+            rs.CullMode = D3D11_CULL_BACK;   dev->CreateRasterizerState(&rs, g_rsCullBackCCW.ReleaseAndGetAddressOf());
 
+            // wireframe (debug)
+            rs.FillMode = D3D11_FILL_WIREFRAME;
+            rs.CullMode = D3D11_CULL_NONE;
+            dev->CreateRasterizerState(&rs, g_rsWireNoneCCW.ReleaseAndGetAddressOf());
+        }
+
+        // depth states (keep yours)
         D3D11_DEPTH_STENCIL_DESC dss{};
         dss.DepthEnable = TRUE;
         dss.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
         dss.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
         dev->CreateDepthStencilState(&dss, g_dssLessEqual.ReleaseAndGetAddressOf());
-
         dss.DepthFunc = D3D11_COMPARISON_LESS;
         dev->CreateDepthStencilState(&dss, g_dssLess.ReleaseAndGetAddressOf());
 
@@ -788,6 +815,7 @@ float4 main(PSIn i) : SV_Target {
         sd.DepthFunc = D3D11_COMPARISON_ALWAYS;
         dev->CreateDepthStencilState(&sd, g_dssSkyNoDepth.ReleaseAndGetAddressOf());
     }
+
 
     // Compile tiny shaders + layouts + CB
     static std::wstring g_shaderDir = L".\\data\\shaders\\hlsl\\";
@@ -863,17 +891,18 @@ float4 main(PSIn i) : SV_Target {
 
 
     static void SetMVP(ID3D11DeviceContext* ctx,
-        const DirectX::XMFLOAT4X4& vpRow,
-        const DirectX::XMMATRIX& model = DirectX::XMMatrixIdentity()) {
+        const DirectX::XMFLOAT4X4& vpRow,      // holds P*V (row-major)
+        const DirectX::XMMATRIX& model = DirectX::XMMatrixIdentity())
+    {
         using namespace DirectX;
-        XMMATRIX VProw = XMLoadFloat4x4(&vpRow);
-        // Build row-major MVP as model * VP; then transpose to column-major for HLSL
-        XMMATRIX MVProw = XMMatrixMultiply(model, VProw);
-        XMFLOAT4X4 MVPcm;
-        XMStoreFloat4x4(&MVPcm, XMMatrixTranspose(MVProw));
-        VSConstants cb{ MVPcm };
+        const XMMATRIX PV_row = XMLoadFloat4x4(&vpRow);        // P*V
+        const XMMATRIX PVM_row = XMMatrixMultiply(PV_row, model); // (P*V)*M
+        DirectX::XMFLOAT4X4 PVM_cm;
+        XMStoreFloat4x4(&PVM_cm, XMMatrixTranspose(PVM_row));   // column-major for HLSL
+        VSConstants cb{ PVM_cm };
         ctx->UpdateSubresource(g_cbVS.Get(), 0, nullptr, &cb, 0, 0);
     }
+
 
     void DrawSky(ID3D11DeviceContext* ctx) {
         if (!g_vbSky) return;
@@ -1290,19 +1319,27 @@ int main(int argc, char** argv)
 
             // Row-major view/proj
             const XMMATRIX V = XMMatrixLookAtRH(eye, at, up);
-            const XMMATRIX P = XMMatrixPerspectiveFovRH(XMConvertToRadians(60.0f),
+            const XMMATRIX P = XMMatrixPerspectiveFovRH(
+                XMConvertToRadians(60.0f),
                 float(drawW) / float(drawH),
-                0.1f, 6000.0f);
+                kCameraNear,             // was 0.1f
+                kCameraFar               // was 6000.0f
+            );
+
 
             // Store row-major for simpledx:
-            XMMATRIX VP_row = XMMatrixMultiply(V, P);   // row-major pipeline: M*V*P is typical, here we keep VP separately
+            XMMATRIX VP_row = XMMatrixMultiply(V, P); // V_row * P_row
             XMStoreFloat4x4(&simpledx::g_lastVPRow, VP_row);
 
             // Store column-major for rr:
-            XMMATRIX VP_cm = XMMatrixTranspose(XMMatrixMultiply(P, V)); // column-major expects P*V
+            // --- FIX ---
+            // Transpose the VP_row matrix (V*P), which results in P_col * V_col
+            XMMATRIX VP_cm = XMMatrixTranspose(VP_row);
+            // --- END FIX ---
             DirectX::XMFLOAT4X4 VPcm;
             XMStoreFloat4x4(&VPcm, VP_cm);
             gRenderer.setViewProjCM(VPcm);
+
 
         }
 
@@ -1316,15 +1353,19 @@ int main(int argc, char** argv)
                 // --- SKY ---
                 // Use the row-major VP you stored (g_lastVPRow), and zero the translation in ROW 4.
                 DirectX::XMFLOAT4X4 skyVP = simpledx::g_lastVPRow;
-                skyVP._41 = 0.0f;  // tx
-                skyVP._42 = 0.0f;  // ty
-                skyVP._43 = 0.0f;  // tz
-                const float SKY_RADIUS = 1000.0f;
-                auto skyModel = DirectX::XMMatrixScaling(SKY_RADIUS, SKY_RADIUS, SKY_RADIUS);
-                simpledx::SetMVP(dxh.ctx, skyVP);
+                // Remove camera translation *and* fix the homogeneous term.
+                skyVP._41 = 0.0f;
+                skyVP._42 = 0.0f;
+                skyVP._43 = 0.0f;
+                skyVP._44 = 1.0f;
+                const float SKY_RADIUS = kCameraFar * 0.9f;   // e.g. 5400 if far=6000
+                DirectX::XMMATRIX skyModel = DirectX::XMMatrixScaling(SKY_RADIUS, SKY_RADIUS, SKY_RADIUS);
+                simpledx::SetMVP(dxh.ctx, skyVP, skyModel);
                 simpledx::DrawSky(dxh.ctx);
 
+
                 // --- TERRAIN ---
+                dxh.ctx->RSSetState(simpledx::g_rsCullBackCCW.Get()); // <- this is the important new line
                 simpledx::SetMVP(dxh.ctx, simpledx::g_lastVPRow);
                 simpledx::DrawTerrain(dxh.ctx);
             }
@@ -1343,20 +1384,36 @@ int main(int argc, char** argv)
             mtxScale(S, 0.5f, 1.0f, 0.5f);
             mtxRotateY(RY, t.yaw);
             mtxMul(M0, S, RY);
-            mtxTranslate(Tm, t.px, t.pz - 1.60f /*feet offset*/, t.py);
+            mtxTranslate(Tm, t.px, t.pz + 1.60f /*feet offset*/, t.py);
             mtxMul(M, M0, Tm);
 
-            std::array<float, 16> worldCM; std::memcpy(worldCM.data(), M, sizeof(M));
+            using namespace DirectX;
+            XMMATRIX world_row = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4*>(M));
+            XMMATRIX world_col = XMMatrixTranspose(world_row);
+
+            std::array<float, 16> worldCM;
+            XMStoreFloat4x4(reinterpret_cast<XMFLOAT4X4*>(worldCM.data()), world_col);
             gRenderer.drawSkinnedAtWorld(worldCM, mat, heroTex, /*identityGm=*/false);
         }
-        if (net.ents.empty()) {
+        if (net.ents.empty()) { // <--- ALSO APPLY THE FIX HERE
             float S[16], RY[16], Tm[16], M0[16], M[16];
             mtxScale(S, 0.5f, 1.0f, 0.5f);
             mtxRotateY(RY, 0.0f);
             mtxMul(M0, S, RY);
-            mtxTranslate(Tm, 0.0f, -1.60f, 0.0f);   // feet at y≈0
+            float gY = 0.0f;
+            SampleTerrainHeight(0.0f, 0.0f, gY);
+            mtxTranslate(Tm, 0.0f, gY + 1.60f, 0.0f);
             mtxMul(M, M0, Tm);
-            std::array<float, 16> worldCM; std::memcpy(worldCM.data(), M, sizeof(M));
+
+            // --- FIX (for the "no entities" case) ---
+            using namespace DirectX;
+            XMMATRIX world_row = XMLoadFloat4x4(reinterpret_cast<const XMFLOAT4X4*>(M));
+            XMMATRIX world_col = XMMatrixTranspose(world_row);
+
+            std::array<float, 16> worldCM;
+            XMStoreFloat4x4(reinterpret_cast<XMFLOAT4X4*>(worldCM.data()), world_col);
+            // --- END FIX ---
+
             gRenderer.drawSkinnedAtWorld(worldCM, mat, heroTex, /*identityGm=*/false);
         }
         // Minimal overlays (stubs)
