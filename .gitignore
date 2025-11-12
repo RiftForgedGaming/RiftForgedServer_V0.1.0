@@ -113,6 +113,9 @@ StyleCopReport.xml
 /x64/release/*.rpak
 /x64/release/terrains/*.raw
 /x64/release/terrains
+/RiftForgedClient/terrains
+/RiftSyncServer/terrains
+/RiftForgedServer/terrains
 /dist
 /obj
 *.zip
