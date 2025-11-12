@@ -109,7 +109,7 @@ StyleCopReport.xml
 *.wav
 *.mp3
 *.ttf
-/build
+/x64
 /dist
 /obj
 *.zip
