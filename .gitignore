@@ -98,6 +98,7 @@ StyleCopReport.xml
 *.svclog
 *.scc
 # Ignore heavy binaries and proprietary data
+*.raw
 *.rpak
 *.pak
 *.bin
@@ -109,7 +110,8 @@ StyleCopReport.xml
 *.wav
 *.mp3
 *.ttf
-/x64/*
+/x64/release/*.rpak
+/x64/release/terrains/*.raw
 /dist
 /obj
 *.zip
