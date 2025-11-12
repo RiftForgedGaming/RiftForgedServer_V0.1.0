@@ -1290,11 +1290,9 @@ int main(int argc, char** argv)
 
             // Row-major view/proj
             const XMMATRIX V = XMMatrixLookAtRH(eye, at, up);
-            const float kFar = 6000.0f;
-
             const XMMATRIX P = XMMatrixPerspectiveFovRH(XMConvertToRadians(60.0f),
                 float(drawW) / float(drawH),
-                0.1f, kFar);
+                0.1f, 6000.0f);
 
             // Store row-major for simpledx:
             XMMATRIX VP_row = XMMatrixMultiply(V, P);   // row-major pipeline: M*V*P is typical, here we keep VP separately
@@ -1318,11 +1316,12 @@ int main(int argc, char** argv)
                 // --- SKY ---
                 // Use the row-major VP you stored (g_lastVPRow), and zero the translation in ROW 4.
                 DirectX::XMFLOAT4X4 skyVP = simpledx::g_lastVPRow;
-                skyVP._41 = skyVP._42 = skyVP._43 = 0.0f;
-                const float SKY_RADIUS = kFar * 0.9f;    
-                DirectX::XMMATRIX skyModel = DirectX::XMMatrixScaling(SKY_RADIUS, SKY_RADIUS, SKY_RADIUS);
-
-                simpledx::SetMVP(dxh.ctx, skyVP, skyModel);            // <-- you were calling SetMVP without the model
+                skyVP._41 = 0.0f;  // tx
+                skyVP._42 = 0.0f;  // ty
+                skyVP._43 = 0.0f;  // tz
+                const float SKY_RADIUS = 1000.0f;
+                auto skyModel = DirectX::XMMatrixScaling(SKY_RADIUS, SKY_RADIUS, SKY_RADIUS);
+                simpledx::SetMVP(dxh.ctx, skyVP);
                 simpledx::DrawSky(dxh.ctx);
 
                 // --- TERRAIN ---
