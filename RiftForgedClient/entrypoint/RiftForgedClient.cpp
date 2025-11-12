@@ -2342,7 +2342,7 @@ int main(int argc, char** argv)
                 for (int j = 0; j < J; ++j) {
                     float M[16];
                     OzzToF16(bindGlobals[j], M);
-                    InvertF16(g_invBindF16[j].data(), M); // bx::mtxInverse writes to out
+                    //InvertF16(g_invBindF16[j].data(), M); // bx::mtxInverse writes to out
                 }
 
                 spdlog::info("[ozz] built invBindF16: {}", (int)g_invBindF16.size());

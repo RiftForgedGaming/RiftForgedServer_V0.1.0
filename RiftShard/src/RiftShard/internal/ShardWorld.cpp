@@ -4,6 +4,8 @@
 #include "../../../include/RiftShard/Config.hpp"
 #include <algorithm>
 #include <iostream>
+#include <btBulletDynamicsCommon.h>
+#include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
 
 // Needed for the scan helpers
 #include <filesystem>
@@ -31,11 +33,88 @@ static bool RaycastGroundZ(btDynamicsWorld* w, float x, float y, float& outZ) {
     outZ = (float)cb.m_hitPointWorld.getZ();
     return true;
 }
-
 static constexpr float kCapsuleRadius = 0.75f;
 static constexpr float kCapsuleCylH = 1.50f;
 static constexpr float kSpawnSkin = 0.10f;
 static inline  float  CapsuleCenterOff() { return 0.5f * kCapsuleCylH + kCapsuleRadius + kSpawnSkin; }
+// Sweep a Z-up capsule straight down at LOCAL (tile) X/Y to find a safe center-Z.
+// Returns true if we found a plausible ground Z; outCenterZ is the capsule center height.
+static bool SweepCapsuleDown(btDynamicsWorld* w, float x, float y, float& outCenterZ) {
+    if (!w) return false;
+
+    // Z-up capsule (Bullet has btCapsuleShapeZ for that)
+    btCapsuleShapeZ cap(kCapsuleRadius, kCapsuleCylH);
+    cap.setMargin(btScalar(0.0));
+
+    btTransform from, to;
+    from.setIdentity(); to.setIdentity();
+    from.setOrigin(btVector3(x, y, 1000.0));   // high above
+    to.setOrigin  (btVector3(x, y, -1000.0));  // far below
+
+    btCollisionWorld::ClosestConvexResultCallback cb(from.getOrigin(), to.getOrigin());
+    cb.m_collisionFilterMask = 0xFFFF; // be permissive; terrain should be StaticFilter anyway
+
+    w->convexSweepTest(static_cast<const btConvexShape*>(&cap), from, to, cb);
+
+    // Also do a raycast to statics; use it as tie-breaker on steep seams
+    float rayGroundZ = 0.0f;
+    const bool rayOk = RaycastGroundZ(w, x, y, rayGroundZ);
+
+    if (cb.hasHit()) {
+        const btScalar frac = cb.m_closestHitFraction;
+        const float sweepCenterZ =
+            (float)(from.getOrigin().getZ() + (to.getOrigin().getZ() - from.getOrigin().getZ()) * frac);
+
+        // Prefer ray if sweep looks off from heightfield by a noticeable delta
+        if (rayOk && std::fabs((rayGroundZ + CapsuleCenterOff()) - sweepCenterZ) > 1.0f) {
+            outCenterZ = rayGroundZ + CapsuleCenterOff();
+            return true;
+        }
+        // Otherwise nudge slightly above contact to avoid tiny interpenetrations
+        outCenterZ = sweepCenterZ + 0.02f;
+        return true;
+    }
+
+    if (rayOk) {
+        outCenterZ = rayGroundZ + CapsuleCenterOff();
+        return true;
+    }
+    return false;
+}
+
+// Snap a capsule's local Z in tile T to the heightfield using your existing helpers.
+static bool SnapCapsuleToHFLocal(rshard::ShardWorld::TileSim& T, btRigidBody* rb) {
+    if (!rb) return false;
+    btDynamicsWorld* w = T.world.raw();
+    if (!w) return false;
+
+    const btTransform tfLocal = rb->getWorldTransform(); // already LOCAL in T
+    const btVector3   pLocal = tfLocal.getOrigin();
+
+    float centerZ = 0.0f;
+    // SweepCapsuleDown expects LOCAL (tile space) X/Y.
+    if (SweepCapsuleDown(w, (float)pLocal.x(), (float)pLocal.y(), centerZ)) {
+        btTransform fix = tfLocal;
+        fix.setOrigin(btVector3(pLocal.x(), pLocal.y(), centerZ));
+        rb->setWorldTransform(fix);
+        rb->setInterpolationWorldTransform(fix);
+        rb->activate(true);
+        return true;
+    }
+    // Fallback to raycast if sweep fails (very steep edge cases)
+    float groundZ = 0.0f;
+    if (RaycastGroundZ(w, (float)pLocal.x(), (float)pLocal.y(), groundZ)) {
+        btTransform fix = tfLocal;
+        fix.setOrigin(btVector3(pLocal.x(), pLocal.y(), groundZ + CapsuleCenterOff()));
+        rb->setWorldTransform(fix);
+        rb->setInterpolationWorldTransform(fix);
+        rb->activate(true);
+        return true;
+    }
+    return false;
+}
+
+
 
 static bool SnapCapsuleToGround(btDynamicsWorld* w, btRigidBody* rb) {
     if (!w || !rb) return false;
@@ -151,7 +230,7 @@ namespace rshard {
 
     rshard::ShardWorld::TileSim& rshard::ShardWorld::ensureTileAtWorld(float wx, float wy) {
         int ix = 0, iz = 0;
-        SimGrid::ixiz(wx, wy, grid_.Cell, ix, iz);
+        ixiz_stable(wx, wy, grid_.Cell, ix, iz);
         return ensureTile(ix, iz);
     }
 
@@ -297,5 +376,61 @@ namespace rshard {
             fn(*kv.second);
         }
     }
+    
+    bool ShardWorld::maybeRebucketEntity(uint32_t eid) {
+        TileSim* T = tileOfEid(eid);
+        if (!T) return false;
+        btDynamicsWorld* w = T->world.raw();
+        btRigidBody* rb = findBody(eid);
+        if (!rb || !w) return false;
+
+        const btTransform tfLocal = rb->getWorldTransform();
+        const btVector3   pLocal = tfLocal.getOrigin();
+
+        const float safe = (float)grid_.Cell * 0.5f - grid_.Halo;
+        const bool outX = (pLocal.x() < -safe) || (pLocal.x() > safe);
+        const bool outY = (pLocal.y() < -safe) || (pLocal.y() > safe);
+        if (!outX && !outY) return false;
+
+        // WORLD position before rebase
+        const btVector3 pWorld = pLocal + T->anchor;
+
+        int ixNew = 0, izNew = 0;
+        ixiz_stable((float)pWorld.x(), (float)pWorld.y(), grid_.Cell, ixNew, izNew);
+        if (ixNew == T->ix && izNew == T->iz) return false;
+
+        TileSim& Tdst = ensureTile(ixNew, izNew);
+        btDynamicsWorld* wDst = Tdst.world.raw();
+
+        // Detach from source, rebase to destination LOCAL space
+        btTransform tfNew = tfLocal;
+        tfNew.setOrigin(pWorld - Tdst.anchor);
+
+        w->removeRigidBody(rb);
+        rb->setWorldTransform(tfNew);
+        rb->setInterpolationWorldTransform(tfNew);
+        rb->activate(true);
+        wDst->addRigidBody(rb, btBroadphaseProxy::DefaultFilter, btBroadphaseProxy::AllFilter);
+
+        // Update membership
+        T->entities.erase(eid);
+        Tdst.entities.insert(eid);
+        grid_.where[eid] = ((int64_t)ixNew << 32) ^ (uint32_t)izNew;
+
+        // === NEW: snap Z to destination heightfield to avoid mid-air seam pops ===
+        // Only for capsules / characters (optional filter)
+        if (btCollisionShape* sh = rb->getCollisionShape()) {
+            const int ty = sh->getShapeType();
+            if (ty == CAPSULE_SHAPE_PROXYTYPE /* || ty == CONVEX_SHAPE_PROXYTYPE */) {
+                (void)SnapCapsuleToHFLocal(Tdst, rb);
+            }
+        }
+        else {
+            (void)SnapCapsuleToHFLocal(Tdst, rb);
+        }
+
+        return true;
+    }
+
 
 } // namespace rshard

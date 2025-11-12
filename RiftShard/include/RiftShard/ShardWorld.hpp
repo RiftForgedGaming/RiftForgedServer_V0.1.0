@@ -33,7 +33,14 @@ namespace rshard {
             std::unordered_set<uint32_t> entities;
             bool active = false; // <— add this
         };
-        
+        static inline void ixiz_stable(float wx, float wy, float cell, int& ix, int& iz) {
+            constexpr float kEps = 1e-4f;
+            const float x = (wx >= 0.f) ? (wx - kEps) : (wx + kEps);
+            const float y = (wy >= 0.f) ? (wy - kEps) : (wy + kEps);
+            ix = (int)std::floor(x / cell);
+            iz = (int)std::floor(y / cell);
+        }
+        bool maybeRebucketEntity(uint32_t eid);
 
         struct SimGrid {
             float Cell = 512.f;

@@ -191,11 +191,15 @@ struct TileKey { int x{}, y{}; bool operator==(const TileKey& o)const { return x
 struct TileKeyHash { size_t operator()(const TileKey& k) const noexcept { return (size_t(uint32_t(k.x)) << 1) ^ size_t(uint32_t(k.y) * 0x9e3779b1u); } };
 
 struct TerrainCfg {
-    std::string root = "Terrains"; int res = 4096; float mps = 1.0f;
+    std::string root = "Terrains";
+    int   res = 4096;
+    float mps = 1.0f;
     std::string pattern = "hm_{x}_{y}.raw";
-    float heightRange = 100.0f; float heightOffset = 0.0f;
-    int stride = 16;
+    float heightRange = 1.0f;    // RAW32 is meters by default
+    float heightOffset = 0.0f;
+    int   stride = 16;
 };
+
 static bool try_getenv(const char* name, std::string& out) {
 #if defined(_WIN32)
     char* buf = nullptr; size_t len = 0; if (_dupenv_s(&buf, &len, name) == 0 && buf) { out.assign(buf); free(buf); return true; } return false;
@@ -246,15 +250,45 @@ static std::vector<TileKey> scanTiles(const TerrainCfg& cfg) {
     std::sort(out.begin(), out.end(), [](auto& a, auto& b) { if (a.y != b.y) return a.y < b.y; return a.x < b.x; });
     return out;
 }
-struct FloatTile { int W = 0, H = 0; float mps = 1.0f; float originX = 0, originY = 0; std::vector<float> h; };
-static std::optional<FloatTile> loadRAW32(const TerrainCfg& cfg, const TileKey& k, const std::filesystem::path& file) {
+struct FloatTile {
+    int W = 0, H = 0;
+    float mps = 1.0f;
+    float originX = 0, originY = 0;
+    std::vector<float> h;
+
+    // NEW:
+    float hScale = 1.0f;
+    float hOffset = 0.0f;
+};
+
+static std::optional<FloatTile> loadRAW32(const TerrainCfg& cfg,
+    const TileKey& k,
+    const std::filesystem::path& file) {
     std::ifstream f(file, std::ios::binary); if (!f.good()) return std::nullopt;
     const size_t need = size_t(cfg.res) * size_t(cfg.res) * sizeof(float);
     f.seekg(0, std::ios::end); if ((size_t)f.tellg() != need) return std::nullopt; f.seekg(0, std::ios::beg);
-    FloatTile t; t.W = cfg.res; t.H = cfg.res; t.mps = cfg.mps; t.h.resize(size_t(t.W) * size_t(t.H));
+    FloatTile t;
+    t.W = cfg.res; t.H = cfg.res; t.mps = cfg.mps; t.h.resize(size_t(t.W) * size_t(t.H));
     if (!f.read(reinterpret_cast<char*>(t.h.data()), need)) return std::nullopt;
-    t.originX = float(k.x) * float(t.W) * t.mps; t.originY = float(k.y) * float(t.H) * t.mps;
-    spdlog::info("[terrain] RAW32 loaded '{}' ({}x{})", file.string(), t.W, t.H);
+
+    t.originX = float(k.x) * float(t.W) * t.mps;
+    t.originY = float(k.y) * float(t.H) * t.mps;
+
+    // NEW: mirror server’s hrng/hoff
+    t.hScale = cfg.heightRange;
+    t.hOffset = cfg.heightOffset;
+
+    // (Optional instrumentation)
+    float rmin = FLT_MAX, rmax = -FLT_MAX;
+    for (float v : t.h) { rmin = std::min(rmin, v); rmax = std::max(rmax, v); }
+    bool looksNormalized = (rmin >= -0.01f && rmax <= 1.01f);
+    t.hScale = looksNormalized ? cfg.heightRange : 1.0f;
+    t.hOffset = cfg.heightOffset;
+    spdlog::info("[terrain] RAW32 loaded '{}' ({}x{}) raw=[{},{}] scale={} off={} world=[{},{}]",
+        file.string(), t.W, t.H,
+        rmin, rmax, t.hScale, t.hOffset,
+        rmin * t.hScale + t.hOffset, rmax * t.hScale + t.hOffset);
+
     return t;
 }
 struct LoadedTile { TileKey key; FloatTile tile; };
@@ -279,6 +313,31 @@ static void computeTerrainBounds() {
     g_tb.minX = minX; g_tb.minZ = minZ; g_tb.maxX = maxX; g_tb.maxZ = maxZ;
     g_tb.sizeX = std::max(1e-3f, maxX - minX); g_tb.sizeZ = std::max(1e-3f, maxZ - minZ); g_tb.ready = true;
     spdlog::info("[terrain] world bounds: X[{},{}] Z[{},{}] size=({}, {})", g_tb.minX, g_tb.maxX, g_tb.minZ, g_tb.maxZ, g_tb.sizeX, g_tb.sizeZ);
+}
+// Bilinear height sample in world XZ (uses first loaded tile for now).
+static bool SampleTerrainHeight(float wx, float wz, float& outY) {
+    if (g_tiles.empty()) { outY = 0.0f; return false; }
+    const FloatTile& t = g_tiles.front().tile;
+
+    auto H = [&](int x, int z)->float {
+        x = std::clamp(x, 0, t.W - 1);
+        z = std::clamp(z, 0, t.H - 1);
+        int rz = g_flipRows ? (t.H - 1 - z) : z;
+        float raw = t.h[(size_t)rz * (size_t)t.W + (size_t)x];
+        return t.hOffset + raw * t.hScale;      // <--- apply scale/offset
+        };
+
+    float fx = (wx - t.originX) / t.mps;
+    float fz = (wz - t.originY) / t.mps;
+    int x0 = (int)std::floor(fx), z0 = (int)std::floor(fz);
+    int x1 = x0 + 1, z1 = z0 + 1;
+    float tx = fx - x0, tz = fz - z0;
+
+    float h00 = H(x0, z0), h10 = H(x1, z0);
+    float h01 = H(x0, z1), h11 = H(x1, z1);
+    outY = (1.0f - tz) * ((1.0f - tx) * h00 + tx * h10)
+        + tz * ((1.0f - tx) * h01 + tx * h11);
+    return true;
 }
 
 // Rendering stubs for terrain (no-op)
@@ -549,6 +608,18 @@ static std::array<uint8_t, 16> parseGuidStringToBytes(const std::string& in) {
 // DX11 Terrain (flat green) + Skybox (gradient) immediate pass
 // ===============================================================
 namespace simpledx {
+    static HRESULT Compile(const char* src, const char* entry, const char* target, Microsoft::WRL::ComPtr<ID3DBlob>& blob) {
+        UINT flags = D3DCOMPILE_ENABLE_STRICTNESS;
+#if defined(_DEBUG)
+        flags |= D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
+#else
+        flags |= D3DCOMPILE_OPTIMIZATION_LEVEL3;
+#endif
+        Microsoft::WRL::ComPtr<ID3DBlob> err;
+        HRESULT hr = D3DCompile(src, std::strlen(src), nullptr, nullptr, nullptr, entry, target, flags, 0, blob.GetAddressOf(), err.GetAddressOf());
+        if (FAILED(hr) && err) spdlog::error("D3DCompile {} {}: {}", entry, target, (const char*)err->GetBufferPointer());
+        return hr;
+    }
 
     struct VSConstants { DirectX::XMFLOAT4X4 mvp; };
     static ComPtr<ID3D11VertexShader>  g_vsTerrain, g_vsSky;
@@ -558,7 +629,8 @@ namespace simpledx {
     static ComPtr<ID3D11Buffer>        g_vbTerrain, g_ibTerrain;
     static UINT                        g_terrainIndexCount = 0;
     static ComPtr<ID3D11RasterizerState> g_rsCullNone, g_rsCullFront, g_rsCullBack;
-    static ComPtr<ID3D11DepthStencilState> g_dssLessEqual, g_dssLess;
+    static ComPtr<ID3D11DepthStencilState> g_dssLessEqual, g_dssLess, g_dssSkyNoDepth;
+    static DirectX::XMFLOAT4X4 g_lastVPRow{};
     static bool                        g_ready = false;
 
     // Very small HLSL (compiled at runtime)
@@ -618,24 +690,40 @@ float4 main(PSIn i) : SV_Target {
     // Build terrain VB/IB from first loaded tile (stride already applied in your cfg)
     static void BuildTerrainVBIB(const FloatTile& t, ID3D11Device* dev, int stride) {
         struct V { float x, y, z; float nx, ny, nz; };
+
+        auto H = [&](int x, int z)->float {
+            x = std::clamp(x, 0, t.W - 1);
+            z = std::clamp(z, 0, t.H - 1);
+            int rz = g_flipRows ? (t.H - 1 - z) : z;
+            float raw = t.h[(size_t)rz * (size_t)t.W + (size_t)x];
+            return t.hOffset + raw * t.hScale;      // <--- apply scale/offset
+            };
+
         const int VX = 1 + (t.W - 1) / stride;
         const int VZ = 1 + (t.H - 1) / stride;
         std::vector<V> verts; verts.reserve(VX * VZ);
-        auto H = [&](int x, int z)->float {
-            x = std::clamp(x, 0, t.W - 1); z = std::clamp(z, 0, t.H - 1);
-            int rz = g_flipRows ? (t.H - 1 - z) : z; return t.h[(size_t)rz * (size_t)t.W + (size_t)x];
-            };
+
         const float dx = float(stride) * t.mps;
         const float dz = float(stride) * t.mps;
+
         for (int j = 0; j < VZ; ++j) {
             int y = j * stride;
             for (int i = 0; i < VX; ++i) {
                 int x = i * stride;
                 float wx = t.originX + x * t.mps;
                 float wz = t.originY + y * t.mps;
-                float hC = H(x, y), hL = H(x - stride, y), hR = H(x + stride, y), hD = H(x, y - stride), hU = H(x, y + stride);
-                float dhdx = (hR - hL) / (2.0f * dx), dhdz = (hU - hD) / (2.0f * dz);
-                DirectX::XMVECTOR n = DirectX::XMVector3Normalize(DirectX::XMVectorSet(-dhdx, 1.0f, -dhdz, 0));
+
+                float hC = H(x, y);
+                float hL = H(x - stride, y);
+                float hR = H(x + stride, y);
+                float hD = H(x, y - stride);
+                float hU = H(x, y + stride);
+
+                float dhdx = (hR - hL) / (2.0f * dx);
+                float dhdz = (hU - hD) / (2.0f * dz);
+
+                DirectX::XMVECTOR n = DirectX::XMVector3Normalize(
+                    DirectX::XMVectorSet(-dhdx, 1.0f, -dhdz, 0.0f));
                 DirectX::XMFLOAT3 nf; DirectX::XMStoreFloat3(&nf, n);
                 verts.push_back({ wx, hC, wz, nf.x, nf.y, nf.z });
             }
@@ -676,15 +764,29 @@ float4 main(PSIn i) : SV_Target {
 
     // Create common states
     static void BuildStates(ID3D11Device* dev) {
-        D3D11_RASTERIZER_DESC rs{}; rs.FillMode = D3D11_FILL_SOLID; rs.CullMode = D3D11_CULL_NONE;
+        D3D11_RASTERIZER_DESC rs{};
+        rs.FillMode = D3D11_FILL_SOLID;
+        rs.CullMode = D3D11_CULL_NONE;
         dev->CreateRasterizerState(&rs, g_rsCullNone.ReleaseAndGetAddressOf());
-        rs.CullMode = D3D11_CULL_FRONT; dev->CreateRasterizerState(&rs, g_rsCullFront.ReleaseAndGetAddressOf());
-        rs.CullMode = D3D11_CULL_BACK;  dev->CreateRasterizerState(&rs, g_rsCullBack.ReleaseAndGetAddressOf());
+        rs.CullMode = D3D11_CULL_FRONT;
+        dev->CreateRasterizerState(&rs, g_rsCullFront.ReleaseAndGetAddressOf());
+        rs.CullMode = D3D11_CULL_BACK;
+        dev->CreateRasterizerState(&rs, g_rsCullBack.ReleaseAndGetAddressOf());
 
-        D3D11_DEPTH_STENCIL_DESC dss{}; dss.DepthEnable = TRUE; dss.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL; dss.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
+        D3D11_DEPTH_STENCIL_DESC dss{};
+        dss.DepthEnable = TRUE;
+        dss.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+        dss.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
         dev->CreateDepthStencilState(&dss, g_dssLessEqual.ReleaseAndGetAddressOf());
+
         dss.DepthFunc = D3D11_COMPARISON_LESS;
         dev->CreateDepthStencilState(&dss, g_dssLess.ReleaseAndGetAddressOf());
+
+        D3D11_DEPTH_STENCIL_DESC sd{};
+        sd.DepthEnable = FALSE;
+        sd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        sd.DepthFunc = D3D11_COMPARISON_ALWAYS;
+        dev->CreateDepthStencilState(&sd, g_dssSkyNoDepth.ReleaseAndGetAddressOf());
     }
 
     // Compile tiny shaders + layouts + CB
@@ -694,68 +796,87 @@ float4 main(PSIn i) : SV_Target {
     static HRESULT BuildShaders(ID3D11Device* dev) {
         using Microsoft::WRL::ComPtr;
         HRESULT hr = S_OK;
-        std::vector<uint8_t> vsTerr, psTerr, vsSky /*or marker*/, psSky /*or marker*/;
 
-        // terrain
-        if (FAILED(hr = LoadCSO(g_shaderDir + L"vs_terrain.cso", vsTerr))) return hr;
-        if (FAILED(hr = LoadCSO(g_shaderDir + L"ps_terrain.cso", psTerr))) return hr;
+        std::vector<uint8_t> vsTerrCSO, psTerrCSO, vsSkyCSO, psSkyCSO;
+        ComPtr<ID3DBlob> vsTerrBlob, psTerrBlob, vsSkyBlob, psSkyBlob;
 
-        // sky (or marker if you’re testing the red quad)
-        if (FAILED(hr = LoadCSO(g_shaderDir + L"vs_sky.cso", vsSky))) return hr;   // use vs_sky.cso if you have one
-        if (FAILED(hr = LoadCSO(g_shaderDir + L"ps_sky.cso", psSky))) return hr;   // use ps_sky.cso if you have one
+        auto loadOrCompileVS = [&](const wchar_t* path, const char* src, ComPtr<ID3DBlob>& blob, std::vector<uint8_t>& cso) -> HRESULT {
+            if (SUCCEEDED(LoadCSO(path, cso)) && !cso.empty()) {
+                return D3DCreateBlob(cso.size(), blob.ReleaseAndGetAddressOf()) == S_OK
+                    ? (memcpy(blob->GetBufferPointer(), cso.data(), cso.size()), S_OK) : E_FAIL;
+            }
+            return Compile(src, "main", "vs_5_0", blob);
+            };
+        auto loadOrCompilePS = [&](const wchar_t* path, const char* src, ComPtr<ID3DBlob>& blob, std::vector<uint8_t>& cso) -> HRESULT {
+            if (SUCCEEDED(LoadCSO(path, cso)) && !cso.empty()) {
+                return D3DCreateBlob(cso.size(), blob.ReleaseAndGetAddressOf()) == S_OK
+                    ? (memcpy(blob->GetBufferPointer(), cso.data(), cso.size()), S_OK) : E_FAIL;
+            }
+            return Compile(src, "main", "ps_5_0", blob);
+            };
 
-        // create shader objects
-        dev->CreateVertexShader(vsTerr.data(), vsTerr.size(), nullptr, g_vsTerrain.ReleaseAndGetAddressOf());
-        dev->CreatePixelShader(psTerr.data(), psTerr.size(), nullptr, g_psTerrain.ReleaseAndGetAddressOf());
-        dev->CreateVertexShader(vsSky.data(), vsSky.size(), nullptr, g_vsSky.ReleaseAndGetAddressOf());
-        dev->CreatePixelShader(psSky.data(), psSky.size(), nullptr, g_psSky.ReleaseAndGetAddressOf());
+        // Terrain shaders
+        if (FAILED(loadOrCompileVS((g_shaderDir + L"vs_terrain.cso").c_str(), VS_TERRAIN_SRC, vsTerrBlob, vsTerrCSO))) return E_FAIL;
+        if (FAILED(loadOrCompilePS((g_shaderDir + L"ps_terrain.cso").c_str(), PS_TERRAIN_SRC, psTerrBlob, psTerrCSO))) return E_FAIL;
 
-        // input layouts built from the VS bytecode we loaded
+        // Sky shaders
+        if (FAILED(loadOrCompileVS((g_shaderDir + L"vs_sky.cso").c_str(), VS_SKY_SRC, vsSkyBlob, vsSkyCSO))) return E_FAIL;
+        if (FAILED(loadOrCompilePS((g_shaderDir + L"ps_sky.cso").c_str(), PS_SKY_SRC, psSkyBlob, psSkyCSO))) return E_FAIL;
+
+        // Create shader objects
+        if (FAILED(dev->CreateVertexShader(vsTerrBlob->GetBufferPointer(), vsTerrBlob->GetBufferSize(), nullptr, g_vsTerrain.ReleaseAndGetAddressOf()))) return E_FAIL;
+        if (FAILED(dev->CreatePixelShader(psTerrBlob->GetBufferPointer(), psTerrBlob->GetBufferSize(), nullptr, g_psTerrain.ReleaseAndGetAddressOf()))) return E_FAIL;
+        if (FAILED(dev->CreateVertexShader(vsSkyBlob->GetBufferPointer(), vsSkyBlob->GetBufferSize(), nullptr, g_vsSky.ReleaseAndGetAddressOf()))) return E_FAIL;
+        if (FAILED(dev->CreatePixelShader(psSkyBlob->GetBufferPointer(), psSkyBlob->GetBufferSize(), nullptr, g_psSky.ReleaseAndGetAddressOf()))) return E_FAIL;
+
+        // Input layouts from the VS bytecode
         D3D11_INPUT_ELEMENT_DESC posnorm[] = {
-            {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0, D3D11_INPUT_PER_VERTEX_DATA,0},
-            {"NORMAL",  0,DXGI_FORMAT_R32G32B32_FLOAT,0,12,D3D11_INPUT_PER_VERTEX_DATA,0}
+            {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,  D3D11_INPUT_PER_VERTEX_DATA,0},
+            {"NORMAL",  0,DXGI_FORMAT_R32G32B32_FLOAT,0,12, D3D11_INPUT_PER_VERTEX_DATA,0}
         };
-        dev->CreateInputLayout(posnorm, 2, vsTerr.data(), vsTerr.size(),
-            g_ilPosNorm.ReleaseAndGetAddressOf());
+        if (FAILED(dev->CreateInputLayout(posnorm, 2, vsTerrBlob->GetBufferPointer(), vsTerrBlob->GetBufferSize(), g_ilPosNorm.ReleaseAndGetAddressOf()))) return E_FAIL;
 
         D3D11_INPUT_ELEMENT_DESC posonly[] = {
             {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0, D3D11_INPUT_PER_VERTEX_DATA,0}
         };
-        dev->CreateInputLayout(posonly, 1, vsSky.data(), vsSky.size(),
-            g_ilSky.ReleaseAndGetAddressOf());
+        if (FAILED(dev->CreateInputLayout(posonly, 1, vsSkyBlob->GetBufferPointer(), vsSkyBlob->GetBufferSize(), g_ilSky.ReleaseAndGetAddressOf()))) return E_FAIL;
 
-        // constant buffer
+        // Constant buffer
         D3D11_BUFFER_DESC cbd{}; cbd.ByteWidth = sizeof(VSConstants);
         cbd.Usage = D3D11_USAGE_DEFAULT; cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-        dev->CreateBuffer(&cbd, nullptr, g_cbVS.ReleaseAndGetAddressOf());
+        if (FAILED(dev->CreateBuffer(&cbd, nullptr, g_cbVS.ReleaseAndGetAddressOf()))) return E_FAIL;
 
         return S_OK;
     }
 
-     
-    static DirectX::XMFLOAT4X4 g_lastVP{};
 
+    
     // Call once after tiles are loaded
     static void Init(ID3D11Device* dev, const std::vector<LoadedTile>& tiles, int stride) {
         if (g_ready) return;
-        if (tiles.empty()) { spdlog::warn("[dx] no tiles to build terrain"); return; }
-        BuildShaders(dev);
+        if (FAILED(BuildShaders(dev))) { spdlog::error("[dx] BuildShaders failed"); return; }
         BuildStates(dev);
-        BuildTerrainVBIB(tiles.front().tile, dev, stride);
+        if (!tiles.empty()) BuildTerrainVBIB(tiles.front().tile, dev, stride);
         BuildSkyVB(dev);
         g_ready = true;
     }
 
-    static void SetMVP(ID3D11DeviceContext* ctx, const DirectX::XMFLOAT4X4& vp, const DirectX::XMMATRIX& model = DirectX::XMMatrixIdentity()) {
+
+    static void SetMVP(ID3D11DeviceContext* ctx,
+        const DirectX::XMFLOAT4X4& vpRow,
+        const DirectX::XMMATRIX& model = DirectX::XMMatrixIdentity()) {
         using namespace DirectX;
-        XMMATRIX VP = XMLoadFloat4x4(&vp);
-        XMMATRIX MVP = XMMatrixMultiply(VP, model); // vp already is (P*V)^T packed as column-major; but we multiply on right for row-major register mapping here
-        XMFLOAT4X4 m; XMStoreFloat4x4(&m, XMMatrixTranspose(MVP)); // ensure column-major in HLSL
-        VSConstants cb{ m }; ctx->UpdateSubresource(g_cbVS.Get(), 0, nullptr, &cb, 0, 0);
-        g_lastVP = vp;
+        XMMATRIX VProw = XMLoadFloat4x4(&vpRow);
+        // Build row-major MVP as model * VP; then transpose to column-major for HLSL
+        XMMATRIX MVProw = XMMatrixMultiply(model, VProw);
+        XMFLOAT4X4 MVPcm;
+        XMStoreFloat4x4(&MVPcm, XMMatrixTranspose(MVProw));
+        VSConstants cb{ MVPcm };
+        ctx->UpdateSubresource(g_cbVS.Get(), 0, nullptr, &cb, 0, 0);
     }
 
-    static void DrawSky(ID3D11DeviceContext* ctx) {
+    void DrawSky(ID3D11DeviceContext* ctx) {
+        if (!g_vbSky) return;
         UINT stride = sizeof(float) * 3, offset = 0;
         ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         ctx->IASetInputLayout(g_ilSky.Get());
@@ -764,14 +885,18 @@ float4 main(PSIn i) : SV_Target {
         ctx->VSSetShader(g_vsSky.Get(), nullptr, 0);
         ctx->PSSetShader(g_psSky.Get(), nullptr, 0);
         ctx->VSSetConstantBuffers(0, 1, g_cbVS.GetAddressOf());
-        // Depth test <=, cull front so cube is seen from inside
-        ctx->OMSetDepthStencilState(g_dssLessEqual.Get(), 0);
+
+        // No depth for sky; cull FRONT so we see the inside of the big cube
+        ctx->OMSetDepthStencilState(g_dssSkyNoDepth.Get(), 0);
         ctx->RSSetState(g_rsCullFront.Get());
         ctx->Draw(g_skyVertCount, 0);
-        // restore default depth (<)
+
+        // Restore defaults
         ctx->OMSetDepthStencilState(g_dssLess.Get(), 0);
         ctx->RSSetState(g_rsCullBack.Get());
     }
+
+
 
     static void DrawTerrain(ID3D11DeviceContext* ctx) {
         if (!g_vbTerrain || !g_ibTerrain || g_terrainIndexCount == 0) return;
@@ -951,7 +1076,8 @@ int main(int argc, char** argv)
     }
 
     // --- Main loop ---
-    bool running = true; float yaw = 0.0f, pitch = -0.35f, dist = 12.0f;
+    bool running = true; 
+    float yaw = 0.0f, pitch = +0.35f, dist = 12.0f;
     bool showGrid = true, showTerrain = true; CullMode cullMode = CullMode::Off; bool prevSpace = false;
     auto last = std::chrono::high_resolution_clock::now();
     auto lastPing = std::chrono::steady_clock::now();
@@ -1102,13 +1228,31 @@ int main(int argc, char** argv)
         // --- Camera anchor/orbit ---
 // Anchor on head/shoulder; yaw comes from your mouse, but we also
 // keep a soft "behind-the-player" shoulder offset.
+// --- Camera anchor/orbit ---
         float anchorX = 0.0f, anchorY = 1.8f, anchorZ = 0.0f;
+
+        // If we know our own entity, use that position as target.
+        // Otherwise, keep at (0,0) but align Y to the terrain.
         if (uint32_t my = net.my_id.load()) {
             if (auto it = net.ents.find(my); it != net.ents.end()) {
                 const MiniT& me = it->second;
                 anchorX = me.px;
-                anchorZ = me.py;                // server uses py as world Z
-                anchorY = me.pz + 0.20f;        // capsule center + eye offset
+                anchorZ = me.py; // server uses py as world Z
+                // Put the anchor slightly above the ground at that XZ
+                float groundY = 0.0f;
+                if (SampleTerrainHeight(anchorX, anchorZ, groundY)) {
+                    anchorY = groundY + 1.8f; // eye height above terrain
+                }
+                else {
+                    anchorY = me.pz + 0.20f;  // fallback to server Y
+                }
+            }
+        }
+        else {
+            // No entity yet: use terrain height at origin so we start *above* the mesh
+            float groundY = 0.0f;
+            if (SampleTerrainHeight(0.0f, 0.0f, groundY)) {
+                anchorY = groundY + 1.8f;
             }
         }
 
@@ -1144,20 +1288,24 @@ int main(int argc, char** argv)
             XMVECTOR at = XMVectorSet(anchorX, anchorY, anchorZ, 1);
             XMVECTOR up = XMVectorSet(0, 1, 0, 0);
 
-            // View / Proj
+            // Row-major view/proj
             const XMMATRIX V = XMMatrixLookAtRH(eye, at, up);
+            const float kFar = 6000.0f;
+
             const XMMATRIX P = XMMatrixPerspectiveFovRH(XMConvertToRadians(60.0f),
                 float(drawW) / float(drawH),
-                0.1f, 6000.0f);
+                0.1f, kFar);
 
-            // Correct order is P * V. Store as column-major for shaders.
-            XMMATRIX VP = XMMatrixMultiply(P, V);
-            VP = XMMatrixTranspose(VP);
+            // Store row-major for simpledx:
+            XMMATRIX VP_row = XMMatrixMultiply(V, P);   // row-major pipeline: M*V*P is typical, here we keep VP separately
+            XMStoreFloat4x4(&simpledx::g_lastVPRow, VP_row);
 
-            XMFLOAT4X4 VPcm;
-            XMStoreFloat4x4(&VPcm, VP);
+            // Store column-major for rr:
+            XMMATRIX VP_cm = XMMatrixTranspose(XMMatrixMultiply(P, V)); // column-major expects P*V
+            DirectX::XMFLOAT4X4 VPcm;
+            XMStoreFloat4x4(&VPcm, VP_cm);
             gRenderer.setViewProjCM(VPcm);
-            simpledx::g_lastVP = VPcm;
+
         }
 
         // Begin frame (clear)
@@ -1167,21 +1315,22 @@ int main(int argc, char** argv)
         {
             rr::DxHandles dxh{};
             if (gRenderer.getDxHandles(dxh)) {
-                using namespace DirectX;
-                // Update MVP for sky (remove translation from VP so sky sticks to camera)
-                XMMATRIX VP = XMLoadFloat4x4(&simpledx::g_lastVP);
-                // The sky shader expects MVP that only contains rotation+projection
-                // Quick: zero the translation terms
-                XMFLOAT4X4 vpfix; XMStoreFloat4x4(&vpfix, VP);
-                vpfix._14 = vpfix._24 = vpfix._34 = 0.0f; // drop translation
-                simpledx::SetMVP(dxh.ctx, vpfix);
+                // --- SKY ---
+                // Use the row-major VP you stored (g_lastVPRow), and zero the translation in ROW 4.
+                DirectX::XMFLOAT4X4 skyVP = simpledx::g_lastVPRow;
+                skyVP._41 = skyVP._42 = skyVP._43 = 0.0f;
+                const float SKY_RADIUS = kFar * 0.9f;    
+                DirectX::XMMATRIX skyModel = DirectX::XMMatrixScaling(SKY_RADIUS, SKY_RADIUS, SKY_RADIUS);
+
+                simpledx::SetMVP(dxh.ctx, skyVP, skyModel);            // <-- you were calling SetMVP without the model
                 simpledx::DrawSky(dxh.ctx);
 
-                // Terrain uses full VP (as-is)
-                simpledx::SetMVP(dxh.ctx, simpledx::g_lastVP);
+                // --- TERRAIN ---
+                simpledx::SetMVP(dxh.ctx, simpledx::g_lastVPRow);
                 simpledx::DrawTerrain(dxh.ctx);
             }
         }
+
 
         // Render entities via your rr::RendererDX11
         for (const auto& kv : net.ents) {

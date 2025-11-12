@@ -2060,51 +2060,19 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     total_ns += PT.elapsed_ns();
                     });
                 // ---- Migrate dynamics that left the safe region (ShardWorld) ----
-                const float half = world_.cellMeters() * 0.5f;
-                const float safe = half - world_.haloMeters();
+                //const float half = world_.cellMeters() * 0.5f;
+                //const float safe = half - world_.haloMeters();
 
                 world_.forEachTile([&](TileSim& T) {
                     if (T.entities.empty()) return;
 
-                    std::vector<uint32_t> move; move.reserve(T.entities.size());
-                    for (uint32_t eid : T.entities) {
-                        btRigidBody* rb = world_.findBody(eid);
-                        if (!rb) continue;
-                        const btVector3 oL = rb->getWorldTransform().getOrigin(); // LOCAL in T
-                        if (oL.x() < -safe || oL.x() > safe || oL.y() < -safe || oL.y() > safe) {
-                            move.push_back(eid);
-                        }
-                    }
+                    // Take a snapshot of ids; maybeRebucketEntity may mutate T.entities
+                    std::vector<uint32_t> ids;
+                    ids.reserve(T.entities.size());
+                    for (uint32_t eid : T.entities) ids.push_back(eid);
 
-                    for (uint32_t eid : move) {
-                        btRigidBody* rb = world_.findBody(eid);
-                        if (!rb) continue;
-
-                        // WORLD position = local + anchor
-                        const btVector3 worldP = rb->getWorldTransform().getOrigin() + T.anchor;
-
-                        // Choose destination tile by WORLD XY
-                        int jx = 0, jz = 0;
-                        rshard::ShardWorld::SimGrid::ixiz((float)worldP.x(), (float)worldP.y(), world_.cellMeters(), jx, jz);
-                        if (jx == T.ix && jz == T.iz) continue;
-
-                        // Rebase into destination tile local space and attach
-                        auto& B = world_.ensureTile(jx, jz);
-                        btDynamicsWorld* wA = T.world.raw();
-                        btDynamicsWorld* wB = B.world.raw();
-
-                        wA->removeRigidBody(rb);
-                        btTransform tf = rb->getWorldTransform();
-                        tf.setOrigin(worldP - B.anchor);
-                        rb->setWorldTransform(tf);
-                        rb->setInterpolationWorldTransform(tf);
-                        rb->activate(true);
-                        wB->addRigidBody(rb, btBroadphaseProxy::DefaultFilter, btBroadphaseProxy::AllFilter);
-
-                        // update membership (ShardWorld keeps eid→tile maps internally; we mirror set membership)
-                        T.entities.erase(eid);
-                        B.entities.insert(eid);
-                        // If you maintain any external eid→tile index, update it here too.
+                    for (uint32_t eid : ids) {
+                        (void)world_.maybeRebucketEntity(eid);
                     }
                     });
 
@@ -2165,6 +2133,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 RF::Transform t{}; if (!state_.get_transform(e, t)) return;
                 t.px = (float)o.x(); t.py = (float)o.y(); t.pz = (float)o.z();
                 state_.set_transform(e, t);
+                world_.aoiMove(id, t.px, t.py);
 
                 aoi_.move(id, t.px, t.py);
                 });
@@ -3919,7 +3888,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
             std::string root = rootEnv ? rootEnv : "Terrains";
             int   res = resEnv ? std::max(2, atoi(resEnv)) : 4096;
-            float mps = mpsEnv ? (float)atof(mpsEnv) : 1000.0f;
+            float mps = mpsEnv ? (float)atof(mpsEnv) : 1.0f;
             std::string pattern = patEnv ? patEnv : "hm_{x}_{y}";
             float hrng = rngEnv ? (float)atof(rngEnv) : 300.0f;
             float hoff = hofEnv ? (float)atof(hofEnv) : 0.0f;
