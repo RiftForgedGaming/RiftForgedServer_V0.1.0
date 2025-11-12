@@ -112,6 +112,7 @@ StyleCopReport.xml
 *.ttf
 /x64/release/*.rpak
 /x64/release/terrains/*.raw
+/x64/release/terrains
 /dist
 /obj
 *.zip
