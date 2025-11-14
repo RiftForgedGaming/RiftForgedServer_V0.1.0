@@ -5,7 +5,6 @@
 #include <d3d11.h>
 #include <dxgi.h>
 #include <d3dcompiler.h>
-#include <DirectXMath.h>
 #include <array>
 #include <string>
 #include <vector>
@@ -51,7 +50,7 @@ namespace rr {
         void resize(int w, int h);
         void beginFrame(const float clear[4]);
         void endFrame();
-
+        void setSkinnedPaletteCM(const float* m16, int count);
         // asset loading (bench-parity)
         bool loadGLB(const std::filesystem::path& path); 
         bool loadOzzRig(const std::string& root,
@@ -61,7 +60,8 @@ namespace rr {
         TexSet loadSuperhumanTextures(const std::wstring& exeRoot);
 
         // camera + anim
-        void setViewProjCM(const DirectX::XMFLOAT4X4& VP_cm);  // column-major
+        void setViewProjCM(const float* vp16_cm);    
+        void setViewProjCM(const std::array<float, 16>& vp_cm);
         void tickAnimation(float dt);
 
         // draw one skinned model at world matrix (column-major)

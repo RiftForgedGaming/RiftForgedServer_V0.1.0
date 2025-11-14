@@ -178,10 +178,7 @@ struct NetState {
 
 // ===================== Net API =====================
 void     OnClientEvent(const RiftEvent* ev, void* user);
-namespace RFC {
-    bool DecodeSnapshot(const uint8_t* body, size_t blen,
-        std::unordered_map<uint32_t, MiniT>& out);
-}
+
 void     SendJoinOnce(NetState& st, std::string_view uuid, std::string_view user);
 void     SendPing();
 void     ComputeAimXYFromAngles(float yaw, float pitch, float& outAx, float& outAy);

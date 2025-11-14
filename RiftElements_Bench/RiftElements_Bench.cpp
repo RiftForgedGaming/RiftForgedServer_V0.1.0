@@ -147,7 +147,7 @@ static Args parseArgs(int argc, char** argv) {
         }
     }
     if (a.elementsPath.empty()) a.elementsPath = ".\\data\\elements\\elements_v1.json";
-    if (a.barsPath.empty())     a.barsPath = ".\\data\\bars_v1.json";
+    if (a.barsPath.empty())     a.barsPath = ".\\data\\bars\\bars_v1.json";
     return a;
 }
 

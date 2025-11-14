@@ -119,6 +119,7 @@
       <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftparticles;C:\users\brinn\riftforged\riftelements;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>

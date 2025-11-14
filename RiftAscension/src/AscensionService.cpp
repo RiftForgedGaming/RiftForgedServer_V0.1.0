@@ -45,7 +45,7 @@ bool AscensionService::requirementsMet(const PlayerState& ps, const Requirement&
     case ReqKind::StoryFlag: {
         return ps.storyFlags.count(r.storyFlag) > 0;
     }
-    case ReqKind::ResonanceAtLeast: {
+    case ReqKind::ResonancePointsAtLeast: {
         return (ps.resonanceAvailable + ps.resonanceSpent) >= r.i;
     }
     case ReqKind::InBranchDepthAtLeast: {
@@ -105,7 +105,7 @@ NodeVM AscensionService::makeNodeVM(const PlayerState& ps, const NodeDef& nd) co
             case ReqKind::StoryFlag:
                 os << "Story: " << rq.storyFlag;
                 break;
-            case ReqKind::ResonanceAtLeast:
+            case ReqKind::ResonancePointsAtLeast:
                 os << "Resonance ≥ " << rq.i;
                 break;
             case ReqKind::InBranchDepthAtLeast:

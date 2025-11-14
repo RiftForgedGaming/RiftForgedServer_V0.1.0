@@ -131,6 +131,10 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftForgedClient_DX11", "Ri
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftCamLauncher", "RiftCamLauncher\RiftCamLauncher.vcxproj", "{AED702AD-25FA-42CA-8135-6D1FD02FC962}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RMath", "RMath\RMath.vcxproj", "{04E17F7D-1D4F-406F-996F-C56A78889435}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RMath_Tests", "RMath_Tests\RMath_Tests.vcxproj", "{043B55C0-4B59-4DBF-B708-DE0209BDF6DB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -651,6 +655,22 @@ Global
 		{AED702AD-25FA-42CA-8135-6D1FD02FC962}.Release|x64.Build.0 = Release|x64
 		{AED702AD-25FA-42CA-8135-6D1FD02FC962}.Release|x86.ActiveCfg = Release|Win32
 		{AED702AD-25FA-42CA-8135-6D1FD02FC962}.Release|x86.Build.0 = Release|Win32
+		{04E17F7D-1D4F-406F-996F-C56A78889435}.Debug|x64.ActiveCfg = Debug|x64
+		{04E17F7D-1D4F-406F-996F-C56A78889435}.Debug|x64.Build.0 = Debug|x64
+		{04E17F7D-1D4F-406F-996F-C56A78889435}.Debug|x86.ActiveCfg = Debug|Win32
+		{04E17F7D-1D4F-406F-996F-C56A78889435}.Debug|x86.Build.0 = Debug|Win32
+		{04E17F7D-1D4F-406F-996F-C56A78889435}.Release|x64.ActiveCfg = Release|x64
+		{04E17F7D-1D4F-406F-996F-C56A78889435}.Release|x64.Build.0 = Release|x64
+		{04E17F7D-1D4F-406F-996F-C56A78889435}.Release|x86.ActiveCfg = Release|Win32
+		{04E17F7D-1D4F-406F-996F-C56A78889435}.Release|x86.Build.0 = Release|Win32
+		{043B55C0-4B59-4DBF-B708-DE0209BDF6DB}.Debug|x64.ActiveCfg = Debug|x64
+		{043B55C0-4B59-4DBF-B708-DE0209BDF6DB}.Debug|x64.Build.0 = Debug|x64
+		{043B55C0-4B59-4DBF-B708-DE0209BDF6DB}.Debug|x86.ActiveCfg = Debug|Win32
+		{043B55C0-4B59-4DBF-B708-DE0209BDF6DB}.Debug|x86.Build.0 = Debug|Win32
+		{043B55C0-4B59-4DBF-B708-DE0209BDF6DB}.Release|x64.ActiveCfg = Release|x64
+		{043B55C0-4B59-4DBF-B708-DE0209BDF6DB}.Release|x64.Build.0 = Release|x64
+		{043B55C0-4B59-4DBF-B708-DE0209BDF6DB}.Release|x86.ActiveCfg = Release|Win32
+		{043B55C0-4B59-4DBF-B708-DE0209BDF6DB}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -5,7 +5,7 @@ namespace RF::Ascension {
     enum class NodeKind : uint8_t { Ability, Modifier, SurgeSlot, Utility, Sink };
     enum class ReqKind : uint8_t {
         ClassLevelAtLeast, SpecLevelAtLeast, HasNode,
-        StoryFlag, ResonanceAtLeast, InBranchDepthAtLeast
+        StoryFlag, ResonancePointsAtLeast, InBranchDepthAtLeast
     };
     enum class CostKind : uint8_t { ResonancePoint, Gold, Shimmer };
     enum class EffectKind : uint8_t {

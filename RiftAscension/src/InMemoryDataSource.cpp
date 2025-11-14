@@ -445,9 +445,9 @@ namespace {
                     "Powerful capstone ability. Requires deeper class investment.",
                     { "Capstone","Ability" });
                 // toughen requirements: resonance milestones
-                nd.ranks[0].reqs.push_back({ ReqKind::ResonanceAtLeast, 10 });
-                nd.ranks[1].reqs.push_back({ ReqKind::ResonanceAtLeast, 15 });
-                nd.ranks[2].reqs.push_back({ ReqKind::ResonanceAtLeast, 20 });
+                nd.ranks[0].reqs.push_back({ ReqKind::ResonancePointsAtLeast, 10 });
+                nd.ranks[1].reqs.push_back({ ReqKind::ResonancePointsAtLeast, 15 });
+                nd.ranks[2].reqs.push_back({ ReqKind::ResonancePointsAtLeast, 20 });
                 cb.add(nd, n_, cl);
             }
             {
@@ -458,7 +458,7 @@ namespace {
                     "all.dr.%", 0.8f,
                     { "Capstone","DR" });
                 // add extra resonance depth gate at rank 5
-                nd.ranks[4].reqs.push_back({ ReqKind::ResonanceAtLeast, 25 });
+                nd.ranks[4].reqs.push_back({ ReqKind::ResonancePointsAtLeast, 25 });
                 cb.add(nd, n_, cl);
             }
             {
@@ -468,7 +468,7 @@ namespace {
                     "All ability power per rank.",
                     "all.power.%", 1.4f,
                     { "Capstone","Power" });
-                nd.ranks[4].reqs.push_back({ ReqKind::ResonanceAtLeast, 25 });
+                nd.ranks[4].reqs.push_back({ ReqKind::ResonancePointsAtLeast, 25 });
                 cb.add(nd, n_, cl);
             }
             {
@@ -478,7 +478,7 @@ namespace {
                     "Global haste per rank.",
                     "haste.%", 1.2f,
                     { "Capstone","Haste" });
-                nd.ranks[4].reqs.push_back({ ReqKind::ResonanceAtLeast, 25 });
+                nd.ranks[4].reqs.push_back({ ReqKind::ResonancePointsAtLeast, 25 });
                 cb.add(nd, n_, cl);
             }
         }
