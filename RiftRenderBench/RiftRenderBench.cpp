@@ -33,6 +33,7 @@
 
 #include "include/RMath.hpp"
 #include "include/RiftAnimations/RiftAnimations.hpp"
+
 #include "include/RiftRenderer/rr_types.hpp"
 #include "include/RiftRenderer/rr_gltf.hpp"
 #include "include/RiftRenderer/rr_dx11.hpp"
@@ -199,7 +200,7 @@ static void UpdateCamera(float dt, const RVec3& boundsCenter) {
             (kd(VK_SHIFT) ? 2.f : 1.f) *
             (kd(VK_CONTROL) ? 0.5f : 1.f);
         const float cy = std::cos(g_cam.yaw), sy = std::sin(g_cam.yaw);
-        const float cp = std::cos(g_cam.pitch), sp = std::sin(g_cam.pitch);
+        const float cp = std::cos(g_cam.pitch), sp = std::cos(g_cam.pitch) == 0.f ? 0.f : std::sin(g_cam.pitch);
         RVec3 fwd{ sy * cp, sp, -cy * cp };
         RVec3 right{ cy, 0.f, sy };
 
@@ -447,7 +448,6 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     wprintf(L"[paths] mesh=%ls\n", meshW.c_str());
     wprintf(L"[paths] skeleton=%ls\n", absSkeleton.c_str());
 
-    // load GLB twice: once for renderer, once local for bounds
     fs::path meshPath(meshW);
 
     if (!renderer.loadGLB(meshPath)) {
@@ -459,7 +459,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     {
         std::string err;
         if (!fs::exists(meshPath) ||
-            !rr::LoadGLB(meshW.c_str(), rig, &err)) {
+            !rr::LoadGLB(meshW, rig, &err)) {
             wchar_t msg[768];
             swprintf(msg, 768, L"GLB load failed:\n%ls\nerr='%hs'",
                 meshW.c_str(), err.c_str());
@@ -468,7 +468,6 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
         }
     }
 
-    // OZZ clips enumeration
     if (!fs::exists(absSkeleton)) {
         wchar_t msg[768];
         swprintf(msg, 768, L"Missing skeleton:\n%ls", absSkeleton.c_str());
@@ -480,6 +479,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     {
         const std::wstring relPrefix = L"Animations\\AnimationLibrary_Godot_Standard\\clips";
         const std::wstring absDir = exeRoot + L"\\" + relPrefix;
+
         WIN32_FIND_DATAW fd{};
         HANDLE h = FindFirstFileW((absDir + L"\\*.ozz").c_str(), &fd);
         if (h != INVALID_HANDLE_VALUE) {
@@ -488,6 +488,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
                 std::wstring stem = fname;
                 size_t dot = stem.find_last_of(L'.');
                 if (dot != std::wstring::npos) stem.resize(dot);
+
                 std::wstring relW = relPrefix + L"\\" + fname;
                 nameToFile.emplace_back(
                     std::string(stem.begin(), stem.end()),
@@ -496,6 +497,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
             FindClose(h);
         }
     }
+
     if (nameToFile.empty()) {
         MessageBox(hwnd, L"No .ozz clips found under Animations/.../clips",
             L"OZZ", MB_ICONERROR);
@@ -514,6 +516,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
         exeRoot + L"\\data\\materials\\materials_v1.json",
         matLib
     );
+
     rr::MaterialCPU activeMat{};
     if (auto it = matLib.find("ELM_CLAY"); it != matLib.end())
         activeMat = it->second;
@@ -532,6 +535,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     float aspect0 =
         float(std::max(1, W0)) /
         float(std::max(1, H0));
+
     g_cam.orbitDist = FitOrbitDistForSphere(R, g_cam.fovDeg, aspect0, 1.15f);
     g_cam.pos = { C.x, C.y, C.z + g_cam.orbitDist };
     g_cam.at = C;
@@ -540,7 +544,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     // animation / hotkeys
     float speed = 1.0f;
     bool  playing = true;
-    bool  identityGm = false; // F4 if you later add it
+    bool  identityGm = false;
 
     auto edge = [](SHORT s, bool& prev) {
         bool now = (s & 0x8000) != 0;
@@ -583,6 +587,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
         tPrev = tNow;
 
         if (playing) {
+            // fixed-step tick to match bench style
             renderer.tickAnimation((1.0f / 60.0f) * speed);
         }
 
@@ -617,7 +622,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
         };
         renderer.beginFrame(clear);
 
-        std::array<float, 16> world = kI4;
+        std::array<float, 16> world = kI4;  // identity world
         renderer.drawSkinnedAtWorld(world, activeMat, texSet, identityGm);
 
         renderer.endFrame();
