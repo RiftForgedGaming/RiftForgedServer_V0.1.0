@@ -116,7 +116,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\rifthandler;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include;C:\users\brinn\riftforged\riftanimations;C:\users\brinn\Source Builds\ozz-animation\include;C:\users\brinn\riftforged\RiftRenderer\;c:\users\brinn\riftforged\rmath;c:\users\brinn\RiftForged\thirdparty\tinygltf;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\rifthandler;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include;C:\users\brinn\riftforged\riftanimations;C:\users\brinn\Source Builds\ozz-animation\include;C:\users\brinn\riftforged\RiftRenderer\;c:\users\brinn\riftforged\rmath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
@@ -126,7 +126,7 @@
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalDependencies>RiftNet.lib;RiftHandler.lib;RiftCompress.lib;ozz_options_r.lib;ozz_geometry_r.lib;ozz_base_r.lib;ozz_animation_r.lib;RiftEncrypt.lib;bgfx.lib;bx.lib;bimg.lib;RiftAnimations.lib;RiftRenderer.lib;glm.lib;RMath.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>C:\users\brinn\source\repos\RiftEncrypt\x64\release;C:\users\brinn\source\repos\RiftCompress\x64\release;C:\Program Files\Git\vcpkg\installed\x64-windows-static\lib;C:\users\brinn\riftforged\x64\release\;c:\users\brinn\riftforged\riftnet;C:\users\brinn\RiftForged\x64\release;C:\Users\brinn\Source Builds\ozz-animation\build\src\animation\runtime\Release;C:\Users\brinn\Source Builds\ozz-animation\build\src\base\Release;C:\Users\brinn\Source Builds\ozz-animation\build\src\geometry\runtime\Release;C:\Users\brinn\Source Builds\ozz-animation\build\src\options\Release;c:\users\brinn\riftforged\ThirdParty\tinygltf;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>C:\users\brinn\source\repos\RiftEncrypt\x64\release;C:\users\brinn\source\repos\RiftCompress\x64\release;C:\Program Files\Git\vcpkg\installed\x64-windows-static\lib;C:\users\brinn\riftforged\x64\release\;c:\users\brinn\riftforged\riftnet;C:\users\brinn\RiftForged\x64\release;C:\Users\brinn\Source Builds\ozz-animation\build\src\animation\runtime\Release;C:\Users\brinn\Source Builds\ozz-animation\build\src\base\Release;C:\Users\brinn\Source Builds\ozz-animation\build\src\geometry\runtime\Release;C:\Users\brinn\Source Builds\ozz-animation\build\src\options\Release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>

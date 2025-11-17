@@ -78,8 +78,10 @@
 
     // --- RPAK + GLTF ---
     #include "include/rpak.hpp"
-
-    #include "tiny_gltf.h"
+    #define TINYGLTF_NO_STB_IMAGE
+    #define TINYGLTF_NO_STB_IMAGE_WRITE
+    #define TINYGLTF_IMPLEMENTATION
+    #include "include/tiny_gltf.h"
 
     static HRESULT LoadCSO(const std::wstring& path, std::vector<uint8_t>& out) {
         FILE* f = nullptr;
@@ -1477,17 +1479,11 @@
         rr::MaterialCPU mat{};
         {
             std::unordered_map<std::string, rr::MaterialCPU> matLib;
-
-            // Use exeRootW, not current_path
-            std::filesystem::path exeRootPath = exeRootW;
-            gRenderer.loadMaterialsV1(exeRootPath / L"data\\materials\\materials_v1.json", matLib);
-
-            if (auto it = matLib.find("ELM_CLAY"); it != matLib.end())
-                mat = it->second;
+            std::filesystem::path exeRoot = std::filesystem::current_path();
+            gRenderer.loadMaterialsV1(exeRoot / L"data\\materials\\materials_v1.json", matLib);
+            if (auto it = matLib.find("ELM_CLAY"); it != matLib.end()) mat = it->second;
         }
-
-        // Textures: also use exeRootW
-        rr::TexSet heroTex = gRenderer.loadSuperhumanTextures(exeRootW);
+        rr::TexSet heroTex = gRenderer.loadSuperhumanTextures(std::filesystem::current_path().wstring());
 
         // Terrain data
         bool flipWinding = false;
