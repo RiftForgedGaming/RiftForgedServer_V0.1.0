@@ -6,14 +6,13 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+#include "include/RiftShared/Ids.hpp"
+#include "include/RiftShared/Math.hpp"
 
 #include "../common_types/common_types.hpp" // Vec3, Quaternion
-
+using namespace RF;
 namespace RiftHandler::Wire {
 
-    // Bring math types into scope for the helpers below.
-    using RiftHandler::Shared::Vec3;
-    using RiftHandler::Shared::Quaternion;
 
     // -----------------------------
     // Endian helpers (declarations + small templates)

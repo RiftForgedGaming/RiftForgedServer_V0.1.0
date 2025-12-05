@@ -5,31 +5,27 @@
 #include <vector>
 #include <optional>
 
-// ---- Forward decls (Bullet) ----
-class btHeightfieldTerrainShape;
-struct btDefaultMotionState;
-class btRigidBody;
-class btDiscreteDynamicsWorld;
+#include "include/RiftShared/PhysicsWorld.hpp"
 
 // ---- Keys / tiles ----
 struct TerrainTileKey { int32_t x{}, y{}; };
-inline int64_t TerrainKey(int32_t x, int32_t y) { return (int64_t(x) << 32) ^ uint32_t(y); }
+inline int64_t TerrainKey(int32_t x, int32_t y) {
+    return (int64_t(x) << 32) ^ uint32_t(y);
+}
 
 struct TerrainTile {
     // Height samples, row-major (y outer, x inner), length = W * H
     std::vector<float> heights;
-    int   W = 0, H = 0;                 // samples per side
-    float metersPerSample = 1.0f;       // XY spacing
-    float minZ = 0.0f, maxZ = 0.0f;     // range (meters)
+    int   W = 0, H = 0;           // samples per side
+    float metersPerSample = 1.0f; // XY spacing
+    float minZ = 0.0f, maxZ = 0.0f;
     // World-space position of sample (0,0) for this tile
     float originX = 0.0f, originY = 0.0f;
 };
 
-// Bullet lifetime bundle (owned by caller)
-struct TerrainBulletObjects {
-    btHeightfieldTerrainShape* shape = nullptr;
-    btDefaultMotionState* motion = nullptr;
-    btRigidBody* body = nullptr;
+// RiftPhys-rust lifetime bundle (static bodies added for this tile)
+struct TerrainPhysObjects {
+    std::vector<std::uint32_t> bodyIds; // IDs returned by World::AddBox/Add* etc.
 };
 
 class TerrainService {
@@ -52,14 +48,15 @@ public:
     const TerrainTile& GetOrBuild(TerrainTileKey k);
     bool Has(TerrainTileKey k) const { return cache_.count(TerrainKey(k.x, k.y)) != 0; }
 
-    // Build Bullet heightfield + rigid body and add to world (Z-up by default).
-    TerrainBulletObjects AddToBulletWorld(const TerrainTile& t,
-        btDiscreteDynamicsWorld* world,
-        int upAxis = 2,
+    // Build static terrain representation in RiftPhys-rust world.
+    // Currently: approximates the tile as a single static box covering its AABB.
+    TerrainPhysObjects AddToPhysicsWorld(const TerrainTile& t,
+        RiftPhysRust::World& world,
         float friction = 0.9f);
 
-    // Remove + delete objects created by AddToBulletWorld.
-    static void RemoveFromBulletWorld(btDiscreteDynamicsWorld* world, TerrainBulletObjects& objs);
+    // Remove and delete static bodies created by AddToPhysicsWorld.
+    static void RemoveFromPhysicsWorld(RiftPhysRust::World& world,
+        TerrainPhysObjects& objs);
 
 private:
     TerrainTile BuildTile(TerrainTileKey k);

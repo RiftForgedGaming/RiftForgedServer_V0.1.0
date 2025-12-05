@@ -1,5 +1,6 @@
 #pragma once
 #include <cstring>
+#include "include/RiftShared/Ids.hpp"
 #include "rfh_wire_endian_and_serializers.hpp"
 #include "../c2s_messages/c2s_messages.hpp"
 
@@ -117,7 +118,7 @@ namespace RiftHandler::C2S {
         // channel (u8)
         uint8_t ch = 0;
         if (!UnpackScalarLE(d, o, M, ch)) return false;
-        m.channel = static_cast<RiftHandler::Shared::Channel>(ch);
+        m.channel = static_cast<RiftHandler::Shared::ChatChannel>(ch);
 
         // text (u16 length + bytes)
         uint16_t tlen = 0;

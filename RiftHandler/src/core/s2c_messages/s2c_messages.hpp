@@ -3,9 +3,10 @@
 #include <vector>
 #include <optional>
 #include <string>
-
+#include "include/RiftShared/Ids.hpp"
 #include "../common_types/common_types.hpp"
 #include "../serialization/rfh_wire_endian_and_serializers.hpp"
+#include "include/RiftShared/Math.hpp"
 
 namespace RiftHandler::S2C {
 
@@ -774,7 +775,7 @@ namespace RiftHandler::S2C {
     };
     struct S2C_ChatMessage {
         uint32_t                server_tick{ 0 };
-        Shared::Channel           channel{ Shared::Channel::Local };
+        Shared::ChatChannel           channel{ Shared::ChatChannel::Local };
         // Sender (ids only; display names can be looked up client-side)
         uint64_t                from_user{ 0 };
         uint64_t                from_char{ 0 };

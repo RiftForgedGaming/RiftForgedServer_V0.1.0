@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "TerrainService.hpp"
+#include "include/RiftShared/PhysicsWorld.hpp" // if you have alias RF::PhysicsWorld, otherwise optional
 
 #include <algorithm>
 #include <cmath>
@@ -11,10 +12,6 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_FAILURE_STRINGS
 #include "stb_image.h"
-
-// ---- Bullet ----
-#include <btBulletDynamicsCommon.h>
-#include <BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h>
 
 // ===================== tiny 2D FBM (value noise) =====================
 namespace {
@@ -51,7 +48,6 @@ namespace {
         return norm > 0.f ? sum / norm : 0.f; // [-1,1]
     }
 
-    // ---- helpers ----
     // If key looks like a *sample origin* (e.g. 4096,0) use 1*mps steps; else tile index -> (W-1)*mps.
     static inline void init_tile_common(TerrainTile& t, TerrainTileKey k, int W, int H, float mps) {
         t.W = W; t.H = H; t.metersPerSample = mps;
@@ -143,7 +139,10 @@ std::optional<TerrainTile> TerrainService::LoadFromPNG(TerrainTileKey k) const {
         data8 = stbi_load(path.c_str(), &w, &h, &comp, 0);
         if (!data8) return std::nullopt;
     }
-    if (w <= 1 || h <= 1) { if (is16) stbi_image_free(data16); else stbi_image_free(data8); return std::nullopt; }
+    if (w <= 1 || h <= 1) {
+        if (is16) stbi_image_free(data16); else stbi_image_free(data8);
+        return std::nullopt;
+    }
 
     TerrainTile t;
     init_tile_common(t, k, w, h, mps_);
@@ -260,74 +259,91 @@ void TerrainService::ComputeMinMax(TerrainTile& t) const {
     t.minZ = *mn; t.maxZ = *mx;
 }
 
-// ===================== Bullet helpers =====================
-
-TerrainBulletObjects TerrainService::AddToBulletWorld(const TerrainTile& t,
-    btDiscreteDynamicsWorld* world,
-    int upAxis,
+TerrainPhysObjects TerrainService::AddToPhysicsWorld(
+    const TerrainTile& t,
+    RiftPhysRust::World& world,
     float friction)
 {
-    TerrainBulletObjects out{};
-    if (!world || t.W < 2 || t.H < 2 || t.heights.empty()) return out;
+    TerrainPhysObjects out{};
 
-    const bool flipQuadEdges = false;
-    auto* shape = new btHeightfieldTerrainShape(
-        t.W, t.H,
-        static_cast<const void*>(t.heights.data()),
-        /*heightScale (ignored for PHY_FLOAT)*/ 1.0f,
-        t.minZ, t.maxZ,
-        upAxis,
-        PHY_FLOAT,
-        flipQuadEdges
-    );
+    if (!world.IsValid() || t.W < 2 || t.H < 2 || t.heights.empty()) {
+        return out;
+    }
 
-    shape->setMargin(0.0f);
-    // XY scale in meters, Z scale baked into values
-    shape->setLocalScaling(btVector3(t.metersPerSample, t.metersPerSample, 1.0f));
-
+    // Axis-aligned box that covers the tile’s XY footprint and Z range
     const float halfX = (t.W - 1) * t.metersPerSample * 0.5f;
     const float halfY = (t.H - 1) * t.metersPerSample * 0.5f;
-    const float zCenter = 0.5f * (t.minZ + t.maxZ);
+    const float centerX = t.originX + halfX;
+    const float centerY = t.originY + halfY;
 
-    std::cout << "[terrain] tile WH=(" << t.W << "," << t.H << ") mps=" << t.metersPerSample
-        << " minZ=" << t.minZ << " maxZ=" << t.maxZ << " zCenter=" << zCenter
+    const float zCenter = 0.5f * (t.minZ + t.maxZ);
+    const float halfZ = 0.5f * (t.maxZ - t.minZ);
+
+    if (halfX <= 0.f || halfY <= 0.f || halfZ <= 0.f) {
+        return out;
+    }
+
+    std::cout << "[terrain] tile WH=(" << t.W << "," << t.H
+        << ") mps=" << t.metersPerSample
+        << " minZ=" << t.minZ << " maxZ=" << t.maxZ
+        << " zCenter=" << zCenter
         << " origin=(" << t.originX << "," << t.originY << ")\n";
 
-    btTransform xform; xform.setIdentity();
-    xform.setOrigin(btVector3(t.originX + halfX, t.originY + halfY, zCenter));
-    auto* motion = new btDefaultMotionState(xform);
+    RPhysBoxBodyDesc desc{};
 
-    btRigidBody::btRigidBodyConstructionInfo rbInfo(
-        /*mass*/ 0.0f, motion, shape, btVector3(0, 0, 0)
-    );
-    auto* body = new btRigidBody(rbInfo);
-    body->setFriction(friction);
-    body->setUserIndex(0);
+    // Pose (world space)
+    desc.pose.pos.x = centerX;
+    desc.pose.pos.y = centerY;
+    desc.pose.pos.z = zCenter;
 
-    int flags = body->getCollisionFlags();
-    flags |= btCollisionObject::CF_STATIC_OBJECT;
-    flags &= ~btCollisionObject::CF_KINEMATIC_OBJECT;
-    flags &= ~btCollisionObject::CF_NO_CONTACT_RESPONSE;
-    body->setCollisionFlags(flags);
+    desc.pose.rot.x = 0.0f;
+    desc.pose.rot.y = 0.0f;
+    desc.pose.rot.z = 0.0f;
+    desc.pose.rot.w = 1.0f;
 
-    world->addRigidBody(body, btBroadphaseProxy::StaticFilter, btBroadphaseProxy::AllFilter);
-    world->updateSingleAabb(body);
+    // Static terrain: zero velocity
+    desc.vel.lin.x = 0.0f;
+    desc.vel.lin.y = 0.0f;
+    desc.vel.lin.z = 0.0f;
 
-    out.shape = shape;
-    out.motion = motion;
-    out.body = body;
+    desc.vel.ang.x = 0.0f;
+    desc.vel.ang.y = 0.0f;
+    desc.vel.ang.z = 0.0f;
 
-    if (auto* h = body->getBroadphaseHandle()) {
-        std::cout << "[terrain] flags=" << body->getCollisionFlags()
-            << " group=" << h->m_collisionFilterGroup
-            << " mask=" << h->m_collisionFilterMask << "\n";
+    // Half extents
+    desc.hx = halfX;
+    desc.hy = halfY;
+    desc.hz = halfZ;
+
+    // Static body
+    desc.mass = 0.0f;
+    desc.body_type = RPHYS_BODY_STATIC;
+
+    // Material – map "friction" to both static/dynamic for now
+    desc.material.mu_static = friction;
+    desc.material.mu_dynamic = friction;
+    desc.material.restitution = 0.0f;
+
+    // Optional: tag the body with something (0 is fine if you don’t care)
+    desc.user_tag = 0u;
+
+    const std::uint32_t bodyId = world.AddBox(desc);
+    if (bodyId != 0u) {
+        out.bodyIds.push_back(bodyId);
     }
+
     return out;
 }
 
-void TerrainService::RemoveFromBulletWorld(btDiscreteDynamicsWorld* world, TerrainBulletObjects& objs) {
-    if (!world) return;
-    if (objs.body) { world->removeRigidBody(objs.body); delete objs.body;   objs.body = nullptr; }
-    if (objs.motion) { delete objs.motion; objs.motion = nullptr; }
-    if (objs.shape) { delete objs.shape;  objs.shape = nullptr; }
+void TerrainService::RemoveFromPhysicsWorld(
+    RiftPhysRust::World& world,
+    TerrainPhysObjects& objs)
+{
+    for (std::uint32_t id : objs.bodyIds) {
+        if (id != 0u) {
+            world.RemoveBody(id);
+        }
+    }
+    objs.bodyIds.clear();
 }
+

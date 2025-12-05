@@ -96,13 +96,13 @@
     <ClInclude Include="include\RiftAbilities\AbilityRuntime.hpp">
       <Filter>include\RiftAbilities</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftAbilities\RiftAbilitiesHooks.hpp">
+    <ClInclude Include="include\RiftAbilities\Hooks.hpp">
       <Filter>include\RiftAbilities</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftAbilities\AbilityBundle.hpp">
+    <ClInclude Include="include\RiftAbilities\StatusData.hpp">
       <Filter>include\RiftAbilities</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftAbilities\DamageTypes.hpp">
+    <ClInclude Include="include\RiftAbilities\AbilityTypes.hpp">
       <Filter>include\RiftAbilities</Filter>
     </ClInclude>
   </ItemGroup>

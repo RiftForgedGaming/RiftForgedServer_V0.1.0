@@ -54,12 +54,6 @@
     <ClInclude Include="src\entities\EntityID\EntityID.hpp">
       <Filter>src\entities\EntityID</Filter>
     </ClInclude>
-    <ClInclude Include="src\entities\EntityManager\EntityManager.hpp">
-      <Filter>src\entities\EntityManager</Filter>
-    </ClInclude>
-    <ClInclude Include="src\entities\ComponentManager\ComponentManager.hpp">
-      <Filter>src\entities\ComponentManager</Filter>
-    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -67,9 +61,6 @@
     </ClCompile>
     <ClCompile Include="src\api\RiftState.cpp">
       <Filter>src\api</Filter>
-    </ClCompile>
-    <ClCompile Include="src\entities\EntityManager\EntityManager.cpp">
-      <Filter>src\entities\EntityManager</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

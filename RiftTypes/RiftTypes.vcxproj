@@ -129,6 +129,9 @@
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftphys;c:\users\brinn\riftforged\riftstate</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -138,7 +141,18 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
-    <ClInclude Include="include\RiftTypes\rftypes.hpp" />
+    <ClInclude Include="include\RiftShared\Combat.hpp" />
+    <ClInclude Include="include\RiftShared\Entity.hpp" />
+    <ClInclude Include="include\RiftShared\EntityState.hpp" />
+    <ClInclude Include="include\RiftShared\Ids.hpp" />
+    <ClInclude Include="include\RiftShared\Math.hpp" />
+    <ClInclude Include="include\RiftShared\Physics\PhysicsBridge.hpp" />
+    <ClInclude Include="include\RiftShared\Physics\PhysicsWorld.hpp" />
+    <ClInclude Include="include\RiftShared\Physics\RiftMaterials.hpp" />
+    <ClInclude Include="include\RiftShared\Physics\RiftPhysMaterialBridge.hpp" />
+    <ClInclude Include="include\RiftShared\RiftECS\ComponentManager.hpp" />
+    <ClInclude Include="include\RiftShared\RiftECS\EntityManager.hpp" />
+    <ClInclude Include="include\RiftShared\Statuses.hpp" />
     <ClInclude Include="pch.h" />
   </ItemGroup>
   <ItemGroup>
@@ -148,7 +162,9 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="RiftTypes.cpp" />
+    <ClCompile Include="src\Physics\PhysicsBridge.cpp" />
+    <ClCompile Include="src\Physics\RiftMaterials.cpp" />
+    <ClCompile Include="src\RiftECS\EntityManager.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

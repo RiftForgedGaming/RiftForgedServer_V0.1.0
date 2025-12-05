@@ -18,6 +18,9 @@
       <Platform>x64</Platform>
     </ProjectConfiguration>
   </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="RiftInventory_Bench.cpp" />
+  </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
     <Keyword>Win32Proj</Keyword>
@@ -118,19 +121,16 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftinventory;C:\users\brinn\riftforged\riftabilities;C:\users\brinn\riftforged\RiftParticles;C:\users\brinn\riftforged\RiftComponents;C:\users\brinn\riftforged\RiftElements;C:\users\brinn\riftforged\RiftCrafting;C:\users\brinn\riftforged\RiftState;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftinventory;C:\users\brinn\riftforged\riftabilities;C:\users\brinn\riftforged\RiftParticles;C:\users\brinn\riftforged\RiftComponents;C:\users\brinn\riftforged\RiftElements;C:\users\brinn\riftforged\RiftCrafting;C:\users\brinn\riftforged\RiftState;c:\users\brinn\riftforged\RiftPhys;c:\users\brinn\riftforged\RiftTypes;c:\users\brinn\riftforged\riftbag;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\Release</AdditionalLibraryDirectories>
-      <AdditionalDependencies>RiftInventory.lib;RiftAbilities.lib;RiftParticles.lib;RiftElements.lib;RiftComponents.lib;RiftCrafting.lib;RiftState.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>C:\users\brinn\riftforged\x64\Release;C:\users\brinn\riftforged\ThirdParty\riftphys-rust</AdditionalLibraryDirectories>
+      <AdditionalDependencies>RiftInventory.lib;RiftAbilities.lib;RiftParticles.lib;RiftElements.lib;RiftComponents.lib;RiftCrafting.lib;RiftState.lib;riftphys_ffi.lib;riftphys.lib;RiftCombat.lib;RiftBag.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
-  <ItemGroup>
-    <ClCompile Include="RiftInventory_Bench.cpp" />
-  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

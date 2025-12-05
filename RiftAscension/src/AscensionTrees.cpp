@@ -1,221 +1,152 @@
+// File: AscensionTrees.cpp
+
 #include "pch.h"
-#include "../include/RiftAscension/AscensionTrees.hpp"
+#include "../include/RiftAscension/AscensionTypes.hpp"
+#include "../include/RiftAscension/IDataSource.hpp"
+#include "include/RiftShared/Entity.hpp"           // for AscensionComponent::kNodeCount
+#include <nlohmann/json.hpp>
+#include <fstream>
+#include <stdexcept>
 
-#include <unordered_map>
+namespace RF::Ascension {
 
-using namespace RF::Ascension;
+    static NodeKind ParseNodeKind(const std::string& s);
+    static ClassId  ParseClass(const std::string& s);
 
-namespace {
+    struct JsonDataSource : IDataSource
+    {
+        AscensionTreeDef solar{};
+        AscensionTreeDef rift{};
+        static NodeKind ParseNodeKind(const std::string& s)
+        {
+            if (s == "start")        return NodeKind::Start;
+            if (s == "minor")        return NodeKind::Minor;
+            if (s == "major")        return NodeKind::Major;
+            if (s == "mastery")      return NodeKind::Mastery;
+            if (s == "surge_mastery")return NodeKind::SurgeMastery;
+            if (s == "capstone")     return NodeKind::Capstone;
+            if (s == "utility")      return NodeKind::Utility;
+            if (s == "sink")         return NodeKind::Sink;
 
-    struct StaticData : IDataSource {
-        std::vector<BranchDef> vBranches;
-        std::vector<ClusterDef> vClusters;
-        std::vector<NodeDef>    vNodes;
-
-        std::unordered_map<BranchId, size_t> idxBranch;
-        std::unordered_map<ClusterId, size_t> idxCluster;
-        std::unordered_map<NodeId, size_t> idxNode;
-
-        // IDataSource
-        const std::vector<BranchDef>& branches() const override { return vBranches; }
-        const std::vector<ClusterDef>& clusters() const override { return vClusters; }
-        const std::vector<NodeDef>& nodes()    const override { return vNodes; }
-
-        std::optional<const BranchDef*> findBranch(BranchId id) const override {
-            if (auto it = idxBranch.find(id); it != idxBranch.end())
-                return &vBranches[it->second];
-            return std::nullopt;
-        }
-        std::optional<const ClusterDef*> findCluster(ClusterId id) const override {
-            if (auto it = idxCluster.find(id); it != idxCluster.end())
-                return &vClusters[it->second];
-            return std::nullopt;
-        }
-        std::optional<const NodeDef*> findNode(NodeId id) const override {
-            if (auto it = idxNode.find(id); it != idxNode.end())
-                return &vNodes[it->second];
-            return std::nullopt;
+            // Fallback so bad data doesn't UB the tree; treat as minor.
+            return NodeKind::Minor;
         }
 
-        // helpers to push and index
-        void addBranch(const BranchDef& b) {
-            idxBranch[b.id] = vBranches.size();
-            vBranches.push_back(b);
+        static ClassId ParseClass(const std::string& s)
+        {
+            if (s == "Solar")    return ClassId::Solar;
+            if (s == "Glacial")  return ClassId::Glacial;
+            if (s == "Verdant")  return ClassId::Verdant;
+            if (s == "Rift")     return ClassId::Rift;
+
+            return ClassId::None;
         }
-        void addCluster(const ClusterDef& c) {
-            idxCluster[c.id] = vClusters.size();
-            vClusters.push_back(c);
+
+        JsonDataSource()
+        {
+            solar = LoadTreeFromFile("data/ascension/solar_ascension_tree.v1.json");
+            rift = LoadTreeFromFile("data/ascension/rift_ascension_tree.v1.json");
         }
-        void addNode(const NodeDef& n) {
-            idxNode[n.id] = vNodes.size();
-            vNodes.push_back(n);
+
+        const AscensionTreeDef& GetTree(ClassId cls) const override
+        {
+            switch (cls)
+            {
+            case ClassId::Solar:   return solar;
+            case ClassId::Rift:    return rift;
+            default:               return solar; // temp until others exist
+            }
+        }
+
+        static AscensionTreeDef LoadTreeFromFile(const std::string& path)
+        {
+            std::ifstream in(path);
+            if (!in) throw std::runtime_error("Failed to open ascension tree: " + path);
+
+            nlohmann::json j;
+            in >> j;
+
+            AscensionTreeDef def{};
+            def.schema = j.value("schema", "");
+            def.cls = ParseClass(j.at("class").get<std::string>());
+            def.maxResonancePoints = j.value("max_resonance_points", 0);
+
+            const auto& nodesJson = j.at("nodes");
+            for (const auto& nj : nodesJson)
+            {
+                NodeSlot slot = static_cast<NodeSlot>(nj.at("slot").get<int>());
+                if (slot >= AscensionComponent::kNodeCount)
+                    throw std::runtime_error("Ascension slot out of range in " + path);
+
+                NodeDef n{};
+                n.slot = slot;
+                n.kind = ParseNodeKind(nj.at("kind").get<std::string>());
+                n.rpCost = nj.at("rp_cost").get<int>();
+                n.minLevel = nj.at("min_level").get<int>();
+
+                if (nj.contains("prereq_slots"))
+                {
+                    for (int s : nj["prereq_slots"])
+                        n.prereqSlots.push_back(static_cast<NodeSlot>(s));
+                }
+
+                if (nj.contains("grants"))
+                {
+                    const auto& g = nj["grants"];
+
+                    if (g.contains("ability_group_unlock"))
+                        n.abilityUnlockIds =
+                        g["ability_group_unlock"].get<std::vector<std::string>>();
+
+                    if (g.contains("ability_unlocks")) {
+                        auto more = g["ability_unlocks"].get<std::vector<std::string>>();
+                        n.abilityUnlockIds.insert(n.abilityUnlockIds.end(), more.begin(), more.end());
+                    }
+
+                    if (g.contains("target_ability"))
+                        n.targetAbilityId = g["target_ability"].get<std::string>();
+
+                    n.classScalarMul = g.value("solar_scalar_mul",
+                        g.value("rift_scalar_mul", 1.0f));
+                    n.classCritChanceBonus = g.value("solar_crit_chance_bonus",
+                        g.value("rift_crit_chance_bonus", 0.0f));
+                    n.willRegenMul = g.value("will_regen_mul", 1.0f);
+
+                    n.aoeRadiusMul = g.value("solar_aoe_radius_mul",
+                        g.value("rift_aoe_radius_mul", 1.0f));
+                    n.aoeScalarMul = g.value("solar_aoe_scalar_mul",
+                        g.value("rift_aoe_scalar_mul", 1.0f));
+                    n.dotDurationMul = g.value("solar_dot_duration_mul", 1.0f);
+                    n.dotScalarMul = g.value("solar_dot_scalar_mul", 1.0f);
+                    n.shockPenetrationBonus = g.value("shock_penetration_bonus", 0.0f);
+                    n.kineticAttackSpeedMul = g.value("kinetic_attack_speed_mul", 1.0f);
+                    n.castSpeedMul = g.value("cast_speed_mul", 1.0f);
+
+                    n.buffDurationMul = g.value("buff_duration_mul", 1.0f);
+                    n.buffDamageMulBonus = g.value("radiant_damage_mul_bonus",
+                        g.value("shock_damage_mul_bonus", 0.0f));
+
+                    n.abilityScalarMul = g.value("scalar_vs_class_base_mul", 1.0f);
+                    n.abilityCritBonusAdd = g.value("crit_bonus_add", 0.0f);
+                    n.abilityConsumeMul = g.value("searing_consume_mul",
+                        g.value("overloaded_consume_mul", 1.0f));
+                    n.gcdReductionPct = g.value("gcd_reduction_pct", 0.0f);
+
+                    n.isCornerstone = g.value("cornerstone_tag", false);
+                }
+
+                def.nodes[slot] = std::move(n);
+                def.hasNode[slot] = true;
+            }
+
+            return def;
         }
     };
 
-    // one-rank core ability
-    static NodeDef MakeCoreAbility(NodeId id, BranchId b, ClassId owner, const char* name, AbilityId abilityToUnlock)
+    const IDataSource& GetJsonClassTrees()
     {
-        NodeDef n{};
-        n.id = id; n.branch = b; n.kind = NodeKind::Ability; n.ownedByClass = owner;
-        n.name = name; n.shortDesc = std::string("Unlocks ") + name; n.maxRank = 1;
-
-        RankDef r{};
-        r.reqs.push_back({ ReqKind::ClassLevelAtLeast, 1, {}, owner, SpecId::None, {} });
-        r.costs.push_back({ CostKind::ResonancePoint, 1 });
-        r.effects.push_back({ EffectKind::UnlockAbility, abilityToUnlock, "core", 0.f, false });
-
-        n.ranks = { r };
-        return n;
+        static JsonDataSource s;
+        return s;
     }
 
-    // 3-rank param modifier
-    static NodeDef MakeThreeRankParam(NodeId id, BranchId b, ClassId owner, const char* name,
-        AbilityId ab, const char* param, float perRankDeltaPct,
-        NodeId requiresNode)
-    {
-        NodeDef n{};
-        n.id = id; n.branch = b; n.kind = NodeKind::Modifier; n.ownedByClass = owner;
-        n.name = name; n.shortDesc = name; n.maxRank = 3;
-
-        RankDef r1{}, r2{}, r3{};
-
-        if ((bool)requiresNode) {
-            r1.reqs.push_back({ ReqKind::HasNode, 0, requiresNode, ClassId::None, SpecId::None, {} });
-        }
-        r1.costs.push_back({ CostKind::ResonancePoint, 1 });
-        r1.effects.push_back({ EffectKind::ModifyParam, ab, param, perRankDeltaPct, true });
-
-        r2.costs.push_back({ CostKind::ResonancePoint, 1 });
-        r2.effects.push_back({ EffectKind::ModifyParam, ab, param, perRankDeltaPct, true });
-
-        r3.costs.push_back({ CostKind::ResonancePoint, 1 });
-        r3.effects.push_back({ EffectKind::ModifyParam, ab, param, perRankDeltaPct, true });
-
-        n.ranks = { r1, r2, r3 };
-        return n;
-    }
-
-    static void BuildAllTrees(StaticData& D)
-    {
-        // Branch IDs
-        BranchId solarB{ 1 }, frostB{ 2 }, verdB{ 3 }, riftB{ 4 };
-        // Cluster IDs
-        ClusterId solarC{ 101 }, frostC{ 201 }, verdC{ 301 }, riftC{ 401 };
-        // Node IDs
-        NodeId solarCore{ 1001 }, frostCore{ 2001 }, verdCore{ 3001 }, riftCore{ 4001 };
-
-        // ---- SOLAR ----
-        {
-            auto core = MakeCoreAbility(solarCore, solarB, ClassId::Solar, "Solar Burst", AbilityId{ 20001 });
-            auto modR = MakeThreeRankParam(NodeId{ 1002 }, solarB, ClassId::Solar,
-                "Radiant Burn Radius +10%/rank",
-                AbilityId{ 20001 }, "burn.radius%", +10.f, solarCore);
-
-            D.addNode(core);
-            D.addNode(modR);
-
-            ClusterDef C{ solarC, solarB, "Solar Core", { core.id, modR.id } };
-            D.addCluster(C);
-
-            BranchDef B{};
-            B.id = solarB; B.name = "Solar Path"; B.classId = ClassId::Solar;
-            B.clusters = { C.id };
-            D.addBranch(B);
-        }
-
-        // ---- FROST ----
-        {
-            auto core = MakeCoreAbility(frostCore, frostB, ClassId::Frost, "Glacial Spear", AbilityId{ 21001 });
-            auto mod = MakeThreeRankParam(NodeId{ 2002 }, frostB, ClassId::Frost,
-                "Chill Duration +10%/rank",
-                AbilityId{ 21001 }, "chill.duration%", +10.f, frostCore);
-
-            D.addNode(core);
-            D.addNode(mod);
-
-            ClusterDef C{ frostC, frostB, "Frost Core", { core.id, mod.id } };
-            D.addCluster(C);
-
-            BranchDef B{}; B.id = frostB; B.name = "Frost Path"; B.classId = ClassId::Frost; B.clusters = { C.id };
-            D.addBranch(B);
-        }
-
-        // ---- VERDANT ----
-        {
-            auto core = MakeCoreAbility(verdCore, verdB, ClassId::Verdant, "Thorn Volley", AbilityId{ 22001 });
-            auto mod = MakeThreeRankParam(NodeId{ 3002 }, verdB, ClassId::Verdant,
-                "Bleed Chance +8%/rank",
-                AbilityId{ 22001 }, "bleed.chance%", +8.f, verdCore);
-
-            D.addNode(core);
-            D.addNode(mod);
-
-            ClusterDef C{ verdC, verdB, "Verdant Core", { core.id, mod.id } };
-            D.addCluster(C);
-
-            BranchDef B{}; B.id = verdB; B.name = "Verdant Path"; B.classId = ClassId::Verdant; B.clusters = { C.id };
-            D.addBranch(B);
-        }
-
-        // ---- RIFT ----
-        {
-            auto core = MakeCoreAbility(riftCore, riftB, ClassId::Rift, "Void Lance", AbilityId{ 23001 });
-            auto mod = MakeThreeRankParam(NodeId{ 4002 }, riftB, ClassId::Rift,
-                "Void Lance Damage +6%/rank",
-                AbilityId{ 23001 }, "damage%", +6.f, riftCore);
-
-            D.addNode(core);
-            D.addNode(mod);
-
-            ClusterDef C{ riftC, riftB, "Rift Core", { core.id, mod.id } };
-            D.addCluster(C);
-
-            BranchDef B{}; B.id = riftB; B.name = "Rift Path"; B.classId = ClassId::Rift; B.clusters = { C.id };
-            D.addBranch(B);
-        }
-    }
-
-    StaticData& Singleton()
-    {
-        static StaticData S;
-        static bool built = false;
-        if (!built) { BuildAllTrees(S); built = true; }
-        return S;
-    }
-
-} // anon
-
-// Public API
-const IDataSource& RF::Ascension::GetDefaultClassTrees() { return Singleton(); }
-
-bool RF::Ascension::CanAccessClass(ClassId cls,
-    uint16_t resonanceLevel,
-    const int pcClassLevels[4],
-    const AccessRules& rules)
-{
-    if (cls == ClassId::None) return false;
-    const int idx = (int)cls;
-    const bool hasClass = (idx >= 0 && idx < 4 && pcClassLevels[idx]>0);
-    if (!hasClass) return false;
-
-    int primaryIdx = -1;
-    for (int i = 0; i < 4; i++) if (pcClassLevels[i] > 0) { primaryIdx = i; break; }
-
-    if (primaryIdx < 0) return false;
-    if (resonanceLevel >= rules.multiclassResLevel) return true;
-    return idx == primaryIdx;
-}
-
-bool RF::Ascension::BranchAccessibleForPlayer(const BranchDef& branch,
-    uint16_t resonanceLevel,
-    const int pcClassLevels[4],
-    const AccessRules& rules)
-{
-    if (branch.classId != ClassId::None)
-        return CanAccessClass(branch.classId, resonanceLevel, pcClassLevels, rules);
-
-    if (branch.specId != SpecId::None)
-        return !rules.hideUngatedSpecBranches;
-
-    return true;
-}
+} // namespace RF::Ascension

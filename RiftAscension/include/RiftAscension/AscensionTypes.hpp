@@ -1,74 +1,74 @@
+// AscensionTypes.hpp
 #pragma once
 #include <string>
 #include <vector>
-#include <optional>
-#include <cstdint>
-#include "AscensionIds.hpp"
-#include "AscensionEnums.hpp"
+#include <array>
+
+#include "AscensionEnums.hpp"              // NodeKind, ClassId, etc.
+#include "include/RiftShared/Entity.hpp"   // AscensionComponent::kNodeCount
 
 namespace RF::Ascension {
 
-    struct Requirement {
-        ReqKind kind{};
-        int     i{};                // generic integer (level, depth, etc.)
-        NodeId  other{};            // for HasNode
-        ClassId cls{ ClassId::None }; // for class-gated reqs
-        SpecId  spec{ SpecId::None }; // for spec-gated reqs
-        std::string storyFlag;      // for StoryFlag
+    using NodeSlot = uint16_t;
+
+    // Tie tree size directly to AscensionComponent
+    static constexpr uint16_t kMaxNodesPerTree = RF::AscensionComponent::kNodeCount;
+
+    struct NodeDef
+    {
+        NodeSlot   slot{};                         // 0..kMaxNodesPerTree-1
+        NodeKind   kind{ NodeKind::Minor };        // default to minor
+
+        // Cost / gating
+        int        rpCost = 0;                   // RP cost for buying this node once
+        int        minLevel = 1;                   // required *class* level
+
+        // Prereq node slots (by index in this same tree)
+        std::vector<NodeSlot> prereqSlots;
+
+        // Ability unlocks
+        std::vector<std::string> abilityUnlockIds; // id_path strings
+        std::string              targetAbilityId;  // for mastery nodes
+
+        // Class-wide modifiers
+        float classScalarMul = 1.0f;  // solar_scalar_mul / rift_scalar_mul / etc.
+        float classCritChanceBonus = 0.0f;
+        float willRegenMul = 1.0f;
+
+        float aoeRadiusMul = 1.0f;
+        float aoeScalarMul = 1.0f;
+        float dotDurationMul = 1.0f;
+        float dotScalarMul = 1.0f;
+        float shockPenetrationBonus = 0.0f;
+        float kineticAttackSpeedMul = 1.0f;
+        float castSpeedMul = 1.0f;
+
+        // Buff / surge modifiers
+        float buffDurationMul = 1.0f;
+        float buffDamageMulBonus = 0.0f;
+
+        // Per-ability mastery
+        float abilityScalarMul = 1.0f;
+        float abilityCritBonusAdd = 0.0f;
+        float abilityConsumeMul = 1.0f;
+        float gcdReductionPct = 0.0f;
+
+        // Cornerstone marker (e.g. L20 capstones)
+        bool  isCornerstone = false;
+
+        // Make MSVC happy for default construction
+        NodeDef() = default;
     };
 
-    struct Cost {
-        CostKind kind{ CostKind::ResonancePoint };
-        int      amount{ 1 };
+    struct AscensionTreeDef
+    {
+        std::string schema;                 // "solar_ascension_tree.v1"
+        ClassId     cls{};                  // Solar / Glacial / Verdant / Rift
+        int         maxResonancePoints = 0; // 20 for core tree
+
+        // Node table (index == slot)
+        std::array<NodeDef, kMaxNodesPerTree> nodes;
+        std::array<bool, kMaxNodesPerTree> hasNode{};
     };
 
-    struct Effect {
-        EffectKind kind{};
-        AbilityId  ability{};     // for UnlockAbility / ModifyParam target
-        std::string param;        // e.g., "burn.radius"
-        float       delta{ 0.f };   // change applied
-        bool        multiplicative{ false };
-        // Passive stats/tags can use param like "RadiantDamage%" or "Tag:Radiant"
-    };
-
-    struct RankDef {
-        std::vector<Requirement> reqs;
-        std::vector<Cost>        costs;
-        std::vector<Effect>      effects;
-    };
-
-    struct NodeDef {
-        NodeId      id{};
-        NodeKind    kind{ NodeKind::Ability };
-        BranchId    branch{};
-        std::optional<ClusterId> cluster;
-        ClassId     ownedByClass{ ClassId::None }; // optional ownership/gating hint
-        SpecId      ownedBySpec{ SpecId::None };
-
-        std::string name;
-        std::string shortDesc;
-
-        int         maxRank{ 1 };
-        std::vector<RankDef> ranks; // size == maxRank
-
-        // UI hints
-        std::vector<std::string> tags; // "Radiant","AoE","DoT","Surge"
-    };
-
-    struct ClusterDef {
-        ClusterId id{};
-        BranchId  branch{};
-        std::string title;
-        std::vector<NodeId> nodes; // ordered as shown
-        // layoutHints could live here if needed
-    };
-
-    struct BranchDef {
-        BranchId id{};
-        std::string name;
-        ClassId  classId{ ClassId::None }; // core branch OR none for spec-only branches
-        SpecId   specId{ SpecId::None };   // specialization branch OR none
-        std::vector<ClusterId> clusters;
-        std::vector<NodeId>    sideNodes; // upgradeable sinks
-    };
-}
+} // namespace RF::Ascension

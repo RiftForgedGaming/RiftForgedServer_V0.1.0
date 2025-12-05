@@ -9,6 +9,7 @@
 #include <cstring>
 #include <type_traits>
 #include <stdexcept>
+#include "include/RiftShared/Math.hpp"
 
 #include "../../src/core/s2c_messages/s2c_messages.hpp"
 #include "../../src/core/c2s_inputmsg/c2s_inputmsg.hpp"

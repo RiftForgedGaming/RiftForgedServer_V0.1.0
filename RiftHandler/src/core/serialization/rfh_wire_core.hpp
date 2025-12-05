@@ -4,7 +4,7 @@
 #include <vector>
 #include <type_traits>
 #include <concepts>
-
+#include "include/RiftShared/Ids.hpp"
 #include "rfh_wire_endian_and_serializers.hpp"  // ::Wire::PackScalarLE / ::Wire::UnpackScalarLE
 
 // ---------- ADL helper (GLOBAL namespace, not inside RiftHandler::Wire) ----------

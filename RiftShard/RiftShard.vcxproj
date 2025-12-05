@@ -127,7 +127,7 @@
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifttime;C:\users\brinn\riftforged\RiftPhys;C:\users\brinn\riftforged\RiftAI;C:\users\brinn\riftforged\RiftAbilities;C:\users\brinn\riftforged\rifthandler;C:\users\brinn\riftforged\riftstate;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;c:\users\brinn\riftforged\riftapi;c:\users\brinn\riftforged\riftworld;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifttime;C:\users\brinn\riftforged\RiftPhys;C:\users\brinn\riftforged\RiftAI;C:\users\brinn\riftforged\RiftAbilities;C:\users\brinn\riftforged\rifthandler;C:\users\brinn\riftforged\riftstate;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\riftapi;c:\users\brinn\riftforged\RiftTerrain;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>

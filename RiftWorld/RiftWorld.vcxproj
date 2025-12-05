@@ -135,7 +135,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>C:\users\brinn\RiftForged\riftphys\include;c:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;c:\users\brinn\riftforged\RiftState;c:\users\brinn\riftforged\riftabilities;c:\users\brinn\riftforged\rifthandler;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\RiftState;c:\users\brinn\riftforged\riftabilities;c:\users\brinn\riftforged\rifthandler;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\riftphys;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -147,7 +147,6 @@
     <ClInclude Include="framework.h" />
     <ClInclude Include="include\RiftWorld\RiftWorld.hpp" />
     <ClInclude Include="pch.h" />
-    <ClInclude Include="src\terrain\TerrainService\TerrainService.hpp" />
     <ClInclude Include="src\world\Eldoria\World\World.hpp" />
   </ItemGroup>
   <ItemGroup>
@@ -158,7 +157,6 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="src\api\RiftWorld.cpp" />
-    <ClCompile Include="src\terrain\TerrainService\TerrainService.cpp" />
     <ClCompile Include="src\world\Eldoria\World\World.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

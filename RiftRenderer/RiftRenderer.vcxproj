@@ -182,11 +182,15 @@
     <ClCompile Include="src\d3d11\Profiler_D3D11.cpp" />
     <ClCompile Include="src\d3d11\Shader_D3D11.cpp" />
     <ClCompile Include="src\d3d11\Texture_D3D11.cpp" />
+    <ClCompile Include="src\dx11\rr_dx11.cpp" />
+    <ClCompile Include="src\dx11\rr_dx11_skybox.cpp" />
+    <ClCompile Include="src\dx11\rr_dx11_terrain.cpp" />
+    <ClCompile Include="src\dx11\rr_dx11_world.cpp" />
+    <ClCompile Include="src\dx11\rr_dx11_worldskybox.cpp" />
     <ClCompile Include="src\glsl\rr_glsl.glslinc">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="src\gltf\rr_gltf.cpp" />
-    <ClCompile Include="src\rr_dx11.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="src\glsl\example_glsl.vert" />

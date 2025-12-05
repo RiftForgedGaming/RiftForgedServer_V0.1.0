@@ -133,6 +133,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\RiftState;c:\users\brinn\riftforged\RiftAbilities;c:\users\brinn\riftforged\RiftInventory;c:\users\brinn\riftforged\RiftBag;c:\users\brinn\riftforged\RiftTypes;c:\users\brinn\riftforged\RiftWorld;c:\users\brinn\riftforged\RiftPhys;c:\users\brinn\riftforged\rifthandler;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>

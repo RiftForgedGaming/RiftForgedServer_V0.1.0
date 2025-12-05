@@ -1,7 +1,9 @@
-﻿#pragma once
+﻿// File: RiftState.hpp
+#pragma once
 
-#include "../../src/entities/entity/Entity.hpp"
-#include "../../src/entities/entityID/EntityID.hpp"
+#include "include/RiftShared/Entity.hpp"
+#include "include/RiftShared/Ids.hpp"
+
 #include <string>
 #include <memory>
 #include <functional>
@@ -32,19 +34,9 @@ namespace RF {
     struct MonsterComponent;
     struct ProjectileBallistic;
 	struct ProjectileHitscan;
-
-    // PROGRESSION
-    struct Progression {
-        uint32_t classId{ 0 };
-        uint16_t classLevel{ 0 };
-        uint32_t classXP{ 0 };
-
-        uint16_t resonanceLevel{ 1 };
-        uint32_t resonanceXP{ 0 };
-
-        static uint32_t ClassNeed(uint16_t nextLv) { return 250u + (nextLv - 1) * 150u; }
-        static uint32_t ResonanceNeed(uint16_t nextLv) { return 400u + (nextLv - 1) * 250u; }
-    };
+    struct ShimmerWalletComponent;
+    struct ParticleWalletComponent;
+    struct StatusComponent;
 
     class RiftState {
     public:
@@ -54,13 +46,19 @@ namespace RF {
         bool get_player_component(EntityID id, PlayerComponent& out) const;
         bool get_progression(EntityID id, Progression& out) const;
         bool set_progression(EntityID id, const Progression& pr);
-
+        bool is_entity_valid(EntityID id) const;
+        void queue_entity_destroy(EntityID id);
         // ---- XP helpers ----
         struct LevelUpResult {
             bool classLeveled{ false };
             bool resonanceLeveled{ false };
             Progression after{};
         };
+        bool get_ascension(EntityID id, AscensionComponent& out) const;
+        bool set_ascension(EntityID id, const AscensionComponent& asc);
+
+        // optional: direct pointer for systems that want to mutate in place
+        AscensionComponent* get_ascension_mut(EntityID id);
 
         bool grant_class_xp(EntityID id, uint32_t amount, LevelUpResult* resultOut = nullptr);
         bool grant_resonance_xp(EntityID id, uint32_t amount, LevelUpResult* resultOut = nullptr);
@@ -70,16 +68,23 @@ namespace RF {
         void     destroy_entity(EntityID id);
         void     flush_destruction_queue();
 
-        bool is_alive(EntityID id) const;
 
         bool get_transform(EntityID id, Transform& out_transform) const;
         bool set_transform(EntityID id, const Transform& transform);
 
         bool get_stats(EntityID id, StatsComponent& out_stats) const;
         bool apply_damage(EntityID target, EntityID instigator, int32_t damage);
-
-        // NEW: simple Will spend hook for abilities
         bool spend_will(EntityID id, int32_t amount);
+        bool heal(EntityID target, int32_t amount);
+        bool add_will(EntityID id, int32_t amount);
+
+        bool set_stats(EntityID id, const StatsComponent& stats);
+
+        bool add_modifiers(EntityID, const ModifierComponent& stats);
+
+        bool get_status_component(EntityID id, StatusComponent& out) const;
+        bool set_status_component(EntityID id, const StatusComponent& sc);
+
 
         // --- ITERATION (header-only template) ---
         template <class Fn>

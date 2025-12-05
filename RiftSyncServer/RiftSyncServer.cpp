@@ -56,7 +56,10 @@
 using namespace rshard;
 
     #include "src/terrain/TerrainService/TerrainService.hpp"
-
+#include "include/RiftShared/Ids.hpp"
+#include "include/RiftShared/Math.hpp"
+#include "include/RiftShared/Entity.hpp"
+#include "include/RiftShared/EntityState.hpp"
     // 1) Messages
     #include "src/core/c2s_messages/c2s_messages.hpp"
     #include "src/core/s2c_messages/s2c_messages.hpp"
@@ -560,25 +563,71 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
     }
 
     // =============== RF::EntityID helpers =================
-    static inline uint32_t eid_u32(RF::EntityID id) noexcept { return id.v; }
-    static inline RF::EntityID eid_from_u32(uint32_t v) noexcept { RF::EntityID id{}; id.v = v; return id; }
+// =============== RF::EntityID raw helpers =================
+// INTERNAL ONLY: do not use for network IDs.
+    inline uint32_t eid_raw(RF::EntityID id) noexcept { return id.v; }
+
+    inline EntityID eid_from_raw(uint32_t v) noexcept {
+        EntityID id{};
+        id.v = v;
+        return id;
+    }
+
+    // If you want to keep old names for now to avoid refactors:
+    inline uint32_t eid_u32(EntityID id) noexcept { return eid_raw(id); }
+    inline EntityID eid_from_u32(uint32_t v) noexcept { return eid_from_raw(v); }
+
     // ---- Network projectile tagging (server -> client top-bit), file-scope ----
     namespace RFNet {
-        static constexpr uint32_t kNetProjectileBit = 0x80000000u;
+        using RF::NetEntityID;
+
+        // Top bit on the wire means "this is a projectile entity"
+        static constexpr NetEntityID kNetProjectileBit = 0x80000000u;
+        // What portion of the net ID is the index (must match EntityID::index layout)
+        static constexpr NetEntityID kNetIndexMask = 0x00FFFFFFu;
 
         // Which ECS entities should be sent as "projectiles" on the wire
-        static std::unordered_set<uint32_t> g_proj_tag;  // key = eid_u32(entity)
+        // Keyed by base net ID (no projectile bit).
+        static std::unordered_set<NetEntityID> g_proj_tag;
 
-        inline void tag_projectile(RF::EntityID e) { g_proj_tag.insert(eid_u32(e)); }
-        inline void untag_projectile(RF::EntityID e) { g_proj_tag.erase(eid_u32(e)); }
-
-        inline bool is_projectile(RF::EntityID e) { return g_proj_tag.count(eid_u32(e)) != 0; }
-
-        inline uint32_t to_net_id(RF::EntityID e) {
-            const uint32_t u = eid_u32(e);
-            return g_proj_tag.count(u) ? (u | kNetProjectileBit) : u;
+        // Base net ID derived from internal EntityID.
+        inline NetEntityID base_net_id(RF::EntityID e) noexcept {
+            // entity index is already masked to 24 bits
+            return static_cast<NetEntityID>(e.index());
         }
+
+        inline void tag_projectile(RF::EntityID e) {
+            g_proj_tag.insert(base_net_id(e));
+        }
+
+        inline void untag_projectile(RF::EntityID e) {
+            g_proj_tag.erase(base_net_id(e));
+        }
+
+        inline bool is_projectile(RF::EntityID e) {
+            return g_proj_tag.count(base_net_id(e)) != 0;
+        }
+
+        // Build the actual wire NetEntityID (index + optional projectile bit).
+        inline NetEntityID to_net_id(RF::EntityID e) {
+            const NetEntityID base = base_net_id(e);
+            return g_proj_tag.count(base) ? (base | kNetProjectileBit) : base;
+        }
+
+        // Helpers if you ever need to reason about a NetEntityID directly:
+
+        inline bool net_is_projectile(NetEntityID nid) {
+            return (nid & kNetProjectileBit) != 0;
+        }
+
+        inline NetEntityID net_base_index(NetEntityID nid) {
+            return (nid & kNetIndexMask);
+        }
+
+        // You *do not* reconstruct EntityID from NetEntityID by casting.
+        // If you need that, write a dedicated mapping using net_base_index().
     }
+
 
 
     // ============== Snapshot frame ==============
@@ -942,7 +991,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         return true;
     }
 
-    static inline btRigidBody* FindBodyByEntity(RFPhys::World& world, uint32_t eid) {
+    static inline btRigidBody* FindBodyByEntity(RiftPhysRust::World& world, uint32_t eid) {
         auto* w = world.raw(); if (!w) return nullptr;
         auto& arr = w->getCollisionObjectArray();
         for (int i = 0, n = arr.size(); i < n; ++i) {
@@ -978,10 +1027,10 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             return co->getUserIndex() != ignoreUserIndex;       // skip only self
         }
     };
-    static constexpr float kCapsuleRadius = 0.75f;
-    static constexpr float kCapsuleCylHeight = 1.5f;
-    static constexpr float kSpawnSkin = 0.10f;
-    static inline float CapsuleCenterOffset() { return 0.5f * kCapsuleCylHeight + kCapsuleRadius + kSpawnSkin; }
+    //static constexpr float kCapsuleRadius = 0.75f;
+    //static constexpr float kCapsuleCylHeight = 1.5f;
+    //static constexpr float kSpawnSkin = 0.10f;
+    //static inline float CapsuleCenterOffset() { return 0.5f * kCapsuleCylHeight + kCapsuleRadius + kSpawnSkin; }
 
     static bool SweepCapsuleDown(btDynamicsWorld* w, float x, float y, float& outCenterZ) {
         if (!w) return false;
@@ -1084,14 +1133,6 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
     }
 
     // ===================== Abilities bus adapter =====================
-    struct ServerAbilitiesBus : public RiftAbilities::IBus {
-        struct Backref { std::unordered_map<uint32_t, std::vector<RF::EntityID>>* owned; RiftNetTransport* net; } ref;
-        explicit ServerAbilitiesBus(Backref r) : ref(r) {}
-        bool conn_to_player(uint32_t conn, RF::EntityID& out) override {
-            auto& owned = *ref.owned; auto it = owned.find(conn); if (it == owned.end() || it->second.empty()) return false; out = it->second.front(); return true;
-        }
-        void send_to(uint32_t conn, const std::vector<uint8_t>& bytes) override { ref.net->send_to(conn, bytes.data(), (uint32_t)bytes.size()); }
-    };
 
     // ===== Ability Will cost table =====
     static int WillCostForAbility(uint32_t ability_id) {
@@ -1338,9 +1379,6 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     << " shape=" << (sh ? sh->getName() : "<null>") << "\n";
             }
 
-            // ---- Abilities wiring
-            abilities_bus_ = std::make_unique<ServerAbilitiesBus>(ServerAbilitiesBus::Backref{ &owned_, &net_ });
-            abilities_ = std::make_unique<RiftAbilities::Module>(state_, phys_, *abilities_bus_);
             // ---- Monsters (JSON tables) ----
             {
                 const std::filesystem::path monPath = "./data/monsters/monsters_v1.json";
@@ -1414,7 +1452,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
 
             hooks.fire_hitscan = [this](RF::EntityID shooter, const RiftAPI::Vec3& tgt) {
-                ::RiftHandler::Shared::Vec3 t{ tgt.x, tgt.y, tgt.z };
+                Vec3 t{ tgt.x, tgt.y, tgt.z };
                 (void)test_projectile_raycast(shooter, &t, /*range*/18.0f);
                 };
 
@@ -1426,9 +1464,6 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     (void)test_melee_capsule_sweep(npc, r);
                     };
 
-                A.fireBow = [this](RF::EntityID npc, const RiftAPI::Vec3& tgt, float r, int dmg) {
-                    if (abilities_) abilities_->npc_fire_bow(npc, { tgt.x, tgt.y, tgt.z }, r, dmg);
-                    };
             }
 
             ai_ = std::make_unique<RiftAI::Brain>(api_);
@@ -2497,12 +2532,6 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 }
             }
 
-            if (abilities_) {
-                Shared::Vec3 dir = m.aim_direction;
-                if (std::fabs(dir.x) + std::fabs(dir.y) + std::fabs(dir.z) < 1e-6f)
-                    dir = m.local_direction_intent;
-                abilities_->on_rift_dir_intent(current_conn_, dir);
-            }
         }
         void On(const C2S::TurnIntentMsg& m) override {
 #if !RF_CAM_FACE_MOUSE
@@ -2549,7 +2578,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
             auto itIn = input_.find(eid_u32(eid));
             bool camValid = false;
-            Shared::Vec3 camF{};
+            Vec3 camF{};
             if (itIn != input_.end()) {
                 camF = itIn->second.camF;
                 const float a2 = camF.x * camF.x + camF.y * camF.y;
@@ -2561,7 +2590,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 break;
 
             case WeaponMode::Bow: {
-                Shared::Vec3 camTgt{};
+                Vec3 camTgt{};
                 bool useAim = false;
                 if (camValid) {
                     RF::Transform me{}; (void)state_.get_transform(eid, me);
@@ -2575,7 +2604,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 break;
             }
             case WeaponMode::Gun: {
-                Shared::Vec3 camTgt{};
+                Vec3 camTgt{};
                 bool useAim = false;
                 if (camValid) {
                     RF::Transform me{}; (void)state_.get_transform(eid, me);
@@ -2633,9 +2662,9 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
     #ifdef RF_STATE_HAS_SPEND_WILL
             if (!state_.spend_will(eid, willCost)) return;
     #endif
-            Shared::Vec3 tgt = m.target_position;
+            Vec3 tgt = m.target_position;
             const bool hasTgt = (std::fabs(tgt.x) + std::fabs(tgt.y) + std::fabs(tgt.z)) > 1e-5f;
-            const Shared::Vec3* aim = hasTgt ? &tgt : nullptr;
+            const Vec3* aim = hasTgt ? &tgt : nullptr;
 
             switch (active_weapon_mode(current_conn_)) {
             case WeaponMode::Melee:
@@ -3218,7 +3247,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             float strafe{ 0 }, forward{ 0 }, yawRate{ 0 };
             float inactive_s{ 999.f };
             bool  sprint{ false };
-            Shared::Vec3 camF{ 0,0,0 };
+            Vec3 camF{ 0,0,0 };
         };
 
         void apply_input(RF::EntityID eid, float strafe, float forward, float yawRate) {
@@ -3283,16 +3312,6 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                     if (itIS != input_.end()) {
                         itIS->second.sprint = sprint;
                         itIS->second.inactive_s = 0.0f;
-                    }
-                }
-
-                if (abilities_) abilities_->on_rift_dir_intent(conn, Shared::Vec3{ local_x, local_y, 0.0f });
-                {
-                    const uint32_t id = eid_u32(eid);
-                    if (btDynamicsWorld* w_local = world_for_eid(id)) {
-                        if (TileSim* T_local = tile_of_eid(id)) {
-                            if (btRigidBody* rb = find_rb_in_tile(*T_local, id)) rb->activate(true);
-                        }
                     }
                 }
                 return true;
@@ -3678,7 +3697,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
 
 
-        bool test_projectile_raycast(RF::EntityID eid, const Shared::Vec3* aimTargetOpt, float range_m) {
+        bool test_projectile_raycast(RF::EntityID eid, const Vec3* aimTargetOpt, float range_m) {
             const uint32_t id = eid_u32(eid);
             TileSim* T = tile_of_eid(id); if (!T) return false;
             btDynamicsWorld* w = T->world.raw(); if (!w) return false;
@@ -3757,7 +3776,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
 
 
-        bool fire_bow(RF::EntityID shooter, const Shared::Vec3* aimTargetOpt) {
+        bool fire_bow(RF::EntityID shooter, const Vec3* aimTargetOpt) {
             const uint32_t sid = eid_u32(shooter);
             TileSim* T = tile_of_eid(sid); if (!T) return false;
             btRigidBody* srb = find_rb_in_tile(*T, sid); if (!srb) return false;
@@ -3789,7 +3808,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             btRigidBody* rb = (T_local ? find_rb_in_tile(*T_local, id) : nullptr); if (!rb) return;
 
             RF::Transform t{}; if (!state_.get_transform(eid, t)) return;
-            auto dir_from_intent = [&](C2S::RiftStepDirectionalIntent di, float yaw)->Shared::Vec3 {
+            auto dir_from_intent = [&](C2S::RiftStepDirectionalIntent di, float yaw)->Vec3 {
                 switch (di) {
                 case C2S::RiftStepDirectionalIntent::Intentional_Forward:  return { -std::sinf(yaw),  std::cosf(yaw), 0.0f };
                 case C2S::RiftStepDirectionalIntent::Intentional_Backward: return { std::sinf(yaw), -std::cosf(yaw), 0.0f };
@@ -3798,7 +3817,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 default:                                                   return { std::sinf(yaw), -std::cosf(yaw), 0.0f };
                 }
                 };
-            Shared::Vec3 dir{}; bool usedHint = false;
+            Vec3 dir{}; bool usedHint = false;
             if ((m.flags & RiftHandler::C2S::RiftStepActivationMsg::RSF_HAS_HINT_TARGET) != 0u) {
                 const float lx = m.client_hint_target.x, ly = m.client_hint_target.y; const float l2 = lx * lx + ly * ly;
                 if (l2 > 1e-6f) {
@@ -3827,7 +3846,8 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 const btScalar vz = rb->getLinearVelocity().getZ(); rb->setLinearVelocity(btVector3(0, 0, vz)); rb->activate(true); SnapCapsuleToGround(w, rb);
                 const btTransform& tfOut = rb->getWorldTransform(); t.px = (float)tfOut.getOrigin().x(); t.py = (float)tfOut.getOrigin().y(); t.pz = (float)tfOut.getOrigin().z(); state_.set_transform(eid, t);
             }
-            S2C::S2C_RiftStep out{}; out.server_tick = static_cast<uint32_t>(current_tick_); out.instigator_entity_id = eid_u32(eid);
+            S2C::S2C_RiftStep out{}; out.server_tick = static_cast<uint32_t>(current_tick_); out.instigator_entity_id = RFNet::to_net_id(eid);
+
             out.actual_start_position = MetersToQPos3((float)start.x(), (float)start.y(), (float)start.z());
             out.calculated_target_position = MetersToQPos3((float)targetXY.x(), (float)targetXY.y(), (float)targetXY.z());
             out.actual_final_position = MetersToQPos3(t.px, t.py, t.pz);
@@ -4200,7 +4220,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             out.text = (in.text.size() > kMaxText) ? in.text.substr(0, kMaxText) : in.text;
 
             switch (in.channel) {
-            case Shared::Channel::Local: {
+            case Shared::ChatChannel::Local: {
                 // Local radius
                 const float R = 60.0f;
                 RF::Transform me{};
@@ -4220,7 +4240,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 break;
             }
 
-            case Shared::Channel::Whisper: {
+            case Shared::ChatChannel::Whisper: {
                 // Resolve by exact targetName
                 std::string target = in.targetName;
                 if (target.empty()) break;
@@ -4253,7 +4273,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 break;
             }
 
-            case Shared::Channel::Global: {
+            case Shared::ChatChannel::Global: {
                 // Very simple global
                 std::vector<RiftNetTransport::ConnId> conns;
                 net_.get_active_conns(conns);
@@ -4261,8 +4281,8 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                 break;
             }
 
-            case Shared::Channel::Party:
-            case Shared::Channel::Guild:
+            case Shared::ChatChannel::Party:
+            case Shared::ChatChannel::Guild:
             default:
                 // Stubs; integrate with your party/guild later
                 send_chat_to(fromConn, out); // at least send back to sender for now
@@ -4276,8 +4296,6 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         };
 
         std::unordered_map<uint64_t/*charId*/, CharState> g_chars;
-        std::unordered_map<RiftNetTransport::ConnId, uint64_t/*charId*/> conn2char;
-
         // trivial validator using your gating later (RiftComponents/RiftInventory)
         struct ServerValidator : RiftBag::IValidator {
             bool canPerformArmor(uint32_t def, RiftBag::Armor slot, int lvl, std::string* why) const override {
@@ -4608,8 +4626,7 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         std::vector<TerrainBulletObjects> terrain_bodies_{};
         btVector3 terrain_bias_{ 0,0,0 };
         // abilities
-        std::unique_ptr<RiftAbilities::Module> abilities_{};
-        std::unique_ptr<ServerAbilitiesBus>    abilities_bus_{};
+
 
         // ---- AI / API ----
         RiftAPI::API api_{};

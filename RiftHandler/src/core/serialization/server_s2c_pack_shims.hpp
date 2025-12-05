@@ -1,6 +1,8 @@
 ﻿#pragma once
 #include <vector>
 #include <cstdint>
+#include "include/RiftShared/Ids.hpp"
+#include "include/RiftShared/Math.hpp"
 
 #include "../s2c_messages/s2c_messages.hpp"
 #include "rfh_wire_endian_and_serializers.hpp"

@@ -1,4 +1,3 @@
-// include/RiftShard/ShardWorld.hpp
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -8,65 +7,143 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include "include/RiftShared/Physics/PhysicsBridge.hpp"
 
-#include <btBulletDynamicsCommon.h>
-#include <BulletCollision/CollisionShapes/btCapsuleShape.h>
+#include "include/RiftShared/Math.hpp"
+#include "include/RiftState/RiftState.hpp"           // RF::Transform
+#include "include/TerrainService/TerrainService.hpp" // TerrainService, TerrainTileKey
 
-#include "include/RiftPhys/RiftPhysAPI.hpp"
-#include "src/terrain/TerrainService/TerrainService.hpp"  // TerrainService, TerrainTileKey, TerrainKey
-#include "include/RiftState/RiftState.hpp"                // RF::Transform
 #include "../../include/RiftShard/Types.hpp"
 #include "../../include/RiftShard/Config.hpp"
 
+// riftphys-rust wrapper (forward-declared types)
+#include "include/RiftShared/Physics/PhysicsWorld.hpp"
+
 namespace rshard {
+
     struct WorldConfig;
 
-    // Thin container for per-tile Bullet worlds + AOI + terrain hookup
+    // World-space sweep / raycast queries across all tiles
+    struct CapsuleSweepWorldQuery {
+        RF::Vec3 fromW;
+        RF::Vec3 toW;
+        float    radius;
+        float    halfHeight;
+        std::uint32_t ignoreEid = 0;
+    };
+
+    struct CapsuleSweepWorldHit {
+        bool          hit{ false };
+        std::uint32_t eid{ 0 };
+        float         fraction{ 1.0f };
+        RF::Vec3      pointW{};
+        RF::Vec3      normalW{};
+        bool          startedOverlapping{ false };
+    };
+
+    struct RaycastWorldQuery {
+        RF::Vec3      originW;
+        RF::Vec3      dirUnitW;
+        float         maxDist;
+        std::uint32_t ignoreEid = 0;
+    };
+
+    struct RaycastWorldHit {
+        bool          hit{ false };
+        std::uint32_t eid{ 0 };
+        float         fraction{ 1.0f };
+        RF::Vec3      pointW{};
+        RF::Vec3      normalW{};
+    };
+
+    // Thin container for per-tile RiftPhys worlds + AOI + terrain hookup
     struct ShardWorld {
         void init(const WorldConfig& cfg);
+
+        // Build terrain tiles from environment variables and populate TerrainService.
+        // Returns the number of tiles discovered.
+        int buildTerrainFromEnv();
+
         // ---- Tile world ----
         struct TileSim {
-            int ix = 0, iz = 0;
-            RFPhys::World world;
-            btVector3 anchor{ 0,0,0 };
-            std::vector<btCollisionObject*> statics;
-            std::unordered_set<uint32_t> entities;
-            bool active = false; // <— add this
+            TileSim(int ix_, int iz_, float cellMeters);
+
+            int ix = 0;
+            int iz = 0;
+
+            // Per-tile deterministic physics world
+            RiftPhysRust::World world;
+
+            // Anchor in WORLD space
+            float anchorX = 0.f;
+            float anchorY = 0.f;
+            float anchorZ = 0.f;
+
+            // IDs for static terrain bodies, if any
+            std::vector<std::uint32_t> terrainBodyIds;
+
+            // eid -> bodyId mapping for this tile
+            std::unordered_map<std::uint32_t, std::uint32_t> bodies;
+
+            // Membership set for convenience
+            std::unordered_set<std::uint32_t> entities;
+
+            bool active = false;
         };
+
+        // Stable tile index for world coordinates
         static inline void ixiz_stable(float wx, float wy, float cell, int& ix, int& iz) {
             constexpr float kEps = 1e-4f;
             const float x = (wx >= 0.f) ? (wx - kEps) : (wx + kEps);
             const float y = (wy >= 0.f) ? (wy - kEps) : (wy + kEps);
-            ix = (int)std::floor(x / cell);
-            iz = (int)std::floor(y / cell);
+            ix = static_cast<int>(std::floor(x / cell));
+            iz = static_cast<int>(std::floor(y / cell));
         }
-        bool maybeRebucketEntity(uint32_t eid);
+
+        bool maybeRebucketEntity(std::uint32_t eid);
 
         struct SimGrid {
             float Cell = 512.f;
             float Halo = 24.f;
-            std::unordered_map<int64_t, std::unique_ptr<TileSim>> tiles;
-            std::unordered_map<uint32_t, int64_t> where;
-            static inline int64_t key(int ix, int iz) { return (int64_t(ix) << 32) ^ (uint32_t)iz; }
+
+            // tileKey -> tile
+            std::unordered_map<std::int64_t, std::unique_ptr<TileSim>> tiles;
+            // eid -> tileKey
+            std::unordered_map<std::uint32_t, std::int64_t> where;
+
+            static inline std::int64_t key(int ix, int iz) {
+                return (static_cast<std::int64_t>(ix) << 32) ^ static_cast<std::uint32_t>(iz);
+            }
+
             static inline void ixiz(float x, float y, float cell, int& ix, int& iz) {
-                ix = (int)std::floor(x / cell);
-                iz = (int)std::floor(y / cell);
+                ix = static_cast<int>(std::floor(x / cell));
+                iz = static_cast<int>(std::floor(y / cell));
             }
         };
 
-        // ---- Minimal AOI grid (cell size configurable) ----
+        // ---- Minimal AOI grid ----
         struct AoiGrid {
-            float cellSize = 192.f; // match server AOI cell (RFK::AOI_CELL_M)
-            std::unordered_map<int64_t, std::vector<uint32_t>> cell2ents;
-            std::unordered_map<uint32_t, int64_t> ent2cell;
+            float cellSize = 192.f;
+            std::unordered_map<std::int64_t, std::vector<std::uint32_t>> cell2ents;
+            std::unordered_map<std::uint32_t, std::int64_t> ent2cell;
+
             struct CellCoord { int x, y; };
-            static inline int64_t pack(int cx, int cy) { return (int64_t(cx) << 32) ^ (uint32_t)cy; }
+
+            static inline std::int64_t pack(int cx, int cy) {
+                return (static_cast<std::int64_t>(cx) << 32) ^ static_cast<std::uint32_t>(cy);
+            }
+
             inline CellCoord cell_of(float px, float py) const {
                 const float s = cellSize;
-                return { (int)std::floor(px / s), (int)std::floor(py / s) };
+                return {
+                    static_cast<int>(std::floor(px / s)),
+                    static_cast<int>(std::floor(py / s))
+                };
             }
-            void on_spawn(uint32_t eid, float px, float py) { move(eid, px, py); }
-            void on_despawn(uint32_t eid) {
+
+            void on_spawn(std::uint32_t eid, float px, float py) { move(eid, px, py); }
+
+            void on_despawn(std::uint32_t eid) {
                 auto it = ent2cell.find(eid);
                 if (it == ent2cell.end()) return;
                 auto itc = cell2ents.find(it->second);
@@ -77,11 +154,14 @@ namespace rshard {
                 }
                 ent2cell.erase(it);
             }
-            void move(uint32_t eid, float px, float py) {
+
+            void move(std::uint32_t eid, float px, float py) {
                 const auto cc = cell_of(px, py);
-                const int64_t key = pack(cc.x, cc.y);
+                const std::int64_t key = pack(cc.x, cc.y);
+
                 auto it = ent2cell.find(eid);
                 if (it != ent2cell.end() && it->second == key) return;
+
                 if (it != ent2cell.end()) {
                     auto itc = cell2ents.find(it->second);
                     if (itc != cell2ents.end()) {
@@ -90,22 +170,28 @@ namespace rshard {
                         if (v.empty()) cell2ents.erase(itc);
                     }
                 }
+
                 ent2cell[eid] = key;
                 cell2ents[key].push_back(eid);
             }
-            void query_circle(float cx, float cy, float radius, uint32_t max_out, std::vector<uint32_t>& out_ids) const {
+
+            void query_circle(float cx, float cy, float radius,
+                std::uint32_t max_out,
+                std::vector<std::uint32_t>& out_ids) const
+            {
                 out_ids.clear();
                 const float s = cellSize;
-                const int minx = (int)std::floor((cx - radius) / s);
-                const int maxx = (int)std::floor((cx + radius) / s);
-                const int miny = (int)std::floor((cy - radius) / s);
-                const int maxy = (int)std::floor((cy + radius) / s);
+                const int minx = static_cast<int>(std::floor((cx - radius) / s));
+                const int maxx = static_cast<int>(std::floor((cx + radius) / s));
+                const int miny = static_cast<int>(std::floor((cy - radius) / s));
+                const int maxy = static_cast<int>(std::floor((cy + radius) / s));
+
                 for (int cyi = miny; cyi <= maxy; ++cyi) {
                     for (int cxi = minx; cxi <= maxx; ++cxi) {
-                        const int64_t key = pack(cxi, cyi);
+                        const std::int64_t key = pack(cxi, cyi);
                         auto itc = cell2ents.find(key);
                         if (itc == cell2ents.end()) continue;
-                        for (uint32_t eid : itc->second) {
+                        for (std::uint32_t eid : itc->second) {
                             out_ids.push_back(eid);
                             if (out_ids.size() >= max_out) return;
                         }
@@ -117,29 +203,43 @@ namespace rshard {
         // API
         TileSim& ensureTile(int ix, int iz);
         TileSim& ensureTileAtWorld(float wx, float wy);
-        int buildTerrainFromEnv(); // returns # loaded tiles
 
         // Physics / AOI surface
-        void addCapsule(uint32_t eid, const RF::Transform& t);
-        void removeBody(uint32_t eid);
-        btRigidBody* findBody(uint32_t eid);
-        btDynamicsWorld* worldForEid(uint32_t eid);
-        TileSim* tileOfEid(uint32_t eid);
+        void addCapsule(std::uint32_t eid, const RF::Transform& t);
+        void removeBody(std::uint32_t eid);
 
-        void aoiOnSpawn(uint32_t eid, float px, float py);
-        void aoiOnDespawn(uint32_t eid);
-        void aoiMove(uint32_t eid, float px, float py);
-        void queryAOI(float cx, float cy, float radius, uint32_t maxOut, std::vector<uint32_t>& out) const;
+        // Lookup helpers in RiftPhys space
+        std::uint32_t          bodyIdForEid(std::uint32_t eid) const;
+        RiftPhysRust::World* worldForEid(std::uint32_t eid);
+        TileSim* tileOfEid(std::uint32_t eid);
+
+        // AOI passthrough
+        void aoiOnSpawn(std::uint32_t eid, float px, float py);
+        void aoiOnDespawn(std::uint32_t eid);
+        void aoiMove(std::uint32_t eid, float px, float py);
+        void queryAOI(float cx, float cy, float radius,
+            std::uint32_t maxOut,
+            std::vector<std::uint32_t>& out) const;
+
         void forEachTile(const std::function<void(TileSim&)>& fn) const;
 
         float cellMeters() const { return grid_.Cell; }
         float haloMeters() const { return grid_.Halo; }
-        SimGrid        grid_;
- private:
-     void initTileWorld(TileSim&);
-    
-     AoiGrid        aoi_;
-     TerrainService terrain_;
+
+        // World-space queries
+        bool capsuleSweepWorld(const CapsuleSweepWorldQuery& q,
+            CapsuleSweepWorldHit& outHit);
+
+        bool raycastWorld(const RaycastWorldQuery& q,
+            RaycastWorldHit& outHit);
+
+        SimGrid grid_;
+
+    private:
+        void initTileWorld(TileSim&);
+
+        AoiGrid        aoi_;
+        TerrainService terrain_;
     };
 
 } // namespace rshard

@@ -45,9 +45,6 @@
     <ClInclude Include="include\RiftWorld\RiftWorld.hpp">
       <Filter>include\RiftWorld</Filter>
     </ClInclude>
-    <ClInclude Include="src\terrain\TerrainService\TerrainService.hpp">
-      <Filter>src\terrain\TerrainService</Filter>
-    </ClInclude>
     <ClInclude Include="src\world\Eldoria\World\World.hpp">
       <Filter>src\world\Eldoria\World</Filter>
     </ClInclude>
@@ -58,9 +55,6 @@
     </ClCompile>
     <ClCompile Include="src\world\Eldoria\World\World.cpp">
       <Filter>src\world\Eldoria\World</Filter>
-    </ClCompile>
-    <ClCompile Include="src\terrain\TerrainService\TerrainService.cpp">
-      <Filter>src\terrain\TerrainService</Filter>
     </ClCompile>
     <ClCompile Include="src\api\RiftWorld.cpp">
       <Filter>src\api</Filter>

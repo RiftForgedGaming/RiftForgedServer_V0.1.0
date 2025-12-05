@@ -13,8 +13,20 @@
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
     </Filter>
-    <Filter Include="include\RiftTypes">
+    <Filter Include="include\RiftShared">
       <UniqueIdentifier>{a4321c83-0b7b-45cc-b6a2-348e80c52ce4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\RiftShared\RiftECS">
+      <UniqueIdentifier>{838ffd41-002a-4b5a-98ec-c305a3f68e56}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\RiftECS">
+      <UniqueIdentifier>{c4e1cb82-63f4-4c25-8025-825d24511448}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\RiftShared\Physics">
+      <UniqueIdentifier>{b5d64c75-c2f7-4197-84e7-049e6349c590}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Physics">
+      <UniqueIdentifier>{33f6979e-d317-406f-af62-488af5ba7ea0}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -24,16 +36,55 @@
     <ClInclude Include="pch.h">
       <Filter>pch_framework</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftTypes\rftypes.hpp">
-      <Filter>include\RiftTypes</Filter>
+    <ClInclude Include="include\RiftShared\Ids.hpp">
+      <Filter>include\RiftShared</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Math.hpp">
+      <Filter>include\RiftShared</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Combat.hpp">
+      <Filter>include\RiftShared</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\EntityState.hpp">
+      <Filter>include\RiftShared</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Entity.hpp">
+      <Filter>include\RiftShared</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\RiftECS\ComponentManager.hpp">
+      <Filter>include\RiftShared\RiftECS</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\RiftECS\EntityManager.hpp">
+      <Filter>include\RiftShared\RiftECS</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Physics\RiftMaterials.hpp">
+      <Filter>include\RiftShared\Physics</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Physics\PhysicsBridge.hpp">
+      <Filter>include\RiftShared\Physics</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Physics\PhysicsWorld.hpp">
+      <Filter>include\RiftShared\Physics</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Physics\RiftPhysMaterialBridge.hpp">
+      <Filter>include\RiftShared\Physics</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Statuses.hpp">
+      <Filter>include\RiftShared</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="RiftTypes.cpp">
-      <Filter>src</Filter>
-    </ClCompile>
     <ClCompile Include="pch.cpp">
       <Filter>pch_framework</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RiftECS\EntityManager.cpp">
+      <Filter>src\RiftECS</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Physics\RiftMaterials.cpp">
+      <Filter>src\Physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Physics\PhysicsBridge.cpp">
+      <Filter>src\Physics</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

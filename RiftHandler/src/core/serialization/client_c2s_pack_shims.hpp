@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <algorithm>
-
+#include "include/RiftShared/Ids.hpp"
 #include "../c2s_messages/c2s_messages.hpp"
 #include "rfh_wire_core.hpp"
 #include "rfh_wire_endian_and_serializers.hpp"

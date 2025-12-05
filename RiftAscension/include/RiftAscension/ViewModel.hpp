@@ -1,48 +1,44 @@
 ﻿#pragma once
+#include <unordered_map>
+#include <unordered_set>
 #include <string>
-#include <vector>
-#include "AscensionIds.hpp"
-#include "AscensionEnums.hpp"
+#include "AscensionTypes.hpp"
+#include "include/RiftShared/Entity.hpp"   // AscensionComponent
 
 namespace RF::Ascension {
-    struct ReqVM { std::string text; bool met{ false }; };
 
-    struct EffectVM {
-        std::string text;       // human-readable summary
-        std::string delta;      // “+10% → +15%”
+    struct AbilityMods
+    {
+        float scalarMul = 1.0f;
+        float critBonusAdd = 0.0f;
+        float consumeMul = 1.0f;
+        float gcdReductionPct = 0.0f;
     };
 
-    struct NodeVM {
-        NodeId      id{};
-        std::string name;
-        NodeKind    kind{};
-        int         rank{ 0 };
-        int         maxRank{ 0 };
-        bool        canIncrease{ false };
-        int         nextCostRP{ 0 };           // resonance point cost for next rank
-        std::vector<ReqVM>   reqs;
-        std::vector<EffectVM> effectsNow;
-        std::vector<EffectVM> effectsNext;
-        std::vector<std::string> tags;
+    struct AscensionProfile
+    {
+        ClassId cls{};
+
+        float classScalarMul = 1.0f;
+        float classCritChanceBonus = 0.0f;
+        float willRegenMul = 1.0f;
+
+        float aoeRadiusMul = 1.0f;
+        float aoeScalarMul = 1.0f;
+        float dotDurationMul = 1.0f;
+        float dotScalarMul = 1.0f;
+        float shockPenetrationBonus = 0.0f;
+        float kineticAttackSpeedMul = 1.0f;
+        float castSpeedMul = 1.0f;
+
+        float buffDurationMul = 1.0f;
+        float buffDamageMulBonus = 0.0f;
+
+        std::unordered_set<std::string> unlockedAbilityIds;
+        std::unordered_map<std::string, AbilityMods> perAbility;
     };
 
-    struct ClusterVM {
-        ClusterId id{};
-        std::string title;
-        std::vector<NodeVM> nodes;
-    };
-
-    struct BranchVM {
-        BranchId id{};
-        std::string name;
-        bool unlocked{ true };  // for specs before story unlocks
-        std::vector<ClusterVM> clusters;
-        std::vector<NodeVM>    sideNodes;
-    };
-
-    struct TreeVM {
-        std::vector<BranchVM> branches;
-        int resonanceAvailable{ 0 };
-        int resonanceSpent{ 0 };
-    };
+    AscensionProfile BuildProfile(const RF::AscensionComponent& asc,
+        uint16_t classLevel,
+        const AscensionTreeDef& tree);
 }

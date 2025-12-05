@@ -129,10 +129,10 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifthandler\;C:\users\brinn\riftforged\riftstate;C:\users\brinn\riftforged\RiftPhys;C:\users\brinn\riftforged\;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;c:\users\brinn\riftforged\riftapi;C:\users\brinn\riftforged\riftutilities;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifthandler\;C:\users\brinn\riftforged\riftstate;C:\users\brinn\riftforged\RiftPhys;C:\users\brinn\riftforged\;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;c:\users\brinn\riftforged\riftapi;C:\users\brinn\riftforged\riftutilities;C:\users\brinn\riftforged\RiftTypes;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
@@ -145,13 +145,13 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
-    <ClInclude Include="include\RiftAbilities\AbilityBundle.hpp" />
+    <ClInclude Include="include\RiftAbilities\StatusData.hpp" />
     <ClInclude Include="include\RiftAbilities\AbilityLoader.hpp" />
     <ClInclude Include="include\RiftAbilities\AbilityData.hpp" />
     <ClInclude Include="include\RiftAbilities\AbilityRuntime.hpp" />
-    <ClInclude Include="include\RiftAbilities\DamageTypes.hpp" />
+    <ClInclude Include="include\RiftAbilities\AbilityTypes.hpp" />
     <ClInclude Include="include\RiftAbilities\RiftAbilities.hpp" />
-    <ClInclude Include="include\RiftAbilities\RiftAbilitiesHooks.hpp" />
+    <ClInclude Include="include\RiftAbilities\Hooks.hpp" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="src\core\basic\BasicAttack.hpp" />
     <ClInclude Include="src\core\player\riftstep\riftstep.hpp" />

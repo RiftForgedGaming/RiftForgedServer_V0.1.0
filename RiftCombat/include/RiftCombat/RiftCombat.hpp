@@ -1,135 +1,56 @@
 #pragma once
 #include <cstdint>
-#include <cstddef>
-#include <string>
+#include <unordered_map>
+#include <vector>
+#include <iostream>
+#include "include/RiftShared/Ids.hpp"
+#include "include/RiftShared/Math.hpp"
+#include "include/RiftShared/Combat.hpp"
+#include "include/RiftShared/PhysicsWorld.hpp"      // <- new alias header
+#include "include/RiftShared/EntityState.hpp"      
+#include "include/RiftAbilities/RiftAbilities.hpp"
+#include "include/RiftAbilities/Hooks.hpp"
+#include "include/RiftState/RiftState.hpp"
 
-namespace RFCombat {
+namespace RiftCombat {
 
-    using Seconds = double;
+    using EntityID = RF::EntityID;
+    using Vec3 = RF::Vec3;
 
-    enum class CombatState : uint8_t { InCombat, OutOfCombat };
-
-    struct Vital {
-        double current{ 0.0 };
-        double max{ 0.0 };
+    struct NetBus {
+        virtual ~NetBus() = default;
+        virtual bool conn_to_player(uint32_t conn, EntityID& outPlayer) = 0;
+        virtual void send_to(uint32_t conn, const std::vector<std::uint8_t>& bytes) = 0;
     };
 
-    struct StatMods {
-        double hpRegenICMul = 1.0;
-        double hpRegenOCMul = 1.0;
-        double willRegenICMul = 1.0;
-        double willRegenOCMul = 1.0;
-        double onHitWillBaseMul = 1.0; // scales base on-hit Will gain
-        double onHitWillStealMul = 1.0; // scales steal amount
+    struct PendingRiftInput {
+        Vec3 dir{ 0.f, 0.f, 0.f };
     };
 
-    struct CastState {
-        std::string abilityId;
-        Seconds timeElapsed{ 0.0 };
-        Seconds timeMax{ 0.0 };
-        bool interruptible{ false };
-        bool cinematic_guard{ false };
-    };
+    class Module {
+    public:
+        Module(RF::RiftState& state,
+            RF::PhysicsWorld& phys,   // <- now your Rust-backed world
+            NetBus& bus,
+            RiftAbilities::Hooks hooks);
 
-    struct ChannelState {
-        std::string abilityId;
-        Seconds timeElapsed{ 0.0 };
-        Seconds timeMax{ 0.0 };
-        bool   interruptible{ true };
-        double healedSoFarHP{ 0.0 };
-        double spentSoFarWill{ 0.0 };
-    };
+        void on_rift_dir_intent(uint32_t conn, const Vec3& dir);
+        void on_rift_activate(uint32_t conn);
+        void on_solar_burst(uint32_t conn);
+        void on_basic_attack(uint32_t conn);
 
-    struct Combatant {
-        // Identity (optional)
-        std::string id;
-        std::string name;
-        uint32_t    netId{ 0 }; // if you want to route events per-player
-
-        // Vitals
-        Vital  health;
-        Vital  will;
-
-        // Combat
-        CombatState state{ CombatState::OutOfCombat };
-        uint32_t    timeSinceHostileMs{ 0 }; // deterministic idle timer
-        Seconds     gcdRemaining{ 0.0 };
-
-        // Runtime buffs/gear scalars
-        StatMods    mods{};
-
-        // Casting/Channeling (owned by the combatant for simplicity)
-        CastState* casting{ nullptr };
-        ChannelState* channel{ nullptr };
-        CastState     castBuf{};
-        ChannelState  channelBuf{};
-    };
-
-    struct Config {
-        // Timers
-        Seconds exitCombatCooldownS = 2.5;
-
-        // HP regen (fractions of max per SECOND)
-        double  hpRegenPerSecOOCFrac = 1.0 / 5.0;   // 100% / 5s
-        double  hpRegenPerSecICFrac = 1.0 / 15.0;  // 100% / 15s
-
-        // Will regen (fractions of max per SECOND)
-        double  willRegenPerSecICFrac = 1.0 / 4.0; // 100% / 4s (IC)
-        double  willRegenPerSecOOCFrac = 1.0 / 4.0; // mirrors IC by default
-
-        // GCD
-        Seconds globalCooldownS = 0.5;
-
-        // Basic attack MP loop
-        double  baseOnHitWillFracOfSelfMax = 0.04; // 4% of attacker MaxWill
-        double  stealOnHitWillFracOfTargetMax = 0.03; // 3% of defender MaxWill
-
-        // Regenerate (channeled self-heal)
-        Seconds regenerateMaxTimeS = 1.0;
-        double  regenerateHealFracMaxHP = 0.25; // heals up to 25% MaxHP at full channel
-        double  regenerateCostFracMaxWill = 0.25; // costs up to 25% MaxWill at full channel
-    };
-
-    struct Events {
-        void (*onEnterCombat)(Combatant&) = nullptr;
-        void (*onExitCombat) (Combatant&) = nullptr;
-        void (*onInterrupt)  (Combatant&, const char* reason) = nullptr;
-        void (*onChannelStart)(Combatant&, const char* abilityId) = nullptr;
-        void (*onChannelEnd)  (Combatant&, const char* abilityId, bool completed) = nullptr;
-    };
-
-    // Deterministic, server-authoritative combat system
-    struct System {
-        Config cfg{};
-        Events ev{};
-
-        // Main tick (fixed dt recommended)
-        void tick(Seconds dtS, Combatant* list, size_t count);
-
-        // Gates
-        void onAttackCommand(Combatant& actor, bool viable, bool inSafezone); // enter combat if viable && !safezone
-        void applyDamage(Combatant* attacker, Combatant& defender, double amount); // damage gates both sides
-        void basicAttackHit(Combatant& attacker, Combatant& defender); // base Will gain + steal; Will Break at 0
-
-        // Regenerate (channeled self-heal)
-        bool  canStartRegenerate(const Combatant& c) const;
-        bool  startRegenerate(Combatant& c);
-        void  stopChannel(Combatant& c, bool completed);
-
-        // Boss helper
-        void  resolveInevitableNull(Combatant& boss, Combatant& target); // applies 250 dmg if boss Will==0 else lethal
-
-        // Utilities
-        void  enterCombat(Combatant& c);
-        void  interrupt(Combatant& c, const char* reason);
+        void npc_melee_swing(EntityID npc, float range, int dmg);
+        void npc_hitscan(EntityID npc, Vec3 target, float range, int dmg);
+        void npc_fire_bow(EntityID npc, Vec3 target, float range, int dmg);
 
     private:
-        // internals
-        static inline double clampd(double v, double lo, double hi);
-        static inline bool   nearlyZero(double v);
+        void do_riftstep(uint32_t conn, EntityID eid, const Vec3& dirIn);
 
-        void tickRegen(Combatant& c, Seconds dtS);
-        void tickChannel(Combatant& c, Seconds dtS);
+        RF::RiftState& state_;
+        RF::PhysicsWorld& phys_;    // <- backed by RiftPhysRust::World under the hood
+        NetBus& bus_;
+        RiftAbilities::Hooks hooks_;
+        std::unordered_map<uint32_t, PendingRiftInput> pending_;
     };
 
-} // namespace RFCombat
+} // namespace RiftCombat

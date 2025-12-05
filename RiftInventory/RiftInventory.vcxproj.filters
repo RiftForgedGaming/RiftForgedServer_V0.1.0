@@ -19,9 +19,6 @@
     <Filter Include="src\RiftInventory">
       <UniqueIdentifier>{eed713a0-8558-4156-a66e-0fd9c940eb8c}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\RiftAbilities">
-      <UniqueIdentifier>{b0af85aa-6b69-4afa-a519-e22641ecdd4b}</UniqueIdentifier>
-    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">

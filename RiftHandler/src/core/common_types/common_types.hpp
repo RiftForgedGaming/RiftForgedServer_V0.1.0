@@ -1,18 +1,13 @@
 ﻿#pragma once
 #include <cstdint>
+#include "include/RiftShared/Math.hpp"
 
 namespace RiftHandler::Shared {
 
 #pragma pack(push, 1)
 
     // --- Core Math Structs ---
-    struct Vec3 {
-        float x{ 0 }, y{ 0 }, z{ 0 };
-    };
 
-    struct Quaternion {
-        float x{ 0 }, y{ 0 }, z{ 0 }, w{ 1 };
-    };
 
     struct AnimState {
         uint16_t current_anim_id{ 0 }; // e.g. idle, run, attack
@@ -125,7 +120,7 @@ namespace RiftHandler::Shared {
         uint32_t quantity{ 0 };
     };
     //chat
-    enum class Channel : uint8_t {
+    enum class ChatChannel : uint8_t {
         Local = 0,   // spatial / proximity (e.g., 50m)
         Global = 1,   // world
         Party = 2,   // group/party

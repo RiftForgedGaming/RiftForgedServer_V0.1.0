@@ -31,6 +31,9 @@
     <Filter Include="src\glsl">
       <UniqueIdentifier>{ab0d4791-c3a0-4c94-8d48-2cc940aa764b}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\dx11">
+      <UniqueIdentifier>{200290b2-4d6d-46c7-87a5-22d7ad731142}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">
@@ -131,8 +134,20 @@
     <ClCompile Include="src\glsl\rr_glsl.glslinc">
       <Filter>src\glsl</Filter>
     </ClCompile>
-    <ClCompile Include="src\rr_dx11.cpp">
-      <Filter>src</Filter>
+    <ClCompile Include="src\dx11\rr_dx11.cpp">
+      <Filter>src\dx11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\dx11\rr_dx11_skybox.cpp">
+      <Filter>src\dx11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\dx11\rr_dx11_terrain.cpp">
+      <Filter>src\dx11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\dx11\rr_dx11_world.cpp">
+      <Filter>src\dx11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\dx11\rr_dx11_worldskybox.cpp">
+      <Filter>src\dx11</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

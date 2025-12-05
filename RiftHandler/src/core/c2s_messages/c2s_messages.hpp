@@ -3,13 +3,13 @@
     #include <vector>
     #include <stdexcept>
     #include <cstring>
+    #include "include/RiftShared/Ids.hpp"
+#include "include/RiftShared/Math.hpp"
+
     #include "../common_types/common_types.hpp"
 
-
-
-    namespace RiftHandler::C2S {
-        using Shared::Vec3;
-        using Shared::Quaternion;
+using namespace RF;
+namespace RiftHandler::C2S {
     #pragma pack(push, 1)
 
         struct InputMessage {
@@ -327,7 +327,7 @@
         };
         struct ChatSendMsg {
             uint64_t                client_timestamp_ms{ 0 };
-            Shared::Channel           channel{ Shared::Channel::Local };
+            Shared::ChatChannel           channel{ Shared::ChatChannel::Local };
             std::string             text;            // utf-8, bounded at pack time
             std::string             targetName;      // for Whisper (utf-8, optional)
 

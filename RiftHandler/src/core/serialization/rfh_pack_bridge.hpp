@@ -2,7 +2,7 @@
 #include <vector>
 #include <type_traits>
 #include <concepts>
-
+#include "include/RiftShared/Ids.hpp"
 #include "rfh_wire_core.hpp" // Header, Kind, kVersion, PackHeader
 
 // ADL trampoline: finds FREE PackBody(out, msg) in the message's namespace

@@ -33,34 +33,16 @@
     <ClInclude Include="include\RiftAscension\AscensionIds.hpp">
       <Filter>include\RiftAscension</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftAscension\AscensionService.hpp">
-      <Filter>include\RiftAscension</Filter>
-    </ClInclude>
     <ClInclude Include="include\RiftAscension\AscensionTypes.hpp">
       <Filter>include\RiftAscension</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftAscension\Branch.hpp">
-      <Filter>include\RiftAscension</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAscension\Cluster.hpp">
-      <Filter>include\RiftAscension</Filter>
-    </ClInclude>
     <ClInclude Include="include\RiftAscension\IDataSource.hpp">
-      <Filter>include\RiftAscension</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAscension\Node.hpp">
-      <Filter>include\RiftAscension</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAscension\PlayerState.hpp">
       <Filter>include\RiftAscension</Filter>
     </ClInclude>
     <ClInclude Include="include\RiftAscension\ViewModel.hpp">
       <Filter>include\RiftAscension</Filter>
     </ClInclude>
     <ClInclude Include="include\RiftAscension\AscensionConfig.hpp">
-      <Filter>include\RiftAscension</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAscension\AscensionTrees.hpp">
       <Filter>include\RiftAscension</Filter>
     </ClInclude>
   </ItemGroup>
@@ -71,7 +53,7 @@
     <ClCompile Include="src\AscensionService.cpp">
       <Filter>src</Filter>
     </ClCompile>
-    <ClCompile Include="src\InMemoryDataSource.cpp">
+    <ClCompile Include="src\ViewModel.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="RiftAscensionBench.cpp">
