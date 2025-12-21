@@ -1,19 +1,19 @@
-#pragma once
-#include <memory>
-#include "IRiftPhysics.hpp"
+#include "pch.h"
+#include "../../include/RiftPhys/RiftPhysFactory.hpp"
 
-// Export helper (safe for static lib or DLL)
-#if defined(_WIN32) && defined(RIFTPHYS_DLL)
-#ifdef RIFTPHYS_BUILD
-#define RIFTPHYS_API __declspec(dllexport)
-#else
-#define RIFTPHYS_API __declspec(dllimport)
-#endif
-#else
-#define RIFTPHYS_API
-#endif
+// Include your concrete implementation.
+// Replace with your real class header:
+#include "../core/BulletAdapter/BulletAdapter.hpp"   // class BulletPhysics : public IRiftPhysics
 
 namespace RiftPhys {
-    // Keep the exact signature your server expects.
-    RIFTPHYS_API std::unique_ptr<IRiftPhysics> CreateRiftPhysics(bool topDown);
+    std::unique_ptr<IRiftPhysics> CreateRiftPhysics(bool topDown) {
+        // If your Bullet backend needs config, prepare it here.
+        // Example:
+        // BulletPhysics::Config cfg{};
+        // cfg.gravityY = topDown ? 0.0f : -9.81f;
+        // cfg.enableCCD = true;
+        // return std::make_unique<BulletPhysics>(cfg);
+
+        return std::make_unique<BulletAdapter>(topDown);
+    }
 }

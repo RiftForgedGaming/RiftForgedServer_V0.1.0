@@ -1,10 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <Filter Include="pch framework">
-      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
-      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
-    </Filter>
     <Filter Include="include">
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
@@ -21,48 +17,33 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="framework.h">
-      <Filter>pch framework</Filter>
-    </ClInclude>
-    <ClInclude Include="pch.h">
-      <Filter>pch framework</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAscension\AscensionEnums.hpp">
-      <Filter>include\RiftAscension</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAscension\AscensionIds.hpp">
-      <Filter>include\RiftAscension</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAscension\AscensionTypes.hpp">
-      <Filter>include\RiftAscension</Filter>
-    </ClInclude>
     <ClInclude Include="include\RiftAscension\IDataSource.hpp">
       <Filter>include\RiftAscension</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftAscension\ViewModel.hpp">
+    <ClInclude Include="include\RiftAscension\AscensionJson.hpp">
       <Filter>include\RiftAscension</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftAscension\AscensionConfig.hpp">
+    <ClInclude Include="include\RiftAscension\AscensionTree.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\AscensionCache.hpp">
+      <Filter>include\RiftAscension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscension\AscensionEval.hpp">
       <Filter>include\RiftAscension</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="RiftAscension.cpp">
-      <Filter>API</Filter>
-    </ClCompile>
-    <ClCompile Include="src\AscensionService.cpp">
+    <ClCompile Include="src\AscensionTree.cpp">
       <Filter>src</Filter>
     </ClCompile>
-    <ClCompile Include="src\ViewModel.cpp">
+    <ClCompile Include="src\AscensionCache.cpp">
       <Filter>src</Filter>
     </ClCompile>
-    <ClCompile Include="RiftAscensionBench.cpp">
-      <Filter>API</Filter>
+    <ClCompile Include="src\AscensionJson.cpp">
+      <Filter>src</Filter>
     </ClCompile>
-    <ClCompile Include="pch.cpp">
-      <Filter>pch framework</Filter>
-    </ClCompile>
-    <ClCompile Include="src\AscensionTrees.cpp">
+    <ClCompile Include="src\AscensionEval.cpp">
       <Filter>src</Filter>
     </ClCompile>
   </ItemGroup>

@@ -22,6 +22,9 @@
     <Filter Include="include\RiftDeltaSnapshot">
       <UniqueIdentifier>{165eceab-d2cc-495f-9edd-102e9a37b133}</UniqueIdentifier>
     </Filter>
+    <Filter Include="src\hash">
+      <UniqueIdentifier>{638b4f50-0635-4b65-9468-29b01175dceb}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="framework.h">
@@ -36,6 +39,9 @@
     <ClInclude Include="include\RiftDeltaSnapshot\RiftDeltaSnapshot.hpp">
       <Filter>include\RiftDeltaSnapshot</Filter>
     </ClInclude>
+    <ClInclude Include="src\hash\sha256.hpp">
+      <Filter>src\hash</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -46,6 +52,9 @@
     </ClCompile>
     <ClCompile Include="src\api\RiftDeltaSnapshot.cpp">
       <Filter>src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\hash\sha256.cpp">
+      <Filter>src\hash</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

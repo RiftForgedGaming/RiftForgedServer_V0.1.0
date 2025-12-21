@@ -43,7 +43,8 @@ namespace RF::Calcs::Physics {
         CapsuleHit& out
     );
 
-    // Optional helper: canonical forward from yaw (leave as you had it if already defined)
-    inline Vec3 ForwardFromYaw(float yaw);
+    // Canonical forward from yaw (radians), Y-up, Z-forward.
+    // Adjust if your basis differs.
+    Vec3 ForwardFromYaw(float yaw);
 
 } // namespace RF::Calcs::Physics

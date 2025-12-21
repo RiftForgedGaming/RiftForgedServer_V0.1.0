@@ -5,7 +5,7 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
-#include "RiftState.hpp"
+#include "include/RiftState/RiftState.hpp"
 
 namespace RFSnap {
 

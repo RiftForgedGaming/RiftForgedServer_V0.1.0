@@ -1,134 +1,130 @@
+// File: RiftWorld/include/RiftWorld/RiftWorld.hpp
 #pragma once
+
 #include <cstdint>
 #include <vector>
-#include <optional>
-#include <memory>
-#include <functional>
 #include <unordered_map>
-#include "include/RiftShared/PhysicsWorld.hpp"
-#include "include/RiftState/RiftState.hpp"          // RF::RiftState, RF::Transform, RF::EntityID
-#include "src/core/common_types/common_types.hpp"   // ::RiftHandler::Shared::Vec3
+#include <optional>
+
+#include "include/RiftShared/Physics/PhysicsIds.hpp"
+#include "include/RiftShared/Ids.hpp"
 #include "include/RiftShared/Math.hpp"
+#include "include/RiftState/RiftState.hpp"
 
-using namespace RF;
+#include "include/RiftPhysBullet/api/IRiftPhysics.hpp"
+#include "include/RiftPhysicsBridge-bullet/PhysicsBridge-bullet.hpp"
+#include "include/RiftTerrain-bullet/RiftTerrain-bullet.hpp"
 
-namespace RiftWorld {
+namespace RF::World {
 
-    using RF::Vec3;
-    using RF::EntityID;
-
-    struct Euler {
-        float pitch{ 0 }, yaw{ 0 }, roll{ 0 }; // radians, Z-up convention for yaw
+    struct Config {
+        float chunkActivateRadiusM = 256.0f;
+        float rebaseThresholdM = 4096.0f;
+        float rebaseQuantizeM = 0.25f;
+        bool  enableHysteresis = true;
+        float chunkDeactivateRadiusM = 320.0f;
     };
 
-    struct Pose {
-        Vec3  p{ 0,0,0 };
-        Euler r{};
+    struct ActiveChunk {
+        rterrain_bullet::ChunkKey key{};
+        RF::PhysicsBullet::EID    eid{ 0 };
+        bool                      spawned{ false };
     };
 
-    enum class ShapeKind : uint8_t {
-        TerrainHF = 1,
-        TriMeshBVH = 2,
-        Box = 3,
-        Sphere = 4,
-        Capsule = 5,
-        Cylinder = 6,
-        Compound = 7
+    // =====================================================================
+    // Query Truth owned by RiftWorld (world-space in / world-space out)
+    // =====================================================================
+
+    enum class HitKind : std::uint8_t { None = 0, Terrain, Entity };
+
+    struct Hit {
+        HitKind       kind{ HitKind::None };
+        RF::EntityID  entity{ RF::kInvalidEID };   // valid only if kind==Entity and mapped
+        std::uint32_t physEid{ 0 };                // raw physics EID (terrain or entity)
+        float         fraction{ 1.0f };            // [0..1]
+        RF::Vec3      pointW{};
+        RF::Vec3      normalW{};
     };
 
-    using ShapeId = uint32_t;
-    static constexpr ShapeId kInvalidShape = 0;
-
-    struct HeightfieldDesc {
-        int   width{ 0 };
-        int   height{ 0 };
-        float scaleXZ{ 1.0f };
-        float scaleY{ 1.0f };
-        std::vector<float> samples;
+    struct RayDesc {
+        RF::Vec3      fromW{};
+        RF::Vec3      toW{};
+        RF::EntityID  ignore{ RF::kInvalidEID };   // optional (requires mapping)
+        std::uint32_t mask{ 0 };
     };
 
-    struct TriMeshDesc {
-        std::vector<Vec3>    vertices;
-        std::vector<uint32_t> indices;
-        Pose pose{};
+    struct CapsuleSweepDesc {
+        RF::Vec3      fromW{};
+        RF::Vec3      toW{};
+        float         radius{ 0.35f };
+        float         halfHeight{ 0.75f };
+        float         allowedPenetration{ 0.02f };
+        RF::EntityID  ignore{ RF::kInvalidEID };   // optional (requires mapping)
+        std::uint32_t mask{ 0 };
     };
 
-    struct BoxDesc { Vec3 halfExtents{ 0.5f,0.5f,0.5f }; };
-    struct SphereDesc { float radius{ 0.5f }; };
-    struct CapsuleDesc { float radius{ 0.25f }; float halfHeight{ 0.5f }; };
-    struct CylinderDesc { float radius{ 0.5f };  float halfHeight{ 0.5f }; };
-
-    struct Material {
-        float friction{ 0.8f };
-        float restitution{ 0.0f };
+    struct ArrowProjectile {
+        RF::Vec3    fromW{};
+        RF::Vec3    toW{};       // For ballistic, you generally don't know "to" up front.
+        RF::EntityID ignore{ RF::kInvalidEID };
+        std::uint32_t mask{};
+        RF::Vec3    velocity{ 0 }; // OK
+        RF::Vec3    gravity{ 0 };  // OK
+        RF::Vec3    yawAngle{ 0 }; // "yaw" should not be Vec3; also unclear purpose.
     };
 
-    struct Body {
-        float mass{ 0.0f };
-        Vec3  linearVel{ 0,0,0 };
-        Vec3  angularVel{ 0,0,0 };
-        std::optional<EntityID> eid;
-    };
-
-    struct ChunkKey { int cx{ 0 }; int cy{ 0 }; };
-
-    struct ShapeInfo {
-        ShapeId     id{ kInvalidShape };
-        ShapeKind   kind{ ShapeKind::Box };
-        bool        dynamic{ false };
-        std::optional<EntityID> eid;
-    };
-
-    struct RayHit {
-        bool  hit{ false };
-        Vec3  point{ 0,0,0 };
-        Vec3  normal{ 0,0,1 };
-        float fraction{ 1.0f };
-        ShapeId shape{ kInvalidShape };
-        std::optional<uint32_t> eid;
-    };
-
-    class IRiftWorld {
+    class RiftWorld final {
     public:
-        virtual ~IRiftWorld() = default;
+        RiftWorld() = default;
 
-        virtual ShapeInfo AddHeightfieldTile(const ChunkKey& key,
-            const HeightfieldDesc& hf,
-            const Pose& pose,
-            const Material& mat) = 0;
+        bool init(const Config& cfg,
+            RF::RiftState& state,
+            RiftPhys::IRiftPhysics& phys,
+            rterrain_bullet::RiftTerrain& terrain);
 
-        virtual ShapeInfo AddTriMeshBVH(const ChunkKey& key,
-            const TriMeshDesc& mesh,
-            const Material& mat) = 0;
+        void shutdown();
 
-        virtual ShapeInfo AddBox(const ChunkKey& key, const BoxDesc& box, const Pose& pose,
-            const Material& mat, const Body& body) = 0;
-        virtual ShapeInfo AddSphere(const ChunkKey& key, const SphereDesc& sph, const Pose& pose,
-            const Material& mat, const Body& body) = 0;
-        virtual ShapeInfo AddCapsule(const ChunkKey& key, const CapsuleDesc& cap, const Pose& pose,
-            const Material& mat, const Body& body) = 0;
-        virtual ShapeInfo AddCylinder(const ChunkKey& key, const CylinderDesc& cyl, const Pose& pose,
-            const Material& mat, const Body& body) = 0;
+        void set_interest_entities(const std::vector<RF::EntityID>& ents);
 
-        virtual bool RemoveShape(ShapeId id) = 0;
-        virtual void RemoveChunk(const ChunkKey& key) = 0;
+        void tick(float dt);
 
-        virtual RayHit RaycastFirst(const Vec3& from, const Vec3& dir, float range,
-            std::optional<uint32_t> ignoreEid = std::nullopt,
-            bool dynamicOnly = false) const = 0;
+        const RF::Vec3& originW() const noexcept { return originW_; }
+        std::size_t debug_active_chunk_count() const noexcept { return active_.size(); }
 
-        virtual std::optional<float> SampleHeightApprox(const Vec3& worldXY,
-            float maxDrop = 2000.0f) const = 0;
-        virtual void QueryAABB(const Vec3& min, const Vec3& max,
-            std::vector<ShapeId>& out) const = 0;
+        // ---------------- Query Truth API ----------------
+        bool RaycastWorld(const RayDesc& desc, Hit& out) const noexcept;
+        bool CapsuleSweepWorld(const CapsuleSweepDesc& desc, Hit& out) const noexcept;
 
-        virtual bool SetVelocity(EntityID eid, const Vec3& v) = 0;
-        virtual bool ApplyImpulse(EntityID eid, const Vec3& impulse) = 0;
+        // Optional: entity mapping for non-terrain physics bodies (when you add them)
+        void BindPhysicsEntity(std::uint32_t physEid, RF::EntityID e);
+        void UnbindPhysicsEntity(std::uint32_t physEid);
+        std::optional<RF::EntityID> TryResolveEntity(std::uint32_t physEid) const noexcept;
 
-        virtual RF::RiftState& state() = 0;
-        virtual RiftPhysRust::World& phys() = 0;
+    private:
+        void gather_interest_world_points_(std::vector<RF::Vec3>& outW) const;
+        void stream_chunks_(const std::vector<RF::Vec3>& interestW);
+        void ensure_chunk_active_(int tx, int ty, int cx, int cy);
+        void retire_chunks_(const std::unordered_map<std::uint64_t, bool>& neededKeys);
+        void maybe_rebase_(const std::vector<RF::Vec3>& interestW);
+
+        static std::uint64_t chunk_key64_(int tx, int ty, int cx, int cy) noexcept;
+        static RF::PhysicsBullet::EID chunk_eid32_(std::uint64_t key64) noexcept;
+        static float quantize_(float v, float q) noexcept;
+
+    private:
+        Config cfg_{};
+
+        RF::RiftState* state_ = nullptr;
+        RiftPhys::IRiftPhysics* phys_ = nullptr;
+        rterrain_bullet::RiftTerrain* terrain_ = nullptr;
+
+        std::vector<RF::EntityID> interestEnts_;
+        RF::Vec3 originW_{ 0,0,0 };
+
+        std::unordered_map<std::uint64_t, ActiveChunk> active_;
+
+        // physEid -> EntityID mapping (only needed for dynamic bodies; terrain uses PhysicsIds)
+        std::unordered_map<std::uint32_t, RF::EntityID> physToEntity_;
     };
 
-    std::unique_ptr<IRiftWorld> Create(RF::RiftState& state, RiftPhysRust::World& phys);
-
-} // namespace RiftWorld
+} // namespace RF::World

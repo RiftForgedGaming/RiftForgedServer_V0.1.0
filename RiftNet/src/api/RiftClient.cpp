@@ -56,11 +56,15 @@ public:
         // Deliver application payloads to the user's callback
         m_serverConnection->SetAppDataCallback([this](const uint8_t* data, uint32_t size) {
             RiftEvent appEvent{};
+            auto* owned = new std::vector<uint8_t>(data, data + size);
             appEvent.type = RIFT_EVENT_PACKET_RECEIVED;
             appEvent.data.packet.sender_id = 0;
-            appEvent.data.packet.data = data;
-            appEvent.data.packet.size = size;
+            appEvent.data.packet.data = owned->data();
+            appEvent.data.packet.size = owned->size();
+            appEvent.data.packet.owned_handle = owned;
+
             m_config.event_callback(&appEvent, m_config.user_data);
+
             });
 
         if (!m_networkIO->Start()) {

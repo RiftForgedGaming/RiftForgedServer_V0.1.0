@@ -1,92 +1,111 @@
-// =========================== RiftEventBus.hpp ===========================
 #pragma once
-#include <cstdint>
-#include <cstddef>
-#include <vector>
+
+#include "EventHandle.hpp"
+#include "EventQueue.hpp"
+#include "EventChannel.hpp"
+#include "EventProfiler.hpp"
+#include "EventStats.hpp"
+
 #include <functional>
+#include <unordered_map>
+#include <typeindex>
+#include <vector>
+#include <memory>
+#include <mutex>
+#include <algorithm>
 
 namespace RFB {
 
-    // Staged, deterministic event bus
-    // Publish from any thread (TLS buffers). Deterministic merge @ stage boundary.
-
-    enum class Stage : uint8_t { PrePhys = 0, Phys = 1, PostPhys = 2, Gameplay = 3, Snapshot = 4, Egress = 5, COUNT };
-
-    // Every event on the bus is tagged with this header (the bus fills it in)
-    struct EvtHeader {
-        uint64_t tick;
-        Stage    stage;
-        uint16_t priority;   // lower first
-        uint16_t producer;   // static per module/thread
-        uint32_t seq;        // per-producer sequence
-        uint16_t type;       // small integer identifier you define
-    };
-
-    // Handler signature: called during dispatch. 'payload' points to your struct bytes.
-    using HandlerFn = void(*)(const EvtHeader& h, const void* payload, size_t bytes, void* user);
-
-    struct HandlerReg { HandlerFn fn = nullptr; void* user = nullptr; };
-
-    struct BusConfig {
-        uint32_t max_events_per_tick = 200000; // safety cap; drop lowest priority beyond this
-    };
-
-    class EventBus {
+    class RiftEventBus {
     public:
-        EventBus() = default;
-        void init(const BusConfig& cfg);
+        template<typename EventT>
+        using Handler = std::function<void(const EventT&)>;
 
-        // Register a handler for a (stage,type) pair
-        void register_handler(Stage s, uint16_t type, HandlerFn fn, void* user);
+        template<typename EventT>
+        static EventHandle Subscribe(Handler<EventT> handler) {
+            auto& instance = Get();
 
-        // Begin a new tick; clears internal central queues
-        void begin_tick(uint64_t tick);
+            auto wrapped = std::make_shared<Handler<EventT>>(std::move(handler));
+            const std::type_index key = typeid(EventT);
 
-        // TLS publish of a typed payload (bytes copied). Returns false if cap would be exceeded.
-        bool publish(Stage s, uint16_t type, uint16_t priority, uint16_t producer, const void* payload, size_t bytes);
+            {
+                std::lock_guard<std::mutex> lock(instance.handlerMutex_);
+                instance.handlers_[key].push_back(wrapped);
+            }
 
-        template <typename T>
-        bool publish_t(Stage s, uint16_t type, uint16_t priority, uint16_t producer, const T& obj) {
-            return publish(s, type, priority, producer, &obj, sizeof(T));
+            EventProfiler::CountSubscribed<EventT>();
+
+            // Capture only stable values; never capture references into unordered_map storage.
+            return EventHandle([key, weak = std::weak_ptr<void>(wrapped)]() {
+                if (auto alive = weak.lock()) {
+                    Get().unsubscribe_(key, alive);
+                    EventProfiler::CountUnsubscribed<EventT>();
+                }
+                });
         }
 
-        // Merge all TLS queues for a stage into the central queue in deterministic order.
-        void end_stage(Stage s);
+        template<typename EventT>
+        static void Emit(const EventT& event) {
+            auto& instance = Get();
+            EventProfiler::CountEmit<EventT>();
 
-        // Dispatch all events for a stage in order; then clear the stage queue.
-        void dispatch_stage(Stage s);
+            const std::type_index key = typeid(EventT);
 
-        // Clear all state for this tick
-        void clear_tick();
+            // Copy handler list under lock, invoke out of lock to avoid deadlocks / long stalls.
+            HandlerList snapshot;
+            {
+                std::lock_guard<std::mutex> lock(instance.handlerMutex_);
+                auto it = instance.handlers_.find(key);
+                if (it == instance.handlers_.end()) return;
+                snapshot = it->second; // shared_ptr copy is cheap
+            }
 
-        // For testing/metrics
-        uint64_t current_tick() const { return current_tick_; }
-        size_t   central_size(Stage s) const;
+            for (auto& fn : snapshot) {
+                auto typed = std::static_pointer_cast<Handler<EventT>>(fn);
+                if (typed) (*typed)(event);
+            }
+        }
+
+        template<typename EventT>
+        static void Post(const EventT& event) {
+            EventProfiler::CountQueued<EventT>();
+            Get().eventQueue_.Post<EventT>(event, [](const EventT& e) { Emit(e); });
+        }
+
+        template<typename EventT>
+        static void PostDelayed(const EventT& event, uint64_t delayMs) {
+            EventProfiler::CountQueued<EventT>();
+            Get().eventQueue_.PostDelayed<EventT>(event, delayMs, [](const EventT& e) { Emit(e); });
+        }
+
+        static void ProcessQueue() {
+            Get().eventQueue_.Process();
+        }
 
     private:
-        struct Rec {
-            EvtHeader h;
-            std::vector<uint8_t> bytes; // typed payload
-        };
+        RiftEventBus() = default;
 
-        struct TLSQueues {
-            std::vector<Rec> q[(int)Stage::COUNT];
-            uint32_t         seq = 0; // per-producer sequence
-            uint16_t         producer = 0;
-        };
+        static RiftEventBus& Get() {
+            static RiftEventBus instance;
+            return instance;
+        }
 
-        TLSQueues* get_tls(uint16_t producer);
+        using ErasedHandler = std::shared_ptr<void>;
+        using HandlerList = std::vector<ErasedHandler>;
 
-        // Global list of TLSQueues for merge
-        std::vector<TLSQueues*> publishers_; // guarded by mutex
-        void add_publisher(TLSQueues* p);
+        void unsubscribe_(const std::type_index& key, const ErasedHandler& target) {
+            std::lock_guard<std::mutex> lock(handlerMutex_);
+            auto it = handlers_.find(key);
+            if (it == handlers_.end()) return;
 
-        // central per-stage queues for current tick
-        std::vector<Rec> central_[(int)Stage::COUNT];
+            auto& list = it->second;
+            auto pos = std::find(list.begin(), list.end(), target);
+            if (pos != list.end()) list.erase(pos);
+        }
 
-        BusConfig cfg_{};
-        uint64_t  current_tick_ = 0;
+        std::unordered_map<std::type_index, HandlerList> handlers_;
+        std::mutex handlerMutex_;
+        EventQueue eventQueue_;
     };
 
 } // namespace RFB
-

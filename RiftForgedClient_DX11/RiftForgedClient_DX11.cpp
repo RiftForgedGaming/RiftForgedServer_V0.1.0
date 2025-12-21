@@ -49,14 +49,14 @@
     #include "include/RiftRenderer/rr_api.hpp"
 
     // ---------- RiftNet / RFH includes ----------
-    #include "../RiftNet/include/RiftNet/RiftClient.hpp"
+    #include "include/RiftNet/RiftClient.hpp"
     #include "../RiftNet/utilities/Logger/Logger.hpp"
     #include "../RiftNet/utilities/TimerResolution/TimerResolution.hpp"
-    #include "../RiftHandler/src/core/c2s_messages/c2s_messages.hpp"
-    #include "../RiftHandler/src/core/serialization/rfh_wire_core.hpp"
-    #include "../RiftHandler/src/core/serialization/rfh_pack_bridge.hpp"
-    #include "../RiftHandler/src/core/serialization/client_c2s_pack_shims.hpp"
-    #include "../RiftSyncServer/src/core/Server/RFH_Wire_Decode/rfh_wire_decode.hpp"
+    #include "include/c2s_messages/c2s_messages.hpp"
+    #include "include/net/serialization/rfh_wire_core.hpp"
+    #include "include/net/client_shims.hpp"
+    #include "include/net/rfh_wire_pack.hpp"
+#include "include/net/Wire_Dispatch_Client.hpp" 
 
     // --- DX11 helpers (for terrain+sky immediate pass) ---
     #include <d3d11.h>
@@ -122,7 +122,7 @@
     static inline RMath::RVec3 RM_Normalize3(RMath::RVec3 v) { return RMath::Normalize(v); }
     static inline float Deg2Rad(float d) { return d * 0.017453292519943295769f; }
 
-    static_assert((uint16_t)RWire::Kind::S2C_ProgressHUD == 0x2810, "S2C_ProgressHUD must be 0x2810");
+    //static_assert((uint16_t)RWire::Kind::S2C_ProgressHUD == 0x2810, "S2C_ProgressHUD must be 0x2810");
     static std::atomic<bool> g_shutting_down{ false };
 
     // ======================= Small math helpers (legacy row-major) =======================
@@ -721,7 +721,7 @@
     template<class Msg>
     static void TxPackSend(const Msg& m, bool priority = false) {
         std::vector<uint8_t> out; out.reserve(128);
-        ::RiftHandler::Pack(out, m);
+        RiftHandler::Pack(m);
         auto ph = TryKind(out);
         g_tx.enqueue(std::move(out), ph.ok ? (RWire::Kind)ph.kind : RWire::Kind(0), priority);
     }
@@ -732,7 +732,7 @@
         if (blen && body) { const uint8_t* p = (const uint8_t*)body; out.insert(out.end(), p, p + blen); }
         g_tx.enqueue(std::move(out), kind, true);
     }
-    static void SendSessionToken(const std::array<uint8_t, 16>& sid) { SendRawFrame(RWire::Kind::C2S_SessionToken, sid.data(), 16u); }
+    //static void SendSessionToken(const std::array<uint8_t, 16>& sid) { SendRawFrame(RWire::Kind::C2S_SessionToken, sid.data(), 16u); }
 
     static bool DecodeSnapshot(const uint8_t* body, size_t blen, std::unordered_map<uint32_t, MiniT>& out) {
         if (blen < 18) return false;
@@ -799,14 +799,14 @@
     static void SendTurnDelta(NetState& st, float deltaDeg) {
         if (std::fabs(deltaDeg) < 0.001f) return;
         if (!st.turnLimiter.consume()) return;
-        C2S::TurnIntentMsg t{};
+        C2S::C2S_TurnIntentMsg t{};
         t.client_timestamp_ms = (uint64_t)SDL_GetTicks64();
         t.turn_delta_degrees = deltaDeg;
         TxPackSend(t, false);
     }
 
     static void SendAimUpdate(NetState& st, float aimX, float aimY) {
-        C2S::MovementInputMsg m{};
+        C2S::C2S_MovementInputMsg m{};
         m.client_timestamp_ms = (uint64_t)SDL_GetTicks64();
         m.input_sequence = ++st.input_seq;
         m.local_direction_intent = { 0,0,0 };
@@ -816,21 +816,21 @@
 
     static void SendBasicAttack(NetState& st) {
         if (!st.actionLimiter.consume()) return;
-        C2S::BasicAttackIntentMsg a{};
+        C2S::C2S_BasicAttackIntentMsg a{};
         a.client_timestamp_ms = (uint64_t)SDL_GetTicks64();
         TxPackSend(a, true);
     }
 
     static void SendAbilityIntent(NetState& st, uint32_t ability_id) {
         if (!st.actionLimiter.consume()) return;
-        C2S::UseAbilityMsg u{};
+        C2S::C2S_UseAbilityMsg u{};
         u.client_timestamp_ms = (uint64_t)SDL_GetTicks64();
         u.ability_id = ability_id;
         TxPackSend(u, true);
     }
 
-    static C2S::RiftStepDirectionalIntent ComputeRiftIntent(bool w, bool a, bool s, bool d) {
-        using I = C2S::RiftStepDirectionalIntent;
+    static C2S::C2S_RiftStepDirectionalIntent ComputeRiftIntent(bool w, bool a, bool s, bool d) {
+        using I = C2S::C2S_RiftStepDirectionalIntent;
         const int sum = (w ? 1 : 0) + (a ? 1 : 0) + (s ? 1 : 0) + (d ? 1 : 0);
         if (sum == 1) {
             if (w) return I::Intentional_Forward;
@@ -855,7 +855,7 @@
     {
         if (!st.actionLimiter.consume()) return;
 
-        C2S::RiftStepActivationMsg r{};
+        C2S::C2S_RiftStepActivationMsg r{};
         r.client_timestamp_ms = (uint64_t)SDL_GetTicks64();
         r.directional_intent = ComputeRiftIntent(w, a, s, d);
 
@@ -870,7 +870,7 @@
 
         const float m2 = hx * hx + hy * hy;
         if (m2 > 1e-5f) {
-            r.flags |= C2S::RiftStepActivationMsg::RSF_HAS_HINT_TARGET;
+            r.flags |= C2S::C2S_RiftStepActivationMsg::RSF_HAS_HINT_TARGET;
             r.client_hint_target = { hx, hy, 0.0f };
         }
 
@@ -1324,8 +1324,8 @@
     int main(int argc, char** argv)
     {
         // --- Parse CLI ---
-        const char* host = "155.138.129.238";
-        uint16_t    port = 10101;
+        const char* host = "127.0.0.1";
+        uint16_t    port = 10102;
         std::string rpakPath = "rift.assets.rpak";
         std::string sessionGuidStr;
 
@@ -1384,10 +1384,10 @@
         // Hello + Token
         struct ClientHelloBody { uint16_t proto, caps; uint32_t clientBuild, launcherBuild; } hello{};
         hello.proto = 2; hello.caps = 0; hello.clientBuild = 1021; hello.launcherBuild = 1005;
-        SendRawFrame(RWire::Kind::C2S_ClientHello, &hello, sizeof(hello));
+        SendRawFrame(RWire::Kind::C2S_JoinRequest, &hello, sizeof(hello));
         net.hello_sent = true;
-        if (net.hasSessionSid) SendSessionToken(net.sessionSid);
-        else spdlog::warn("Session token missing; Join will be ignored by server.");
+        //if (net.hasSessionSid) SendSessionToken(net.sessionSid);
+        //else spdlog::warn("Session token missing; Join will be ignored by server.");
 
         // --- Window + DX11 renderer (your rr_dx11) ---
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) { spdlog::critical("SDL_Init failed: {}", SDL_GetError()); return 12; }
@@ -1568,19 +1568,19 @@
                                 }
                                 for (int i = 0; i < 200 && !net.connected.load(); ++i) { (void)rift_client_poll(net.h, 5); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
                                 g_tx.start(net.h); g_rx.start(net.h);
-                                SendRawFrame(RWire::Kind::C2S_ClientHello, &hello, sizeof(hello));
-                                if (net.hasSessionSid) SendSessionToken(net.sessionSid);
+                                SendRawFrame(RWire::Kind::C2S_JoinRequest, &hello, sizeof(hello));
+                                //if (net.hasSessionSid) SendSessionToken(net.sessionSid);
                                 auto t = std::chrono::steady_clock::now();
                                 net.last_packet = net.last_snapshot = net.last_pong = t;
                                 net.lowSnapAccumS = 0.0; net.awaiting_respawn.store(false); net.idle_overlay.store(true);
                             }
                         }
                         break;
-                    case SDLK_1: { C2S::UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = 30001; TxPackSend(u, true); } break;
-                    case SDLK_2: { C2S::UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = 30002; TxPackSend(u, true); } break;
-                    case SDLK_3: { C2S::UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = 30003; TxPackSend(u, true); } break;
-                    case SDLK_4: { C2S::UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = 30004; TxPackSend(u, true); } break;
-                    case SDLK_5: { C2S::UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = 30005; TxPackSend(u, true); } break;
+                    case SDLK_1: { C2S::C2S_UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = 30001; TxPackSend(u, true); } break;
+                    case SDLK_2: { C2S::C2S_UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = 30002; TxPackSend(u, true); } break;
+                    case SDLK_3: { C2S::C2S_UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = 30003; TxPackSend(u, true); } break;
+                    case SDLK_4: { C2S::C2S_UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = 30004; TxPackSend(u, true); } break;
+                    case SDLK_5: { C2S::C2S_UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = 30005; TxPackSend(u, true); } break;
                     default: break;
                     } break;
                 default: break;
@@ -1715,7 +1715,7 @@
 
             // Ping
             if (std::chrono::steady_clock::now() - lastPing > std::chrono::seconds(2)) {
-                C2S::PingMsg p{}; p.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); TxPackSend(p, false); lastPing = std::chrono::steady_clock::now();
+                C2S::C2S_PingMsg p{}; p.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); TxPackSend(p, false); lastPing = std::chrono::steady_clock::now();
             }
             float speed = 1.0f;
             // Update tracks + animation
@@ -1826,7 +1826,6 @@
 
 
             // Draw skybox then terrain (immediate DX11) 
-            // Draw skybox then terrain (immediate DX11)
             {
                 rr::DxHandles dxh{};
                 if (gRenderer.getDxHandles(dxh)) {

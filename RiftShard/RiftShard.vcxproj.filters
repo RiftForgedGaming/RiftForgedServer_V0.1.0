@@ -39,40 +39,7 @@
     <ClInclude Include="include\RiftShard\Types.hpp">
       <Filter>include\RiftShard</Filter>
     </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\AbilitiesBus.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\AoiGrid.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\ApiBridge.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\Combat.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\Console.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\Inventory.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\Packets.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\Physics.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\Projectiles.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
     <ClInclude Include="src\RiftShard\internal\ShardImpl.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\SimGrid.hpp">
-      <Filter>src\RiftShard\internal</Filter>
-    </ClInclude>
-    <ClInclude Include="src\RiftShard\internal\Terrain.hpp">
       <Filter>src\RiftShard\internal</Filter>
     </ClInclude>
     <ClInclude Include="include\RiftShard\ShardWorld.hpp">

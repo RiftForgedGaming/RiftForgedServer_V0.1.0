@@ -2,8 +2,7 @@
 // Produces interleaved VB (pos,nrm,uv,idx[4] u32, w[4] f32) and u32 IB
 // Builds node hierarchy, inverse bind poses (row-major), and simple animation sampling
 // CPU pose -> palette: boneWorld * inverseBind (row-major)
-
-#include "pch.h"
+#define _CRT_SECURE_NO_WARNINGS
 
 #include <cstdint>
 #include <cstring>

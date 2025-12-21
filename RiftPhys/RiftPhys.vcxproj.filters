@@ -16,20 +16,8 @@
     <Filter Include="src\api">
       <UniqueIdentifier>{e3cd0a14-7fae-4dfb-97fd-fb8fd5bdcc0c}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\core">
-      <UniqueIdentifier>{d0f272a8-6f71-49ae-8296-0330746c6765}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\BulletAdapter">
-      <UniqueIdentifier>{24ae0915-6281-4bdd-9475-ef567ac56cf9}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\BulletAdapter\BulletShim">
-      <UniqueIdentifier>{c38963b2-61ce-4d39-94f6-b9ab1f2e3665}</UniqueIdentifier>
-    </Filter>
     <Filter Include="include\riftphys-rust">
       <UniqueIdentifier>{5d290a9e-c651-4275-a8a3-0eb1c1e39a92}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="include\riftphys-rust\RiftPhys">
-      <UniqueIdentifier>{620cc984-1581-4f97-a2ca-feb57738294a}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -39,28 +27,10 @@
     <ClInclude Include="pch.h">
       <Filter>pch_framework</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftPhys\IRiftPhysics.hpp">
-      <Filter>include\riftphys-rust\RiftPhys</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\BulletShim\BulletShim.hpp">
-      <Filter>src\core\BulletAdapter\BulletShim</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\BulletAdapter\BulletAdapter.hpp">
-      <Filter>src\core\BulletAdapter</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftPhys\RiftPhysFactory.hpp">
-      <Filter>include\riftphys-rust\RiftPhys</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftPhys\PhysBridge.hpp">
-      <Filter>include\riftphys-rust\RiftPhys</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftPhys\RiftPhysAPI.hpp">
-      <Filter>include\riftphys-rust\RiftPhys</Filter>
-    </ClInclude>
-    <ClInclude Include="include\riftphys-rust\riftphys_c.h">
+    <ClInclude Include="include\riftphys-rust\riftphys_cpp.hpp">
       <Filter>include\riftphys-rust</Filter>
     </ClInclude>
-    <ClInclude Include="include\riftphys-rust\riftphys-rust_api.hpp">
+    <ClInclude Include="include\riftphys-rust\riftphys_c.h">
       <Filter>include\riftphys-rust</Filter>
     </ClInclude>
   </ItemGroup>
@@ -68,19 +38,7 @@
     <ClCompile Include="pch.cpp">
       <Filter>pch_framework</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\BulletShim\BulletShim.cpp">
-      <Filter>src\core\BulletAdapter\BulletShim</Filter>
-    </ClCompile>
-    <ClCompile Include="src\core\BulletAdapter\BulletAdapter.cpp">
-      <Filter>src\core\BulletAdapter</Filter>
-    </ClCompile>
-    <ClCompile Include="src\api\RiftPhysFactory.cpp">
-      <Filter>src\api</Filter>
-    </ClCompile>
-    <ClCompile Include="src\api\RiftPhysAPI.cpp">
-      <Filter>src\api</Filter>
-    </ClCompile>
-    <ClCompile Include="src\api\riftphys-rust_api.cpp">
+    <ClCompile Include="src\api\riftphys_cpp.cpp">
       <Filter>src\api</Filter>
     </ClCompile>
   </ItemGroup>

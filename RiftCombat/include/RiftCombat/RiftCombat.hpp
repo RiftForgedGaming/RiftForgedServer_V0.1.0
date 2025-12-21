@@ -6,7 +6,7 @@
 #include "include/RiftShared/Ids.hpp"
 #include "include/RiftShared/Math.hpp"
 #include "include/RiftShared/Combat.hpp"
-#include "include/RiftShared/PhysicsWorld.hpp"      // <- new alias header
+#include "include/RiftShared/Physics/PhysicsWorld.hpp"      // <- new alias header
 #include "include/RiftShared/EntityState.hpp"      
 #include "include/RiftAbilities/RiftAbilities.hpp"
 #include "include/RiftAbilities/Hooks.hpp"
@@ -30,7 +30,7 @@ namespace RiftCombat {
     class Module {
     public:
         Module(RF::RiftState& state,
-            RF::PhysicsWorld& phys,   // <- now your Rust-backed world
+            RiftPhysRust::World& phys,   // <- now your Rust-backed world
             NetBus& bus,
             RiftAbilities::Hooks hooks);
 

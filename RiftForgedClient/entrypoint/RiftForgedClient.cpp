@@ -64,15 +64,14 @@
 #include "include/RiftAnimations/RiftAnimations.hpp"
 
 // ---------- RiftNet / RFH includes ----------
-#include "../RiftNet/include/RiftNet/RiftClient.hpp"
-#include "../RiftNet/utilities/Logger/Logger.hpp"
-#include "../RiftNet/utilities/TimerResolution/TimerResolution.hpp"
+#include "include/RiftNet/RiftNet.hpp"
+#include "utilities/Logger/Logger.hpp"
+#include "utilities/TimerResolution/TimerResolution.hpp"
 
-#include "../RiftHandler/src/core/c2s_messages/c2s_messages.hpp"
-#include "../RiftHandler/src/core/serialization/rfh_wire_core.hpp"
-#include "../RiftHandler/src/core/serialization/rfh_pack_bridge.hpp"
-#include "../RiftHandler/src/core/serialization/client_c2s_pack_shims.hpp"
-#include "../RiftSyncServer/src/core/Server/RFH_Wire_Decode/rfh_wire_decode.hpp"
+#include "include/c2s_messages/c2s_messages.hpp"
+#include "include/net/rfh_wire_pack.hpp"
+#include "include/net/client_shims.hpp"
+#include "include/net/Wire_Dispatch_Client.hpp"
 
 namespace RWire = ::RiftHandler::Wire;
 namespace C2S = ::RiftHandler::C2S;
@@ -92,7 +91,7 @@ namespace C2S = ::RiftHandler::C2S;
 #define TINYGLTF_IMPLEMENTATION
 #include "../include/tiny_gltf.h"
 
-static_assert((uint16_t)RWire::Kind::S2C_ProgressHUD == 0x2810, "S2C_ProgressHUD must be 0x2810");
+//static_assert((uint16_t)RWire::Kind::S2C_ProgressHUD == 0x2810, "S2C_ProgressHUD must be 0x2810");
 static std::atomic<bool> g_shutting_down{ false };
 
 // Optional: keep a fixed screen-space size (off by default)
@@ -608,9 +607,9 @@ static void SendRawFrame(RWire::Kind kind, const void* body, uint32_t blen) {
     g_tx.enqueue(std::move(out), kind, /*priority=*/true);
 }
 // Send a 16-byte uniqueidentifier as the session token.
-static void SendSessionToken(const std::array<uint8_t, 16>& sid) {
-    SendRawFrame(RWire::Kind::C2S_SessionToken, sid.data(), 16u);
-}
+//static void SendSessionToken(const std::array<uint8_t, 16>& sid) {
+//    SendRawFrame(RWire::Kind::C2S_SessionToken, sid.data(), 16u);
+//}
 
 static void SendMovementRawWithFlags(NetState& st,
     float strafe, float forward, float aimX, float aimY, bool sprint)
@@ -656,7 +655,7 @@ static void SendClientHello(NetState& st) {
     b.clientBuild = Version::MIN_CLIENT_BUILD;   // fill real build if you have it
     b.launcherBuild = Version::MIN_LAUNCHER_BUILD; // fill real launcher build
 
-    SendRawFrame(RWire::Kind::C2S_ClientHello, &b, sizeof(b));
+    SendRawFrame(RWire::Kind::C2S_LoginCredentials, &b, sizeof(b));
     st.hello_sent = true;
 }
 
@@ -672,7 +671,7 @@ static void SendSwapActiveSet() {
 
 // Set active loadout (0..2)
 static void SendSetActiveLoadout(uint8_t L) {
-    SendRawFrame(RWire::Kind::C2S_SetActiveLoadout, &L, 1);
+    SendRawFrame(RWire::Kind::C2S_SetActiveSet, &L, 1);
 }
 
 static void SendJoinOnce(NetState& st, std::string_view uuid, std::string_view user) {

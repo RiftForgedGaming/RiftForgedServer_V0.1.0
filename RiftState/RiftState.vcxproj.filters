@@ -22,20 +22,8 @@
     <Filter Include="src\entities">
       <UniqueIdentifier>{f7750d07-2cbd-4e92-a77c-6c965df0bac6}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\entities\EntityManager">
-      <UniqueIdentifier>{1e7c0961-1895-4994-9245-0d7086808a19}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\entities\EntityID">
-      <UniqueIdentifier>{72d8b14a-2652-4caa-9252-00d0512f646e}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\entities\Entity">
-      <UniqueIdentifier>{24592476-60c6-49f8-8e4c-dfbcc994d748}</UniqueIdentifier>
-    </Filter>
     <Filter Include="src\projectiles">
       <UniqueIdentifier>{48f916eb-1adb-47a4-aa20-fb955a2cbc6e}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\entities\ComponentManager">
-      <UniqueIdentifier>{46f1cd90-e1d4-4764-b359-12b66af3b048}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -47,12 +35,6 @@
     </ClInclude>
     <ClInclude Include="include\RiftState\RiftState.hpp">
       <Filter>include\RiftState</Filter>
-    </ClInclude>
-    <ClInclude Include="src\entities\Entity\Entity.hpp">
-      <Filter>src\entities\Entity</Filter>
-    </ClInclude>
-    <ClInclude Include="src\entities\EntityID\EntityID.hpp">
-      <Filter>src\entities\EntityID</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

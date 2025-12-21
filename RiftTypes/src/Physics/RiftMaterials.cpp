@@ -1,7 +1,7 @@
 // File: RiftShared/Physics/RiftMaterials.cpp
 
 #include "pch.h"
-#include "../../include/Riftshared/Physics/RiftMaterials.hpp"
+#include "../../include/RiftShared/Physics/RiftMaterials.hpp"
 
 namespace RF::Physics {
 

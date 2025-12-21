@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -125,13 +125,13 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\rifttypes;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\riftascension;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -140,27 +140,17 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="framework.h" />
-    <ClInclude Include="include\RiftAscension\AscensionConfig.hpp" />
-    <ClInclude Include="include\RiftAscension\AscensionEnums.hpp" />
-    <ClInclude Include="include\RiftAscension\AscensionIds.hpp" />
-    <ClInclude Include="include\RiftAscension\AscensionTypes.hpp" />
+    <ClInclude Include="include\RiftAscension\AscensionCache.hpp" />
+    <ClInclude Include="include\RiftAscension\AscensionJson.hpp" />
+    <ClInclude Include="include\RiftAscension\AscensionTree.hpp" />
     <ClInclude Include="include\RiftAscension\IDataSource.hpp" />
-    <ClInclude Include="include\RiftAscension\ViewModel.hpp" />
-    <ClInclude Include="pch.h" />
+    <ClInclude Include="include\RiftAscension\AscensionEval.hpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="pch.cpp">
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Create</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Create</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
-    </ClCompile>
-    <ClCompile Include="RiftAscension.cpp" />
-    <ClCompile Include="RiftAscensionBench.cpp" />
-    <ClCompile Include="src\AscensionService.cpp" />
-    <ClCompile Include="src\AscensionTrees.cpp" />
-    <ClCompile Include="src\ViewModel.cpp" />
+    <ClCompile Include="src\AscensionCache.cpp" />
+    <ClCompile Include="src\AscensionEval.cpp" />
+    <ClCompile Include="src\AscensionJson.cpp" />
+    <ClCompile Include="src\AscensionTree.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

@@ -1,6 +1,7 @@
 #pragma once
-#include <cstdint>
-#include "AscensionTypes.hpp"   // AscensionTreeDef, ClassId
+
+#include "include/RiftShared/Ascension/AscensionTypes.hpp"   // AscensionTreeDef
+#include "include/RiftShared/Ascension/AscensionEnums.hpp"   // ClassId
 
 namespace RF::Ascension {
 
@@ -8,8 +9,5 @@ namespace RF::Ascension {
         virtual ~IDataSource() = default;
         virtual const AscensionTreeDef& GetTree(ClassId cls) const = 0;
     };
-
-    // Implemented in AscensionTrees.cpp
-    const IDataSource& GetJsonClassTrees();
 
 } // namespace RF::Ascension

@@ -77,5 +77,8 @@
     <ClCompile Include="src\PhysicsCalcs\PhysicsCalcs.cpp">
       <Filter>Source Files\PhysicsCalcs</Filter>
     </ClCompile>
+    <ClCompile Include="src\GlobalCalcs\GlobalFunctions.cpp">
+      <Filter>Source Files\GlobalCalcs</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

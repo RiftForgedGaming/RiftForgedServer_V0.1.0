@@ -5,7 +5,7 @@
 #include "include/RiftShared/Math.hpp"      // RF::Vec3
 #include "include/RiftState/RiftState.hpp"  // RF::RiftState
 
-#include "include/RiftAbilities/AbilityRuntime.hpp" // Pack, ExecCtx, Hooks, StatusResolver
+#include "include/RiftAbilitiesGate/AbilityRuntime.hpp" // Pack, ExecCtx, Hooks, StatusResolver
 
 namespace rshard {
     struct ShardWorld; // matches declaration in ShardWorld.hpp (class)
@@ -27,12 +27,18 @@ namespace RF::Calcs::Combat {
         RF::RiftState& state,
         rshard::ShardWorld& shard,
         const RiftAbilitiesRuntime::Pack& pack,
-        const RiftAbilitiesRuntime::ExecCtx& ctx
+        const RiftAbilitiesRuntime::ExecCtx& ctx,
+        const RiftAbilitiesRuntime::StatusResolver& SR
     );
+
     bool ApplyDamage(
         RF::RiftState& state,
         EntityID            src,
         EntityID            tgt,
         const RF::DamageSpec& spec
     );
+
+    void TickStatuses(RF::RiftState& state, float dtSec);
+
 } // namespace RF::Calcs::Combat
+    

@@ -1,13 +1,12 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <Filter Include="pch_framework">
-      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
-      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
-    </Filter>
     <Filter Include="include">
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="include\RiftAbilities">
+      <UniqueIdentifier>{a0e9d1ef-2859-40cb-83d4-5292c5e27034}</UniqueIdentifier>
     </Filter>
     <Filter Include="src">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
@@ -16,119 +15,29 @@
     <Filter Include="src\RiftAbilities">
       <UniqueIdentifier>{d1cc67d9-b0ff-43d4-a2d0-185888512f62}</UniqueIdentifier>
     </Filter>
-    <Filter Include="include\RiftAbilities">
-      <UniqueIdentifier>{a0e9d1ef-2859-40cb-83d4-5292c5e27034}</UniqueIdentifier>
-    </Filter>
     <Filter Include="src\core">
       <UniqueIdentifier>{2b40211e-2689-4397-99a2-e3b7a3d19060}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\core\basic">
-      <UniqueIdentifier>{85129dbb-0902-44fb-8aa7-ef94f51a6767}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\player">
-      <UniqueIdentifier>{2e00fc70-482d-45e3-b282-e99f87b067fb}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\npc">
-      <UniqueIdentifier>{695f9fd4-f610-4072-8c4f-d6fc32581ce7}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\boss">
-      <UniqueIdentifier>{81bbe5b8-e971-458c-afa6-078ed99ed483}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\VAELITH">
-      <UniqueIdentifier>{9d77bd53-541a-4ead-b8bc-dd17f69ce34e}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\player\riftstep">
-      <UniqueIdentifier>{34a7e2fa-0e41-4486-ab15-4bed0d5f0015}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\player\solar">
-      <UniqueIdentifier>{76f12dad-ab54-40ce-9331-01ad54a0a41a}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\player\solar\surges">
-      <UniqueIdentifier>{8c6e6c13-37e1-4f5c-a68b-9da691fab4bf}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\player\solar\SolarBurst">
-      <UniqueIdentifier>{51e28b0a-4bfe-4a10-8cbb-616a9505f6ce}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\player\solar\sunscorch">
-      <UniqueIdentifier>{a8665ef5-edae-4ec8-bc91-a7bb2aac674c}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\VAELITH\VoidStep">
-      <UniqueIdentifier>{0e392b5d-57db-40ef-94c4-b70ee91408ef}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\VAELITH\VoidBurst">
-      <UniqueIdentifier>{96b28a75-db00-4219-afa0-9dbf0701bf30}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\VAELITH\VoidScorch">
-      <UniqueIdentifier>{f5cc99bc-457a-4e27-9428-7e87e6f707ae}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="src\core\VAELITH\VoidCatastrophe">
-      <UniqueIdentifier>{2ed969fb-6ee7-4a14-9a7f-9e56d14ffdcc}</UniqueIdentifier>
-    </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="framework.h">
-      <Filter>pch_framework</Filter>
-    </ClInclude>
-    <ClInclude Include="pch.h">
-      <Filter>pch_framework</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAbilities\AbilityData.hpp">
-      <Filter>include\RiftAbilities</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAbilities\RiftAbilities.hpp">
-      <Filter>include\RiftAbilities</Filter>
-    </ClInclude>
     <ClInclude Include="include\RiftAbilities\AbilityLoader.hpp">
       <Filter>include\RiftAbilities</Filter>
     </ClInclude>
-    <ClInclude Include="src\core\player\riftstep\riftstep.hpp">
-      <Filter>src\core\player\riftstep</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\player\solar\L1_Solar_Burst\SolarBurst.hpp">
-      <Filter>src\core\player\solar\SolarBurst</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\player\solar\L3_Sunscorch\Sunscorch.hpp">
-      <Filter>src\core\player\solar\sunscorch</Filter>
-    </ClInclude>
-    <ClInclude Include="src\core\basic\BasicAttack.hpp">
-      <Filter>src\core\basic</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAbilities\AbilityRuntime.hpp">
-      <Filter>include\RiftAbilities</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAbilities\Hooks.hpp">
-      <Filter>include\RiftAbilities</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAbilities\StatusData.hpp">
-      <Filter>include\RiftAbilities</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftAbilities\AbilityTypes.hpp">
+    <ClInclude Include="include\RiftAbilities\AbilityCatalog.hpp">
       <Filter>include\RiftAbilities</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="pch.cpp">
-      <Filter>pch_framework</Filter>
-    </ClCompile>
-    <ClCompile Include="src\RiftAbilities\RiftAbilities.cpp">
+    <ClCompile Include="src\RiftAbilities\StatusTables.cpp">
       <Filter>src\RiftAbilities</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\player\riftstep\riftstep.cpp">
-      <Filter>src\core\player\riftstep</Filter>
+    <ClCompile Include="src\core\AbilityLoader.cpp">
+      <Filter>src\core</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\player\solar\L1_Solar_Burst\SolarBurst.cpp">
-      <Filter>src\core\player\solar\SolarBurst</Filter>
+    <ClCompile Include="src\RiftAbilities\StatusData.cpp">
+      <Filter>src\RiftAbilities</Filter>
     </ClCompile>
-    <ClCompile Include="src\core\player\solar\L3_Sunscorch\Sunscorch.cpp">
-      <Filter>src\core\player\solar\sunscorch</Filter>
-    </ClCompile>
-    <ClCompile Include="src\core\basic\BasicAttack.cpp">
-      <Filter>src\core\basic</Filter>
-    </ClCompile>
-    <ClCompile Include="include\RiftAbilities\AbilityRuntime.cpp">
-      <Filter>include\RiftAbilities</Filter>
-    </ClCompile>
-    <ClCompile Include="src\RiftAbilities\NativeAdapters.cpp">
+    <ClCompile Include="src\RiftAbilities\AbilityCatalog.cpp">
       <Filter>src\RiftAbilities</Filter>
     </ClCompile>
   </ItemGroup>

@@ -1,7 +1,6 @@
 #ifndef RIFTNET_COMMON_HPP
 #define RIFTNET_COMMON_HPP
 
-#include "../../pch.h"
 #include <stdint.h> // For fixed-width integers like uint16_t, uint64_t
 #include <stddef.h> // For size_t
 
@@ -22,7 +21,7 @@ extern "C" {
         RIFT_SUCCESS = 0,
         RIFT_ERROR_GENERIC = -1,
         RIFT_ERROR_INVALID_HANDLE = -2,
-        RIFT_ERROR_INVALID_PARAMETER = -3,
+        RIFT_ERROR_INVALID_PARAMETER = -3,  
         RIFT_ERROR_SOCKET_CREATION_FAILED = -4,
         RIFT_ERROR_SOCKET_BIND_FAILED = -5,
         RIFT_ERROR_CONNECTION_FAILED = -6,
@@ -47,8 +46,16 @@ extern "C" {
     typedef struct RiftPacket {
         const uint8_t* data;
         size_t         size;
-        RiftClientId   sender_id; // On server, identifies the client. On client, is 0.
+        RiftClientId   sender_id;
+
+        // If non-null, the packet memory is owned by RiftNet and must be released by the user.
+        // If null, data is borrowed and only valid during callback.
+        void* owned_handle;
     } RiftPacket;
+
+    // Release a packet returned with owned_handle != NULL.
+    void rift_packet_release(void* owned_handle);
+
 
     // The main event structure passed to the user's callback
     typedef struct RiftEvent {

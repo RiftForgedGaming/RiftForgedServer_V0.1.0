@@ -146,15 +146,9 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
-    <ClInclude Include="include\riftphys-rust\riftphys-rust_api.hpp" />
+    <ClInclude Include="include\riftphys-rust\riftphys_cpp.hpp" />
     <ClInclude Include="include\riftphys-rust\riftphys_c.h" />
-    <ClInclude Include="include\RiftPhys\IRiftPhysics.hpp" />
-    <ClInclude Include="include\RiftPhys\PhysBridge.hpp" />
-    <ClInclude Include="include\RiftPhys\RiftPhysAPI.hpp" />
-    <ClInclude Include="include\RiftPhys\RiftPhysFactory.hpp" />
     <ClInclude Include="pch.h" />
-    <ClInclude Include="src\core\BulletAdapter\BulletAdapter.hpp" />
-    <ClInclude Include="src\core\BulletShim\BulletShim.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -163,11 +157,7 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="src\api\riftphys-rust_api.cpp" />
-    <ClCompile Include="src\api\RiftPhysAPI.cpp" />
-    <ClCompile Include="src\api\RiftPhysFactory.cpp" />
-    <ClCompile Include="src\core\BulletAdapter\BulletAdapter.cpp" />
-    <ClCompile Include="src\core\BulletShim\BulletShim.cpp" />
+    <ClCompile Include="src\api\riftphys_cpp.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

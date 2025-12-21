@@ -1,0 +1,45 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="include">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    </Filter>
+    <Filter Include="include\RiftAbilitiesGate">
+      <UniqueIdentifier>{ef460797-83db-4a85-9b67-52d87bdfc863}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="src\RiftAbilitiesGate">
+      <UniqueIdentifier>{0177aae2-1f75-441a-8ea7-691e7f167678}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\RiftAbilitiesGate\RiftAbilitiesGate.cpp">
+      <Filter>src\RiftAbilitiesGate</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RiftAbilitiesGate\AbilityExec.cpp">
+      <Filter>src\RiftAbilitiesGate</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="include\RiftAbilitiesGate\RiftAbilitiesGate.hpp">
+      <Filter>include\RiftAbilitiesGate</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAbilitiesGate\Hooks.hpp">
+      <Filter>include\RiftAbilitiesGate</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAbilitiesGate\NativeRegistry.hpp">
+      <Filter>include\RiftAbilitiesGate</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAbilitiesGate\AbilityExec.hpp">
+      <Filter>include\RiftAbilitiesGate</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

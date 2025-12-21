@@ -34,31 +34,34 @@
     <Filter Include="src\core\Server\RiftSelfCheck">
       <UniqueIdentifier>{98e4838f-a61f-4840-a3b3-69915d6b51e0}</UniqueIdentifier>
     </Filter>
-    <Filter Include="include\RFDataBridge">
-      <UniqueIdentifier>{072ed0e6-ce3b-4c8b-9c63-e4f3a4fe27bd}</UniqueIdentifier>
-    </Filter>
     <Filter Include="src\core\Server\RFDataBridge">
       <UniqueIdentifier>{1850ec5e-9597-4fc3-b570-cc260b9a0f04}</UniqueIdentifier>
     </Filter>
+    <Filter Include="include\RiftSyncServer">
+      <UniqueIdentifier>{fa73aaf8-6084-4058-9337-72e89fe52d40}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core\Handlers">
+      <UniqueIdentifier>{df09a14f-8ae2-4660-801d-56c3403c63f3}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="RiftSyncServer.cpp">
-      <Filter>entry</Filter>
-    </ClCompile>
     <ClCompile Include="src\commands\AdminCommands\AdminCommands.cpp">
       <Filter>src\commands\AdminCommands</Filter>
     </ClCompile>
     <ClCompile Include="src\commands\ServerCommands\ServerCommands.cpp">
       <Filter>src\commands\ServerCommands</Filter>
     </ClCompile>
-    <ClCompile Include="RS_CreateMonster.cpp">
-      <Filter>entry</Filter>
-    </ClCompile>
-    <ClCompile Include="RiftAPI_LocalBind.cpp">
-      <Filter>entry</Filter>
-    </ClCompile>
     <ClCompile Include="src\core\Server\RFDataBridge\RFDataBridge.cpp">
       <Filter>src\core\Server\RFDataBridge</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\Server\RiftSyncServer.cpp">
+      <Filter>src\core\Server</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\Handlers\IHandlers.cpp">
+      <Filter>src\core\Handlers</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\Handlers\NetEventHandlers.cpp">
+      <Filter>src\core\Handlers</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -77,14 +80,23 @@
     <ClInclude Include="src\commands\ServerCommands\ServerCommands.hpp">
       <Filter>src\commands\ServerCommands</Filter>
     </ClInclude>
-    <ClInclude Include="include\rfh_public.hpp">
-      <Filter>include</Filter>
+    <ClInclude Include="include\RiftSyncServer\IHandlers.hpp">
+      <Filter>include\RiftSyncServer</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftSyncServer.hpp">
-      <Filter>include</Filter>
+    <ClInclude Include="include\RiftSyncServer\RiftNetTransport.hpp">
+      <Filter>include\RiftSyncServer</Filter>
     </ClInclude>
-    <ClInclude Include="include\RFDataBridge\RFDataBridge.hpp">
-      <Filter>include\RFDataBridge</Filter>
+    <ClInclude Include="include\RiftSyncServer\RfhExtract.hpp">
+      <Filter>include\RiftSyncServer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftSyncServer\RiftSyncServer.hpp">
+      <Filter>include\RiftSyncServer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftSyncServer\SyncServerConfig.hpp">
+      <Filter>include\RiftSyncServer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftSyncServer\NetEventHandlers.hpp">
+      <Filter>include\RiftSyncServer</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

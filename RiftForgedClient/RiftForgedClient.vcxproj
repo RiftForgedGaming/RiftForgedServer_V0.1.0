@@ -46,7 +46,7 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
-    <ConfigurationType>Application</ConfigurationType>
+    <ConfigurationType>StaticLibrary</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
     <PlatformToolset>v143</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
@@ -126,7 +126,7 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\rifthandler;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include;C:\users\brinn\riftforged\riftanimations;C:\users\brinn\Source Builds\ozz-animation\include;C:\users\brinn\riftforged\RiftRenderer\;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\rifthandler;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include;C:\users\brinn\riftforged\riftanimations;C:\users\brinn\Source Builds\ozz-animation\include;C:\users\brinn\riftforged\RiftRenderer\;c:\users\brinn\riftforged\rifttypes;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <AdditionalOptions>/Zc:preprocessor /Zc:__cplusplus /utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>

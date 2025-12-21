@@ -18,5 +18,8 @@
     <ClCompile Include="RiftShard_Test.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="RiftShard_QueryMapping_Test.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

@@ -1,3 +1,4 @@
+// File: RiftTypes/include/RiftShared/Combat.hpp
 #pragma once
 #include <cstdint>
 #include <string>

@@ -1,3 +1,5 @@
+// File: RiftShard/src/internal/ShardImpl.hpp
+
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -36,7 +38,7 @@ namespace rshard {
         ActiveConnsFn listActive_;
 
         // store a pointer so we don't need DbBridge's full definition here
-        const DbBridge* db_{ nullptr };
+        DbBridge db_{};
 
         std::unordered_map<ConnId, uint64_t> conn2user_;
         std::unordered_map<ConnId, uint64_t> conn2char_;

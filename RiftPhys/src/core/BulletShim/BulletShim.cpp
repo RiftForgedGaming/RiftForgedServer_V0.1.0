@@ -1,4 +1,4 @@
-#include "pch.h"
+ï»¿#include "pch.h"
 #include "BulletShim.hpp"
 #include <cmath>
 #include <algorithm>
@@ -9,7 +9,7 @@ using namespace RiftPhys;
 static inline float clampf(float x, float a, float b) { return (x < a) ? a : (x > b) ? b : x; }
 
 inline Pose BulletShim::ToPose(const RF::Transform& t) {
-    // We’ll store player yaw in Pose.yaw; roll/pitch handled by camera, not physics
+    // Weï¿½ll store player yaw in Pose.yaw; roll/pitch handled by camera, not physics
     return Pose{ t.px, t.py, t.pz, t.yaw };
 }
 inline void BulletShim::FromPose(const Pose& p, RF::Transform& t) {
@@ -44,9 +44,9 @@ void BulletShim::on_destroy(uint32_t id)
 void BulletShim::apply_input(uint32_t id, float inputX, float inputY, bool jumpRequested, float cameraYaw)
 {
     // Stash desired input for this frame by overloading Motion's grounded flag? Better: we simulate in step().
-    // We’ll keep inputs by writing into a small temp map or call simulate_character directly from your game loop.
-    // Here we’ll just use step() to run per-entity with cached inputs—keep it simple:
-    // To keep code compact, we call simulate_character from step()—so store inputs transiently in a side map if you prefer.
+    // Weï¿½ll keep inputs by writing into a small temp map or call simulate_character directly from your game loop.
+    // Here weï¿½ll just use step() to run per-entity with cached inputsï¿½keep it simple:
+    // To keep code compact, we call simulate_character from step()ï¿½so store inputs transiently in a side map if you prefer.
     // For now, call simulate_character immediately with dt=0; real motion happens in step() with actual dt.
     (void)id; (void)inputX; (void)inputY; (void)jumpRequested; (void)cameraYaw;
     // Intentionally no-op; pipe your inputs to simulate_character in your game loop or extend this shim to store them.
@@ -88,7 +88,7 @@ void BulletShim::simulate_character(uint32_t id, float dt, float inX, float inY,
 
     // 3) Main sweep/slide loop
     Pose p = cur;
-    const float NdotUpMin = std::cos(cfg_.maxSlopeDeg * 3.14159265f / 180.f); // up·normal threshold
+    const float NdotUpMin = std::cos(cfg_.maxSlopeDeg * 3.14159265f / 180.f); // upï¿½normal threshold
     float remX = dx, remY = dy, remZ = dz;
 
     for (int iter = 0; iter < cfg_.maxIters; ++iter) {
@@ -158,7 +158,7 @@ void BulletShim::step(float dt, RF::RiftState& state)
         RF::Transform t{};
         if (!state.get_transform(ent, t)) continue;
 
-        // Hook in your input system here. For demo, we assume you’ve cached per-entity inputs somewhere.
+        // Hook in your input system here. For demo, we assume youï¿½ve cached per-entity inputs somewhere.
         // Example placeholders:
         const float inputX = 0.0f;              // [-1,1] strafe
         const float inputY = 0.0f;              // [-1,1] forward

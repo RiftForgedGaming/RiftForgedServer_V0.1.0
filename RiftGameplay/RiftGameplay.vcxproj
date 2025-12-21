@@ -127,8 +127,12 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifttypes;C:\users\brinn\riftforged\riftabilities;C:\users\brinn\riftforged\riftstate;C:\users\brinn\riftforged\riftphys;C:\users\brinn\riftforged\riftshard;C:\users\brinn\riftforged\riftcalcs;C:\users\brinn\riftforged\riftterrain;C:\users\brinn\riftforged\riftabilitiesgate;C:\users\brinn\riftforged\riftascensiongate;c:\users\brinn\riftforged\RiftECS;c:\users\brinn\riftforged\RiftGameplay;c:\users\brinn\riftforged\riftbag;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -138,6 +142,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="framework.h" />
+    <ClInclude Include="include\RiftGameplay\Gameplay.hpp" />
+    <ClInclude Include="include\RiftGameplay\HooksManager.hpp" />
     <ClInclude Include="pch.h" />
   </ItemGroup>
   <ItemGroup>
@@ -147,7 +153,9 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="RiftGameplay.cpp" />
+    <ClCompile Include="src\api\Gameplay.cpp" />
+    <ClCompile Include="src\core\HooksManager.cpp" />
+    <ClCompile Include="src\core\RegisterAbilityNatives.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

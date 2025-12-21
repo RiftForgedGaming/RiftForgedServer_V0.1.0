@@ -1,5 +1,4 @@
 // File: src/core/serialization/rfh_wire_endian_and_serializers.cpp
-#include "pch.h"
 #include <cstdint>
 #include <vector>
 #include <string>
@@ -9,8 +8,8 @@
 #include <bit>
 #endif
 
-#include "../common_types/common_types.hpp"
-#include "rfh_wire_endian_and_serializers.hpp"
+#include "../../../include/common_types/common_types.hpp"
+#include "../../../include/net/serialization/rfh_wire_endian_and_serializers.hpp"
 
 namespace RiftHandler::Wire {
 
@@ -94,28 +93,39 @@ namespace RiftHandler::Wire {
         off += n;
         return true;
     }
+    void PackAnimStateLE(std::vector<uint8_t>& out, const RiftHandler::Shared::AnimState& a) {
+        PackScalarLE(out, a.current_anim_id);
+        PackScalarLE(out, a.blend_state);
+        PackScalarLE(out, a.blend_weight);
+    }
+
+    bool UnpackAnimStateLE(const uint8_t* data, size_t& off, size_t max, RiftHandler::Shared::AnimState& a) {
+        return UnpackScalarLE(data, off, max, a.current_anim_id)
+            && UnpackScalarLE(data, off, max, a.blend_state)
+            && UnpackScalarLE(data, off, max, a.blend_weight);
+    }
 
     // -------- Vec/Quat --------
-    void PackVec3LE(std::vector<uint8_t>& out, const Vec3& v) {
+    void PackVec3LE(std::vector<uint8_t>& out, const RF::Vec3& v) {
         PackScalarLE(out, v.x);
         PackScalarLE(out, v.y);
         PackScalarLE(out, v.z);
     }
 
-    bool UnpackVec3LE(const uint8_t* data, size_t& off, size_t max, Vec3& v) {
+    bool UnpackVec3LE(const uint8_t* data, size_t& off, size_t max, RF::Vec3& v) {
         return UnpackScalarLE(data, off, max, v.x)
             && UnpackScalarLE(data, off, max, v.y)
             && UnpackScalarLE(data, off, max, v.z);
     }
 
-    void PackQuatLE(std::vector<uint8_t>& out, const Quaternion& q) {
+    void PackQuatLE(std::vector<uint8_t>& out, const RF::Quaternion& q) {
         PackScalarLE(out, q.x);
         PackScalarLE(out, q.y);
         PackScalarLE(out, q.z);
         PackScalarLE(out, q.w);
     }
 
-    bool UnpackQuatLE(const uint8_t* data, size_t& off, size_t max, Quaternion& q) {
+    bool UnpackQuatLE(const uint8_t* data, size_t& off, size_t max, RF::Quaternion& q) {
         return UnpackScalarLE(data, off, max, q.x)
             && UnpackScalarLE(data, off, max, q.y)
             && UnpackScalarLE(data, off, max, q.z)

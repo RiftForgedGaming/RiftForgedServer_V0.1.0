@@ -149,6 +149,9 @@
     <ClCompile Include="src\dx11\rr_dx11_worldskybox.cpp">
       <Filter>src\dx11</Filter>
     </ClCompile>
+    <ClCompile Include="src\dx11\rr_api_dx11.cpp">
+      <Filter>src\dx11</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="src\glsl\example_glsl.vert">

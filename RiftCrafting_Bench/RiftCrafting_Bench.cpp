@@ -51,12 +51,12 @@ int main(int /*argc*/, char** /*argv*/) {
     std::cout << "[sanity] T3 craft -> " << (int)st << " out=" << out << "\n";
 
     // seed base ore for T4 (from bars_v1 example: ORE_IRON_T2 + RFE_HELIONITE -> BAR_HELIONITE_STEEL_T4)
-    mb.m[mid("ORE_IRON_T2")] = 1000;
+    mb.m[mid("ORE_IRON_T2")] = 10000;
     st = eng.craftT4(mb, mid("ORE_IRON_T2"), out, Gate{ "FORGE", 60 }, out);
     std::cout << "[sanity] T4 bond -> " << (int)st << " out=" << out << "\n";
 
     // benchmark T3 crafts
-    int iters = 200000;
+    int iters = 2000000;
     uint64_t crc = 1469598103934665603ULL;
     auto t0 = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < iters; i++) {

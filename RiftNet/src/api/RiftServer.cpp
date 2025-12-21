@@ -195,11 +195,17 @@ private:
 
         conn->SetAppDataCallback([this, newId](const uint8_t* data, uint32_t size) {
             RiftEvent ev{};
+            auto* owned = new std::vector<uint8_t>(data, data + size);
             ev.type = RIFT_EVENT_PACKET_RECEIVED;
             ev.data.packet.sender_id = newId;
-            ev.data.packet.data = data;
-            ev.data.packet.size = size;
+            ev.data.packet.data = owned->data();
+            ev.data.packet.size = owned->size();
+            ev.data.packet.owned_handle = owned;
+
             m_config.event_callback(&ev, m_config.user_data);
+
+            // IMPORTANT: user must call rift_packet_release(ev.data.packet.owned_handle)
+
             });
 
         // 🔐 CONNECT only after secure session established
@@ -224,7 +230,7 @@ private:
             if (it != m_clientsById.end()) {
                 conn = it->second;
                 key = conn->GetEndpoint();
-                m_clientsByEndpoint.erase(key);
+                m_clientsByEndpoint.erase(CanonicalizeEndpoint(key));
                 m_clientsById.erase(it);
             }
         }

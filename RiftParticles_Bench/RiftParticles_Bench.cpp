@@ -107,8 +107,8 @@ static void SeedMinimal(Registry& reg) {
 // ---------- CLI ----------
 struct Args {
     std::string jsonPath;
-    int iters = 200000;
-    int threads = 0;          // 0/1 = single-thread
+    int iters = 200000000;
+    int threads = 6;          // 0/1 = single-thread
     bool noPersist = false;   // if true, do not consume (dry-run)
 };
 static Args parseArgs(int argc, char** argv) {

@@ -7,14 +7,10 @@
 #include <optional>
 #include <unordered_map>
 #include <string_view>
+#include "include/RiftShared/StableID.hpp"
 
 namespace RFMon {
 
-    inline constexpr uint32_t StableId(std::string_view s) noexcept {
-        uint32_t h = 2166136261u;
-        for (unsigned char c : s) { h ^= c; h *= 16777619u; }
-        return h;
-    }
 
     // ---------------- Elements / Power ----------------
     enum class Element : uint8_t { Solar = 0, Glacial = 1, Verdant = 2, Rift = 3 };

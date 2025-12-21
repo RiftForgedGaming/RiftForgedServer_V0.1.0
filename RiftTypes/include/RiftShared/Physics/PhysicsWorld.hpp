@@ -1,6 +1,6 @@
 #pragma once
 
-#include "include/riftphys-rust/riftphys-rust_api.hpp"
+#include "include/riftphys-rust/riftphys_cpp.hpp"
 
 namespace RF {
     using PhysicsWorld = RiftPhysRust::World;

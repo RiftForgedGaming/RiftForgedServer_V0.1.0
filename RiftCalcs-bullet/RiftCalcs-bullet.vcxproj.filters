@@ -1,0 +1,75 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="include">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    </Filter>
+    <Filter Include="include\AscensionCalcs">
+      <UniqueIdentifier>{0524ee32-2f44-4ded-88af-24368e393ff6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\GlobalCalcs">
+      <UniqueIdentifier>{c6b5245a-161f-412d-9b8f-5a53e5130e73}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\PhysicsCalcs">
+      <UniqueIdentifier>{e884c0b9-bde2-42f8-b518-49fac7cddf02}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\CombatCalcs">
+      <UniqueIdentifier>{d3578d52-f49a-4601-b20f-6c2c48ef4367}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\AscensionCalcs">
+      <UniqueIdentifier>{5f969d40-dbe3-43fd-b604-1684808d2517}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\GlobalCalcs">
+      <UniqueIdentifier>{2c07a1c8-f68f-4fb1-a933-77fa31a122e3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\CombatCalcs">
+      <UniqueIdentifier>{ac2cb4b0-728f-4593-b182-02838b4d2563}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\PhysicsCalcs">
+      <UniqueIdentifier>{ca62bd0f-96e8-4f9f-8f2e-faac82bb80ca}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\GlobalCalcs\GlobalFunctions.cpp">
+      <Filter>Source Files\GlobalCalcs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\AscensionCalcs\AscenionOps.cpp">
+      <Filter>Source Files\AscensionCalcs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\AscensionCalcs\AscensionCalcs.cpp">
+      <Filter>Source Files\AscensionCalcs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\PhysicsCalcs\PhysicsCalcs.cpp">
+      <Filter>Source Files\PhysicsCalcs</Filter>
+    </ClCompile>
+    <ClCompile Include="src\CombatCalcs\CombatCalcs.cpp">
+      <Filter>Source Files\CombatCalcs</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="include\AscensionCalcs\AscensionCalcs.hpp">
+      <Filter>include\AscensionCalcs</Filter>
+    </ClInclude>
+    <ClInclude Include="include\AscensionCalcs\AscensionOps.hpp">
+      <Filter>include\AscensionCalcs</Filter>
+    </ClInclude>
+    <ClInclude Include="include\GlobalCalcs\GlobalFunctions.hpp">
+      <Filter>include\GlobalCalcs</Filter>
+    </ClInclude>
+    <ClInclude Include="include\CombatCalcs\CombatCalcs.hpp">
+      <Filter>include\CombatCalcs</Filter>
+    </ClInclude>
+    <ClInclude Include="include\PhysicsCalcs\PhysicsCalcs.hpp">
+      <Filter>include\PhysicsCalcs</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

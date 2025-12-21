@@ -15,7 +15,7 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="entry.cpp">
+    <ClCompile Include="RiftForgedServer.cpp">
       <Filter>entry</Filter>
     </ClCompile>
   </ItemGroup>

@@ -1,5 +1,6 @@
 ﻿// File: rr_dx11.cpp — DX11 skinning renderer
-#include "pch.h"
+#define _CRT_SECURE_NO_WARNINGS
+
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -28,7 +29,7 @@
 #include <system_error>   // for std::error_code
 
 #include "spdlog/spdlog.h"
-#include "../../include/RiftRenderer/rr_dx11.hpp"
+#include "include/RiftRenderer/rr_dx11.hpp"
 #include <sstream>
 #include <cstdio>
 #include <cstring>
@@ -145,20 +146,32 @@ namespace rr {
 
     // ===== DX init =====
     bool RendererDX11::init(const InitDX11& init) {
-        W_ = init.width; H_ = init.height;
+        HWND hwnd = (HWND)init.nativeWindow;
+        W_ = init.width;
+        H_ = init.height;
+        vsync_ = init.vsync;
 
-        DXGI_SWAP_CHAIN_DESC sd{}; sd.BufferCount = 2;
+        if (!hwnd || W_ <= 0 || H_ <= 0) return false;
+
+        DXGI_SWAP_CHAIN_DESC sd{};
+        sd.BufferCount = 2;
         sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         sd.BufferDesc = { (UINT)W_, (UINT)H_, {0,1}, DXGI_FORMAT_R8G8B8A8_UNORM };
-        sd.SampleDesc = { 1,0 }; sd.OutputWindow = init.hwnd;
-        sd.Windowed = TRUE; sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        sd.SampleDesc = { 1,0 };
+        sd.OutputWindow = hwnd;                  // <-- FIX: use nativeWindow
+        sd.Windowed = TRUE;
+        sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 
         D3D_FEATURE_LEVEL fl{};
-        if (FAILED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
-            nullptr, 0, D3D11_SDK_VERSION, &sd, &sc_, &dev_, &fl, &ctx_))) return false;
+        if (FAILED(D3D11CreateDeviceAndSwapChain(
+            nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
+            nullptr, 0, D3D11_SDK_VERSION,
+            &sd, &sc_, &dev_, &fl, &ctx_)))
+            return false;
 
         if (!sc_) return false;
         resize(W_, H_);
+
 
         // rasterizers
         {

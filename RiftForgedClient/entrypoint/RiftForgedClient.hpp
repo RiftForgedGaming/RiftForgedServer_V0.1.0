@@ -40,11 +40,11 @@
 #include "../RiftNet/utilities/Logger/Logger.hpp"
 #include "../RiftNet/utilities/TimerResolution/TimerResolution.hpp"
 
-#include "../RiftHandler/src/core/c2s_messages/c2s_messages.hpp"
-#include "../RiftHandler/src/core/serialization/rfh_wire_core.hpp"
-#include "../RiftHandler/src/core/serialization/rfh_pack_bridge.hpp"
-#include "../RiftHandler/src/core/serialization/client_c2s_pack_shims.hpp"
-#include "../RiftSyncServer/src/core/Server/RFH_Wire_Decode/rfh_wire_decode.hpp"
+#include "include/c2s_messages/c2s_messages.hpp"
+#include "include/net/rfh_wire_pack.hpp"
+#include "include/net/client_shims.hpp"
+#include "include/net/Wire_Dispatch_Client.hpp"
+
 
 namespace RWire = ::RiftHandler::Wire;
 namespace C2S = ::RiftHandler::C2S;

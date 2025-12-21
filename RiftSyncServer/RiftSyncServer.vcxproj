@@ -123,7 +123,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus\include\RiftEventBus;C:\users\brinn\riftforged\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\;C:\users\brinn\riftforged\RiftTime\include\RiftTime;C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\RiftPhys;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include\bullet;C:\users\brinn\riftforged\RiftAbilities;C:\users\brinn\riftforged\riftworld;C:\users\brinn\riftforged\riftapi;C:\users\brinn\riftforged\riftai;C:\users\brinn\riftforged\RiftAscension;c:\users\brinn\riftforged\riftcommands;c:\users\brinn\riftforged\riftinventory;C:\Users\brinn\source\repos\RiftForged_AccountsServer\Server\include;C:\users\brinn\riftforged\riftshard\;c:\users\brinn\riftforged\RiftParticles;c:\users\brinn\riftforged\RiftElements;c:\users\brinn\riftforged\RiftComponents;c:\users\brinn\riftforged\riftcrafting;c:\users\brinn\riftforged\riftbag;c:\users\brinn\riftforged\riftcombat;c:\users\brinn\riftforged\riftmonsters;c:\users\brinn\riftforged\rifttypes;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftEventBus;C:\users\brinn\riftforged\RiftHandler;C:\users\brinn\riftforged\RiftSnapshot\;C:\users\brinn\riftforged\RiftState\;C:\users\brinn\riftforged\RiftTime\;C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\RiftPhys;C:\users\brinn\riftforged\RiftAbilities;C:\users\brinn\riftforged\riftworld;C:\users\brinn\riftforged\riftapi;C:\users\brinn\riftforged\riftai;C:\users\brinn\riftforged\RiftAscension;c:\users\brinn\riftforged\riftcommands;c:\users\brinn\riftforged\riftinventory;C:\Users\brinn\source\repos\RiftForged_AccountsServer\Server\include;C:\users\brinn\riftforged\riftshard\;c:\users\brinn\riftforged\RiftParticles;c:\users\brinn\riftforged\RiftElements;c:\users\brinn\riftforged\RiftComponents;c:\users\brinn\riftforged\riftcrafting;c:\users\brinn\riftforged\riftbag;c:\users\brinn\riftforged\riftmonsters;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\riftterrain;c:\users\brinn\riftforged\riftcalcs;c:\users\brinn\riftforged\riftphys-bullet\src\third_party\bullet\include\bullet;c:\users\brinn\riftforged\riftnettransport;c:\users\brinn\riftforged\riftgamesim;c:\users\brinn\riftforged\riftgameplay;c:\users\brinn\riftforged\riftabilitiesgate;c:\users\brinn\riftforged\riftascensiongate;c:\users\brinn\riftforged\riftphys-bullet;c:\users\brinn\riftforged\RiftShard-bullet;c:\users\brinn\riftforged\RiftTerrain-bullet;c:\users\brinn\riftforged\RiftPhysicsBridge-bullet;c:\users\brinn\riftforged\riftsyncserver;C:\users\brinn\riftforged\RiftAbilitiesgatte;C:\users\brinn\riftforged\RiftGameplay;C:\users\brinn\riftforged\RiftAscensionGate;c:\users\brinn\riftforged\RiftECS;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
@@ -137,17 +137,20 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="RiftAPI_LocalBind.cpp" />
-    <ClCompile Include="RiftSyncServer.cpp" />
-    <ClCompile Include="RS_CreateMonster.cpp" />
     <ClCompile Include="src\commands\AdminCommands\AdminCommands.cpp" />
     <ClCompile Include="src\commands\ServerCommands\ServerCommands.cpp" />
+    <ClCompile Include="src\core\Handlers\IHandlers.cpp" />
+    <ClCompile Include="src\core\Handlers\NetEventHandlers.cpp" />
     <ClCompile Include="src\core\Server\RFDataBridge\RFDataBridge.cpp" />
+    <ClCompile Include="src\core\Server\RiftSyncServer.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="include\RFDataBridge\RFDataBridge.hpp" />
-    <ClInclude Include="include\rfh_public.hpp" />
-    <ClInclude Include="include\RiftSyncServer.hpp" />
+    <ClInclude Include="include\RiftSyncServer\IHandlers.hpp" />
+    <ClInclude Include="include\RiftSyncServer\NetEventHandlers.hpp" />
+    <ClInclude Include="include\RiftSyncServer\RiftNetTransport.hpp" />
+    <ClInclude Include="include\RiftSyncServer\RfhExtract.hpp" />
+    <ClInclude Include="include\RiftSyncServer\RiftSyncServer.hpp" />
+    <ClInclude Include="include\RiftSyncServer\SyncServerConfig.hpp" />
     <ClInclude Include="src\commands\AdminCommands\AdminCommands.hpp" />
     <ClInclude Include="src\commands\ServerCommands\ServerCommands.hpp" />
     <ClInclude Include="src\core\Server\RFH_Wire_Decode\RFH_DecodeAdapter.hpp" />

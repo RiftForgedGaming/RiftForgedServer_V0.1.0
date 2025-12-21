@@ -127,8 +127,8 @@ static void SeedMinimal(Registry& reg) {
 struct Args {
     std::string elementsPath;
     std::string barsPath;
-    int iters = 500000;
-    int threads = 0;
+    int iters = 200000000;
+    int threads = 2;
     bool noPersist = false;
 };
 

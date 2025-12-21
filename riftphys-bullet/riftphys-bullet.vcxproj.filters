@@ -1,0 +1,96 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="pch">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    </Filter>
+    <Filter Include="include">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="include\RiftPhysBullet">
+      <UniqueIdentifier>{ef749f1f-0c3b-4da8-8057-c1dde2f7e560}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\RiftPhysBullet\api">
+      <UniqueIdentifier>{e26459bd-f741-4bd5-aeb7-eb1aaaa11855}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\RiftPhysBullet\core">
+      <UniqueIdentifier>{f904280f-b781-4049-a3ae-6f6fc974da1b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\RiftPhysBullet\util">
+      <UniqueIdentifier>{a3fbadb2-746c-4c9b-9eac-00a6e3459129}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\bullet">
+      <UniqueIdentifier>{bada5c0b-41f0-4006-b4c4-2eeab70dfc8a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core">
+      <UniqueIdentifier>{c8f41ce2-310b-4e22-a6b3-51530e12b88e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\public">
+      <UniqueIdentifier>{bc88cdf1-7861-4815-a53d-c951a8b19140}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\RiftPhysBullet\api\RiftPhys">
+      <UniqueIdentifier>{bf17706e-51e3-4241-bc81-bf9380298d45}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\api">
+      <UniqueIdentifier>{cbe47f9f-28cb-488e-b0bb-429f51ae0f7c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core\BulletAdapter">
+      <UniqueIdentifier>{5842c021-d3f2-4afa-9aec-81c9a3b9a2c8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\core\BulletShim">
+      <UniqueIdentifier>{46c41166-efea-4357-a159-996edcfc7ed5}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="framework.h">
+      <Filter>pch</Filter>
+    </ClInclude>
+    <ClInclude Include="pch.h">
+      <Filter>pch</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\BulletAdapter\BulletAdapter.hpp">
+      <Filter>src\core\BulletAdapter</Filter>
+    </ClInclude>
+    <ClInclude Include="src\core\BulletShim\BulletShim.hpp">
+      <Filter>src\core\BulletShim</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftPhysBullet\api\IRiftPhysics.hpp">
+      <Filter>include\RiftPhysBullet\api\RiftPhys</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftPhysBullet\api\RiftPhysicsAPI.hpp">
+      <Filter>include\RiftPhysBullet\api\RiftPhys</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftPhysBullet\api\RiftPhysFactory.hpp">
+      <Filter>include\RiftPhysBullet\api\RiftPhys</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftPhysBullet\api\RiftPhysBulletBackend.hpp">
+      <Filter>include\RiftPhysBullet\api\RiftPhys</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="pch.cpp">
+      <Filter>pch</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\BulletAdapter\BulletAdapter.cpp">
+      <Filter>src\core\BulletAdapter</Filter>
+    </ClCompile>
+    <ClCompile Include="src\core\BulletShim\BulletShim.cpp">
+      <Filter>src\core\BulletShim</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\RiftPhysicsAPI.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\RiftPhysFactory.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+    <ClCompile Include="src\api\IRiftPhysics.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
+  </ItemGroup>
+</Project>

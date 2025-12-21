@@ -1,3 +1,5 @@
+// File: RiftShard/include/RiftShard/ShardWorld.hpp
+
 #pragma once
 #include <cstdint>
 #include <memory>
@@ -7,23 +9,22 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
-#include "include/RiftShared/Physics/PhysicsBridge.hpp"
 
 #include "include/RiftShared/Math.hpp"
 #include "include/RiftState/RiftState.hpp"           // RF::Transform
-#include "include/TerrainService/TerrainService.hpp" // TerrainService, TerrainTileKey
+#include "include/TerrainService/TerrainService.hpp" // TerrainService, TerrainTileKey, TerrainTile
+#include "include/RiftShared/Physics/PhysicsBridge.hpp"
 
 #include "../../include/RiftShard/Types.hpp"
 #include "../../include/RiftShard/Config.hpp"
 
-// riftphys-rust wrapper (forward-declared types)
+// riftphys-rust wrapper
 #include "include/RiftShared/Physics/PhysicsWorld.hpp"
 
 namespace rshard {
 
     struct WorldConfig;
 
-    // World-space sweep / raycast queries across all tiles
     struct CapsuleSweepWorldQuery {
         RF::Vec3 fromW;
         RF::Vec3 toW;
@@ -34,7 +35,7 @@ namespace rshard {
 
     struct CapsuleSweepWorldHit {
         bool          hit{ false };
-        std::uint32_t eid{ 0 };
+        std::uint32_t eid{ 0 };                 // 0 = terrain, otherwise entity id
         float         fraction{ 1.0f };
         RF::Vec3      pointW{};
         RF::Vec3      normalW{};
@@ -50,65 +51,66 @@ namespace rshard {
 
     struct RaycastWorldHit {
         bool          hit{ false };
-        std::uint32_t eid{ 0 };
+        std::uint32_t eid{ 0 };                 // 0 = terrain, otherwise entity id
         float         fraction{ 1.0f };
         RF::Vec3      pointW{};
         RF::Vec3      normalW{};
     };
 
-    // Thin container for per-tile RiftPhys worlds + AOI + terrain hookup
     struct ShardWorld {
         void init(const WorldConfig& cfg);
 
-        // Build terrain tiles from environment variables and populate TerrainService.
-        // Returns the number of tiles discovered.
         int buildTerrainFromEnv();
 
-        // ---- Tile world ----
         struct TileSim {
             TileSim(int ix_, int iz_, float cellMeters);
 
             int ix = 0;
             int iz = 0;
 
-            // Per-tile deterministic physics world
-            RiftPhysRust::World world;
+            std::unique_ptr<RiftPhysRust::World> world;
 
-            // Anchor in WORLD space
             float anchorX = 0.f;
             float anchorY = 0.f;
             float anchorZ = 0.f;
 
-            // IDs for static terrain bodies, if any
-            std::vector<std::uint32_t> terrainBodyIds;
+            // IMPORTANT:
+            // RiftPhys heightfield expects origin to be the *CENTER* in local space.
+            // These fields store that CENTER (not min-corner).
+            float hfOriginX = 0.f; // centerX (local)
+            float hfOriginY = 0.f; // centerY (local)
+            float hfSizeX = 0.f;   // width in meters
+            float hfSizeY = 0.f;   // height in meters
+            bool  hfValid = false;
 
-            // eid -> bodyId mapping for this tile
-            std::unordered_map<std::uint32_t, std::uint32_t> bodies;
-
-            // Membership set for convenience
+            std::unordered_map<std::uint32_t, std::uint32_t> bodies;   // eid -> bodyId (1-based)
             std::unordered_set<std::uint32_t> entities;
+            std::unordered_map<std::uint32_t, std::uint32_t> body2eid; // bodyId -> eid
+            std::unordered_map<std::uint32_t, RF::Vec3> centerOffsetLocal;
 
             bool active = false;
+
+            // terrain
+            bool terrainInstalled = false;
+            TerrainTileKey terrainKey{};
         };
 
-        // Stable tile index for world coordinates
         static inline void ixiz_stable(float wx, float wy, float cell, int& ix, int& iz) {
             constexpr float kEps = 1e-4f;
-            const float x = (wx >= 0.f) ? (wx - kEps) : (wx + kEps);
-            const float y = (wy >= 0.f) ? (wy - kEps) : (wy + kEps);
+            const float x = (wx > 0.f) ? (wx - kEps) : (wx + kEps);
+            const float y = (wy > 0.f) ? (wy - kEps) : (wy + kEps);
             ix = static_cast<int>(std::floor(x / cell));
             iz = static_cast<int>(std::floor(y / cell));
         }
 
         bool maybeRebucketEntity(std::uint32_t eid);
+        bool tryBodyIdForEid(std::uint32_t eid, std::uint32_t& outBodyId) const;
 
         struct SimGrid {
             float Cell = 512.f;
             float Halo = 24.f;
 
-            // tileKey -> tile
             std::unordered_map<std::int64_t, std::unique_ptr<TileSim>> tiles;
-            // eid -> tileKey
             std::unordered_map<std::uint32_t, std::int64_t> where;
 
             static inline std::int64_t key(int ix, int iz) {
@@ -121,7 +123,6 @@ namespace rshard {
             }
         };
 
-        // ---- Minimal AOI grid ----
         struct AoiGrid {
             float cellSize = 192.f;
             std::unordered_map<std::int64_t, std::vector<std::uint32_t>> cell2ents;
@@ -200,20 +201,16 @@ namespace rshard {
             }
         };
 
-        // API
         TileSim& ensureTile(int ix, int iz);
         TileSim& ensureTileAtWorld(float wx, float wy);
 
-        // Physics / AOI surface
         void addCapsule(std::uint32_t eid, const RF::Transform& t);
         void removeBody(std::uint32_t eid);
 
-        // Lookup helpers in RiftPhys space
         std::uint32_t          bodyIdForEid(std::uint32_t eid) const;
         RiftPhysRust::World* worldForEid(std::uint32_t eid);
         TileSim* tileOfEid(std::uint32_t eid);
 
-        // AOI passthrough
         void aoiOnSpawn(std::uint32_t eid, float px, float py);
         void aoiOnDespawn(std::uint32_t eid);
         void aoiMove(std::uint32_t eid, float px, float py);
@@ -226,7 +223,6 @@ namespace rshard {
         float cellMeters() const { return grid_.Cell; }
         float haloMeters() const { return grid_.Halo; }
 
-        // World-space queries
         bool capsuleSweepWorld(const CapsuleSweepWorldQuery& q,
             CapsuleSweepWorldHit& outHit);
 
@@ -236,7 +232,14 @@ namespace rshard {
         SimGrid grid_;
 
     private:
-        void initTileWorld(TileSim&);
+        void initTileWorld(TileSim& T);
+        bool installTerrainForTile(TileSim& T, const TerrainTileKey& k);
+
+        TerrainTileKey terrainKeyForWorld(float wx, float wy) const;
+        bool ensureTerrainAt(TileSim& T, float wx, float wy);
+
+        float terrainSpanMeters_ = 0.0f;
+        bool  terrainReady_ = false;
 
         AoiGrid        aoi_;
         TerrainService terrain_;

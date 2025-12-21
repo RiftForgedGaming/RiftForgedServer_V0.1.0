@@ -1,458 +1,373 @@
-﻿// File: RiftState.cpp
-#include "pch.h"
-#include "../../include/RiftState/RiftState.hpp"
+﻿// File: RiftState/src/RiftState.cpp
+#include "include/RiftState/RiftState.hpp"
 
-#include <cstring>
-#include <functional>
 #include <algorithm>
-
-#include "include/RiftShared/RiftECS/ComponentManager.hpp"
-#include "include/RiftShared/RiftECS/EntityManager.hpp"
-#include "include/RiftShared/Entity.hpp"
-#include "include/RiftShared/Statuses.hpp"      // <-- for StatusComponent
-
-// Calc layer
-#include "include/GlobalCalcs/GlobalFunctions.hpp"
+#include <cstring>
 
 namespace RF {
 
-    struct RiftState::Impl {
-        std::unique_ptr<EntityManager>                        entityManager;
-        std::unique_ptr<ComponentManager<StatsComponent>>     statsManager;
-        std::unique_ptr<ComponentManager<MovementComponent>>  movementManager;
-        std::unique_ptr<ComponentManager<PlayerComponent>>    playerManager;
-        std::unique_ptr<ComponentManager<MonsterComponent>>   monsterManager;
-        std::unique_ptr<ComponentManager<Progression>>        progressionManager;
-        std::unique_ptr<ComponentManager<AscensionComponent>> ascensionManager;
-        std::unique_ptr<ComponentManager<StatusComponent>>    statusManager;   // <-- new
-
-        ComponentManager<ShimmerWalletComponent> shimmerWallets;
-        ComponentManager<ParticleWalletComponent> particleWallets;
-        ComponentManager<EventWalletComponent>    eventWallets;
-
-        std::vector<EntityID> alive;
-        std::vector<EntityID> destroy_queue;
-
-        std::function<void(EntityID)> owner_onDespawn;
-    };
-
-    RiftState::RiftState()
-        : m_pimpl(std::make_unique<Impl>()) {
-
-        m_pimpl->entityManager = std::make_unique<EntityManager>();
-        m_pimpl->statsManager = std::make_unique<ComponentManager<StatsComponent>>();
-        m_pimpl->movementManager = std::make_unique<ComponentManager<MovementComponent>>();
-        m_pimpl->playerManager = std::make_unique<ComponentManager<PlayerComponent>>();
-        m_pimpl->monsterManager = std::make_unique<ComponentManager<MonsterComponent>>();
-        m_pimpl->progressionManager = std::make_unique<ComponentManager<Progression>>();
-        m_pimpl->ascensionManager = std::make_unique<ComponentManager<AscensionComponent>>();
-        m_pimpl->statusManager = std::make_unique<ComponentManager<StatusComponent>>(); // <-- new
-
-        m_pimpl->entityManager->onDespawn = [this](EntityID id) {
-            m_pimpl->statsManager->remove(id);
-            m_pimpl->movementManager->remove(id);
-            m_pimpl->playerManager->remove(id);
-            m_pimpl->monsterManager->remove(id);
-            m_pimpl->progressionManager->remove(id);
-            m_pimpl->ascensionManager->remove(id);
-            m_pimpl->statusManager->remove(id); // <-- new
-            if (m_pimpl->owner_onDespawn) {
-                m_pimpl->owner_onDespawn(id);
-            }
-            };
-    }
-
+    RiftState::RiftState() = default;
     RiftState::~RiftState() = default;
 
-    void RiftState::set_on_despawn(DespawnCallback cb) {
-        m_pimpl->owner_onDespawn = std::move(cb);
+    // -------------------------------------------------------------------------
+    // Lifecycle
+    // -------------------------------------------------------------------------
+
+    void RiftState::queue_entity_destroy(EntityID id) {
+        if (!registry_.alive(id)) return;
+
+        if (std::find(destroy_queue_.begin(), destroy_queue_.end(), id) != destroy_queue_.end())
+            return;
+
+        destroy_queue_.push_back(id);
+        registry_.destroy(id);
     }
 
-    bool RiftState::get_player_component(EntityID id, PlayerComponent& out) const {
-        if (auto* pc = m_pimpl->playerManager->get(id)) {
-            out = *pc;
-            return true;
-        }
-        return false;
-    }
-
-    bool RiftState::get_progression(EntityID id, Progression& out) const {
-        if (auto* pr = m_pimpl->progressionManager->get(id)) {
-            out = *pr;
-            return true;
-        }
-        return false;
-    }
-
-    bool RiftState::set_progression(EntityID id, const Progression& pr) {
-        if (auto* dst = m_pimpl->progressionManager->get(id)) {
-            *dst = pr;
-            return true;
-        }
-        return false;
-    }
-
-    bool RiftState::add_modifiers(EntityID id, const ModifierComponent& m) {
-        auto* s = m_pimpl->statsManager->get(id);
-        if (!s) return false;
-
-        s->maxHealth += m.deltaMaxHealth;
-        s->maxWill += m.deltaMaxWill;
-        s->strength += m.deltaStrength;
-        s->dexterity += m.deltaDexterity;
-        s->willpower += m.deltaWillpower;
-
-        s->power.solar += m.deltaSolar;
-        s->power.glacial += m.deltaGlacial;
-        s->power.verdant += m.deltaVerdant;
-        s->power.rift += m.deltaRift;
-        s->power.void_ += m.deltaVoid;
-        s->power.umbral += m.deltaUmbral;
-
-        s->resists.physical += m.deltaResPhysical;
-        s->resists.solar += m.deltaResSolar;
-        s->resists.glacial += m.deltaResGlacial;
-        s->resists.verdant += m.deltaResVerdant;
-        s->resists.rift += m.deltaResRift;
-        s->resists.void_ += m.deltaResVoid;
-        s->resists.umbral += m.deltaResUmbral;
-
-        s->damageDealtMul += m.deltaDamageDealtMul;
-        s->damageTakenMul += m.deltaDamageTakenMul;
-
-        for (size_t i = 0; i < kScalarSlotCount; ++i) {
-            s->augs.values[i] += m.scalarDeltas[i];
+    void RiftState::flush_destruction_queue() {
+        if (!destroy_queue_.empty()) {
+            if (on_despawn_) {
+                for (EntityID id : destroy_queue_) {
+                    if (registry_.alive(id)) on_despawn_(id);
+                }
+            }
+            destroy_queue_.clear();
         }
 
-        if (s->maxHealth < 1) s->maxHealth = 1;
-        if (s->maxWill < 0)   s->maxWill = 0;
-
-        if (s->health > s->maxHealth) s->health = s->maxHealth;
-        if (s->health < 0)            s->health = 0;
-
-        if (s->will > s->maxWill)     s->will = s->maxWill;
-        if (s->will < 0)              s->will = 0;
-
-        s->isAlive = (s->health > 0);
-        return true;
+        registry_.flush_destroy();
     }
 
-    bool RiftState::set_health_will(EntityID id, int32_t newHealth, int32_t newWill) {
-        auto* s = m_pimpl->statsManager->get(id);
-        if (!s) return false;
+    void RiftState::destroy_entity(EntityID id) {
+        if (!registry_.alive(id)) return;
 
-        if (newHealth < 0)            newHealth = 0;
-        if (newHealth > s->maxHealth) newHealth = s->maxHealth;
+        if (on_despawn_) on_despawn_(id);
 
-        if (newWill < 0)              newWill = 0;
-        if (newWill > s->maxWill)     newWill = s->maxWill;
+        registry_.destroy(id);
+        registry_.flush_destroy();
 
-        s->health = newHealth;
-        s->will = newWill;
-        s->isAlive = (s->health > 0);
-        return true;
+        destroy_queue_.erase(std::remove(destroy_queue_.begin(), destroy_queue_.end(), id), destroy_queue_.end());
     }
+
+    // -------------------------------------------------------------------------
+    // Spawning
+    // -------------------------------------------------------------------------
 
     EntityID RiftState::create_player(const PlayerCreateParams& params) {
-        EntityID id = m_pimpl->entityManager->create(
-            0,
-            params.initial_transform,
-            params.owner_id,
-            EntFlag_Player
-        );
+        const uint32_t flags = params.flags ? params.flags : (RF::EntFlag_Player);
+        const ArchetypeID arche = params.archetype_id;
 
-        StatsComponent sc{};
-        sc.maxHealth = 250;
-        sc.health = sc.maxHealth;
-        sc.maxWill = 100;
-        sc.will = sc.maxWill;
-        sc.strength = 10;
-        sc.dexterity = 10;
-        sc.willpower = 10;
-        sc.level = 1;
-        sc.isAlive = true;
-        m_pimpl->statsManager->add(id, sc);
+        EntityID id = registry_.create(arche, params.owner_id, flags, params.team);
+        if (!registry_.alive(id)) return {};
 
-        MovementComponent mv{};
-        mv.moveSpeed = 5.0f;
-        m_pimpl->movementManager->add(id, mv);
+        registry_.emplace<RF::ECS::TransformComponent>(id, RF::ECS::TransformComponent{ params.initial_transform });
 
-        PlayerComponent pc{};
-
-#if defined(_MSC_VER)
-        strncpy_s(pc.name, params.name.c_str(), sizeof(pc.name) - 1);
-#else
-        std::strncpy(pc.name, params.name.c_str(), sizeof(pc.name) - 1);
-#endif
-        pc.name[sizeof(pc.name) - 1] = '\0';
-
-        pc.account_id = 0;
-        pc.permissions = 0;
-        pc.unlocks = 0;
-        pc.currentWeaponType = WeaponType::Fists;
-        pc.currentWeaponTier = GearTier::None;
-        pc.currentOffhandType = OffhandType::None;
-        pc.currentOffhandTier = GearTier::None;
-        pc.currentArmorTier = GearTier::Common;
-
-        for (int i = 0; i < 4; ++i) {
-            pc.class_ids[i] = 0;
-            pc.class_level[i] = 0;
-            pc.class_experience[i] = 0;
+        // Player identity
+        {
+            RF::ECS::PlayerComponent pc{};
+            std::memset(pc.name, 0, sizeof(pc.name));
+            if (!params.name.empty()) {
+                // MSVC-safe
+                strncpy_s(pc.name, sizeof(pc.name), params.name.c_str(), _TRUNCATE);
+            }
+            pc.account_id = 0;
+            pc.permissions = 0;
+            pc.unlocks = 0;
+            registry_.emplace<RF::ECS::PlayerComponent>(id, pc);
         }
 
-        m_pimpl->playerManager->add(id, pc);
+        // Progression baseline (canonical payload stored inside component)
+        {
+            RF::ECS::ProgressionComponent prog{};
+            prog.pr.resonanceLevel = 1;
+            prog.pr.classLevel = 0;
+            prog.pr.classId = 0;
+            registry_.emplace<RF::ECS::ProgressionComponent>(id, prog);
 
-        Progression pr{};
-        pr.classLevel = 1;
-        pr.classXP = 0;
-        pr.resonanceLevel = 1;
-        pr.resonanceXP = 0;
-        m_pimpl->progressionManager->add(id, pr);
+            RF::ECS::AscensionComponent asc{};
+            asc.resonanceLevel = 1;
+            registry_.emplace<RF::ECS::AscensionComponent>(id, asc);
+        }
 
-        AscensionComponent asc{};
-        asc.primaryClass = 1;   // temp: Solar for testing
-        asc.resonanceLevel = 1;
-        asc.resonanceAvailable = 0;
-        asc.resonanceSpent = 0;
-        m_pimpl->ascensionManager->add(id, asc);
+        registry_.emplace<RF::ECS::StatsComponent>(id, RF::ECS::StatsComponent{});
 
-        // default empty status component
-        StatusComponent status{};
-        m_pimpl->statusManager->add(id, status);
+        registry_.emplace<RF::ECS::ShimmerWalletComponent>(id, RF::ECS::ShimmerWalletComponent{});
+        registry_.emplace<RF::ECS::ParticleWalletComponent>(id, RF::ECS::ParticleWalletComponent{});
+        registry_.emplace<RF::ECS::EventWalletComponent>(id, RF::ECS::EventWalletComponent{});
+
+        registry_.emplace<RF::ECS::ReplicationComponent>(id, RF::ECS::ReplicationComponent{});
+        registry_.emplace<RF::ECS::DirtyComponent>(id, RF::ECS::DirtyComponent{ 0xFFFFFFFFu });
+
+        registry_.emplace<RF::ECS::StatusComponent>(id, RF::ECS::StatusComponent{});
 
         return id;
     }
 
     EntityID RiftState::create_monster(const MonsterCreateParams& params) {
-        EntityID id = m_pimpl->entityManager->create(
-            params.archetype_id,
-            params.initial_transform,
-            0,
-            EntFlag_Monster
-        );
+        const uint32_t flags = params.flags ? params.flags : (RF::EntFlag_Monster);
+        const ArchetypeID arche = params.archetype_id;
 
-        const int32_t hp = 60 + (params.level * 10);
-        const int32_t will = 0;
+        EntityID id = registry_.create(arche, /*owner*/ 0, flags, params.team);
+        if (!registry_.alive(id)) return {};
 
-        StatsComponent sc{};
-        sc.maxHealth = hp;
-        sc.health = hp;
-        sc.maxWill = will;
-        sc.will = will;
-        sc.level = params.level;
-        sc.isAlive = true;
-        m_pimpl->statsManager->add(id, sc);
+        registry_.emplace<RF::ECS::TransformComponent>(id, RF::ECS::TransformComponent{ params.initial_transform });
 
-        MovementComponent mv{};
-        mv.moveSpeed = 3.25f;
-        m_pimpl->movementManager->add(id, mv);
+        {
+            RF::ECS::MonsterComponent mc{};
+            mc.level = static_cast<uint32_t>(std::max(1, params.level));
+            registry_.emplace<RF::ECS::MonsterComponent>(id, mc);
+        }
 
-        MonsterComponent mc{};
-        mc.archetype_id = params.archetype_id;
-        mc.level = params.level;
-        m_pimpl->monsterManager->add(id, mc);
+        {
+            RF::ECS::StatsComponent st{};
+            st.level = std::max(0, params.level);
+            st.isAlive = true;
+            registry_.emplace<RF::ECS::StatsComponent>(id, st);
+        }
 
-        StatusComponent status{};
-        m_pimpl->statusManager->add(id, status);
+        registry_.emplace<RF::ECS::ReplicationComponent>(id, RF::ECS::ReplicationComponent{});
+        registry_.emplace<RF::ECS::DirtyComponent>(id, RF::ECS::DirtyComponent{ 0xFFFFFFFFu });
+
+        registry_.emplace<RF::ECS::StatusComponent>(id, RF::ECS::StatusComponent{});
 
         return id;
     }
 
-    void RiftState::destroy_entity(EntityID id) {
-        m_pimpl->entityManager->queueDestroy(id);
-    }
+    // -------------------------------------------------------------------------
+    // Progression / ascension
+    // -------------------------------------------------------------------------
 
-    void RiftState::flush_destruction_queue() {
-        m_pimpl->entityManager->flushDestroy();
-    }
-
-    bool RiftState::get_transform(EntityID id, Transform& out_transform) const {
-        if (auto* e = m_pimpl->entityManager->get(id)) {
-            out_transform = e->xform;
-            return true;
-        }
-        return false;
-    }
-
-    bool RiftState::set_transform(EntityID id, const Transform& transform) {
-        if (auto* e = m_pimpl->entityManager->get(id)) {
-            e->xform = transform;
-            return true;
-        }
-        return false;
-    }
-
-    bool RiftState::get_stats(EntityID id, StatsComponent& out_stats) const {
-        if (auto* s = m_pimpl->statsManager->get(id)) {
-            out_stats = *s;
-            return true;
-        }
-        return false;
-    }
-
-    bool RiftState::set_stats(EntityID id, const StatsComponent& stats) {
-        if (auto* dst = m_pimpl->statsManager->get(id)) {
-            *dst = stats;
-            return true;
-        }
-        return false;
-    }
-
-    bool RiftState::apply_damage(EntityID target, EntityID instigator, int32_t damage) {
-        (void)instigator; // unused for now
-
-        StatsComponent stats{};
-        if (!get_stats(target, stats)) {
-            return false;
-        }
-
-        const bool died = RF::apply_damage(stats, damage);
-        set_stats(target, stats);
-
-        if (died) {
-            queue_entity_destroy(target);
-        }
-
+    bool RiftState::get_progression(EntityID id, Progression& out) const {
+        const auto* pc = registry_.get<RF::ECS::ProgressionComponent>(id);
+        if (!pc) return false;
+        out = pc->pr;
         return true;
     }
 
-    bool RiftState::spend_will(EntityID id, int32_t amount) {
-        StatsComponent stats{};
-        if (!get_stats(id, stats)) {
-            return false;
-        }
+    bool RiftState::set_progression(EntityID id, const Progression& pr) {
+        auto* pc = registry_.get<RF::ECS::ProgressionComponent>(id);
+        if (!pc) return false;
 
-        if (!RF::spend_will(stats, amount)) {
-            return false;
-        }
+        pc->pr = pr;
 
-        set_stats(id, stats);
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Progression;
         return true;
     }
 
-    bool RiftState::heal(EntityID target, int32_t amount) {
-        StatsComponent stats{};
-        if (!get_stats(target, stats)) {
-            return false;
-        }
-
-        bool changed = RF::heal(stats, amount);
-        if (!changed) {
-            return false;
-        }
-
-        set_stats(target, stats);
+    bool RiftState::get_player_component(EntityID id, RF::ECS::PlayerComponent& out) const {
+        const auto* pc = registry_.get<RF::ECS::PlayerComponent>(id);
+        if (!pc) return false;
+        out = *pc;
         return true;
     }
 
-    bool RiftState::add_will(EntityID id, int32_t amount) {
-        StatsComponent stats{};
-        if (!get_stats(id, stats)) {
-            return false;
-        }
-
-        bool changed = RF::add_will(stats, amount);
-        if (!changed) {
-            return false;
-        }
-
-        set_stats(id, stats);
+    bool RiftState::get_ascension(EntityID id, RF::ECS::AscensionComponent& out) const {
+        const auto* a = registry_.get<RF::ECS::AscensionComponent>(id);
+        if (!a) return false;
+        out = *a;
         return true;
+    }
+
+    bool RiftState::set_ascension(EntityID id, const RF::ECS::AscensionComponent& asc) {
+        auto* a = registry_.get<RF::ECS::AscensionComponent>(id);
+        if (!a) return false;
+
+        *a = asc;
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Progression;
+        return true;
+    }
+
+    RF::ECS::AscensionComponent* RiftState::get_ascension_mut(EntityID id) {
+        return registry_.get<RF::ECS::AscensionComponent>(id);
+    }
+
+    static void ApplyXp(uint32_t& xp,
+        uint16_t& level,
+        uint32_t amount,
+        uint32_t(*NeedFn)(uint16_t),
+        bool& leveledOut)
+    {
+        leveledOut = false;
+        xp += amount;
+
+        for (int i = 0; i < 64; ++i) {
+            const uint32_t need = NeedFn(static_cast<uint16_t>(level + 1));
+            if (xp < need) break;
+            xp -= need;
+            level = static_cast<uint16_t>(level + 1);
+            leveledOut = true;
+        }
     }
 
     bool RiftState::grant_class_xp(EntityID id, uint32_t amount, LevelUpResult* resultOut) {
-        Progression pr{};
-        if (!get_progression(id, pr)) {
-            return false;
-        }
+        auto* pc = registry_.get<RF::ECS::ProgressionComponent>(id);
+        if (!pc) return false;
 
-        bool leveled = RF::apply_class_xp(pr, amount);
-        set_progression(id, pr);
+        bool leveled = false;
+        ApplyXp(pc->pr.classXP, pc->pr.classLevel, amount, &RF::Progression::ClassNeed, leveled);
 
         if (resultOut) {
             resultOut->classLeveled = leveled;
-            resultOut->after = pr;
+            resultOut->resonanceLeveled = false;
+            resultOut->after = pc->pr;
         }
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Progression;
         return true;
     }
 
     bool RiftState::grant_resonance_xp(EntityID id, uint32_t amount, LevelUpResult* resultOut) {
-        Progression pr{};
-        if (!get_progression(id, pr)) return false;
+        auto* pc = registry_.get<RF::ECS::ProgressionComponent>(id);
+        if (!pc) return false;
 
-        const uint16_t beforeLevel = pr.resonanceLevel;
-        bool leveled = RF::apply_resonance_xp(pr, amount);
-        set_progression(id, pr);
-
-        if (leveled) {
-            AscensionComponent ac{};
-            if (get_ascension(id, ac)) {
-                const uint16_t afterLevel = pr.resonanceLevel;
-                if (afterLevel > beforeLevel) {
-                    const uint16_t delta = static_cast<uint16_t>(afterLevel - beforeLevel);
-                    ac.resonanceAvailable =
-                        static_cast<uint16_t>(ac.resonanceAvailable + delta);
-                    set_ascension(id, ac);
-                }
-            }
-        }
+        bool leveled = false;
+        ApplyXp(pc->pr.resonanceXP, pc->pr.resonanceLevel, amount, &RF::Progression::ResonanceNeed, leveled);
 
         if (resultOut) {
+            resultOut->classLeveled = false;
             resultOut->resonanceLeveled = leveled;
-            resultOut->after = pr;
+            resultOut->after = pc->pr;
         }
+
+        // If you keep resonance in Ascension too, keep it synced
+        if (auto* asc = registry_.get<RF::ECS::AscensionComponent>(id)) {
+            asc->resonanceLevel = pc->pr.resonanceLevel;
+        }
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Progression;
         return true;
     }
 
-    void RiftState::enumerate_entities(const std::function<void(EntityID)>& fn) {
-        m_pimpl->entityManager->forEach([&fn](const Entity& e) { fn(e.id); });
+    // -------------------------------------------------------------------------
+    // Transform
+    // -------------------------------------------------------------------------
+
+    bool RiftState::get_transform(EntityID id, Transform& out_transform) const {
+        const auto* t = registry_.get<RF::ECS::TransformComponent>(id);
+        if (!t) return false;
+        out_transform = t->xform;
+        return true;
     }
 
-    bool RiftState::is_entity_valid(EntityID id) const {
-        if (!id.valid()) return false;
-        return (m_pimpl->entityManager->get(id) != nullptr);
+    bool RiftState::set_transform(EntityID id, const Transform& transform) {
+        auto* t = registry_.get<RF::ECS::TransformComponent>(id);
+        if (!t) return false;
+
+        t->xform = transform;
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Transform;
+        return true;
     }
 
-    void RiftState::queue_entity_destroy(EntityID id) {
-        m_pimpl->entityManager->queueDestroy(id);
+    // -------------------------------------------------------------------------
+    // Stats / damage
+    // -------------------------------------------------------------------------
+
+    bool RiftState::get_stats(EntityID id, RF::ECS::StatsComponent& out_stats) const {
+        const auto* st = registry_.get<RF::ECS::StatsComponent>(id);
+        if (!st) return false;
+        out_stats = *st;
+        return true;
     }
 
-    bool RiftState::get_ascension(EntityID id, AscensionComponent& out) const {
-        if (auto* a = m_pimpl->ascensionManager->get(id)) {
-            out = *a;
-            return true;
-        }
-        return false;
+    bool RiftState::set_stats(EntityID id, const RF::ECS::StatsComponent& stats) {
+        auto* st = registry_.get<RF::ECS::StatsComponent>(id);
+        if (!st) return false;
+
+        *st = stats;
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Stats;
+        return true;
     }
 
-    bool RiftState::set_ascension(EntityID id, const AscensionComponent& asc) {
-        if (auto* dst = m_pimpl->ascensionManager->get(id)) {
-            *dst = asc;
-            return true;
-        }
-        return false;
+    bool RiftState::apply_damage(EntityID target, EntityID /*instigator*/, int32_t damage) {
+        if (damage <= 0) return false;
+
+        auto* st = registry_.get<RF::ECS::StatsComponent>(target);
+        if (!st || !st->isAlive) return false;
+
+        st->health = std::max(0, st->health - damage);
+        if (st->health == 0) st->isAlive = false;
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(target)) d->bits |= RF::ECS::Rep_Stats;
+        return true;
     }
 
-    AscensionComponent* RiftState::get_ascension_mut(EntityID id) {
-        return m_pimpl->ascensionManager->get(id);
+    bool RiftState::heal(EntityID target, int32_t amount) {
+        if (amount <= 0) return false;
+
+        auto* st = registry_.get<RF::ECS::StatsComponent>(target);
+        if (!st) return false;
+
+        st->health = std::min(st->maxHealth, st->health + amount);
+        if (st->health > 0) st->isAlive = true;
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(target)) d->bits |= RF::ECS::Rep_Stats;
+        return true;
     }
 
-    // ---- Status accessors ----
-    bool RiftState::get_status_component(EntityID id, StatusComponent& out) const {
-        if (auto* s = m_pimpl->statusManager->get(id)) {
-            out = *s;
-            return true;
-        }
-        return false;
+    bool RiftState::spend_will(EntityID id, int32_t amount) {
+        if (amount <= 0) return false;
+
+        auto* st = registry_.get<RF::ECS::StatsComponent>(id);
+        if (!st) return false;
+        if (st->will < amount) return false;
+
+        st->will -= amount;
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Stats;
+        return true;
     }
 
-    bool RiftState::set_status_component(EntityID id, const StatusComponent& sc) {
-        if (auto* dst = m_pimpl->statusManager->get(id)) {
-            *dst = sc;
-            return true;
-        }
-        m_pimpl->statusManager->add(id, sc);
+    bool RiftState::add_will(EntityID id, int32_t amount) {
+        if (amount <= 0) return false;
+
+        auto* st = registry_.get<RF::ECS::StatsComponent>(id);
+        if (!st) return false;
+
+        st->will = std::min(st->maxWill, st->will + amount);
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Stats;
+        return true;
+    }
+
+    bool RiftState::set_health_will(EntityID id, int32_t newHealth, int32_t newWill) {
+        auto* st = registry_.get<RF::ECS::StatsComponent>(id);
+        if (!st) return false;
+
+        st->health = std::clamp(newHealth, 0, st->maxHealth);
+        st->will = std::clamp(newWill, 0, st->maxWill);
+        st->isAlive = (st->health > 0);
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Stats;
+        return true;
+    }
+
+    bool RiftState::add_modifiers(EntityID id, const RF::ECS::ModifierComponent& mods) {
+        auto* m = registry_.get<RF::ECS::ModifierComponent>(id);
+        if (!m) registry_.emplace<RF::ECS::ModifierComponent>(id, mods);
+        else    *m = mods; // replace semantics for now
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Stats;
+        return true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Status
+    // -------------------------------------------------------------------------
+
+    bool RiftState::get_status_component(EntityID id, RF::ECS::StatusComponent& out) const {
+        const auto* sc = registry_.get<RF::ECS::StatusComponent>(id);
+        if (!sc) return false;
+        out = *sc;
+        return true;
+    }
+
+    bool RiftState::set_status_component(EntityID id, const RF::ECS::StatusComponent& sc) {
+        auto* dst = registry_.get<RF::ECS::StatusComponent>(id);
+        if (!dst) registry_.emplace<RF::ECS::StatusComponent>(id, sc);
+        else      *dst = sc;
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Status;
         return true;
     }
 

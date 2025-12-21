@@ -1,34 +1,38 @@
+// File: RiftTypes/include/RiftShared/Statuses.hpp
 #pragma once
 #include <cstdint>
-#include <array>
+#include <cstddef>
 
 namespace RF {
 
-    // You don’t need many at once; tune this later if needed.
-    constexpr std::size_t kMaxStatusesPerEntity = 4;
+    // Tune later. Keep small for snapshot size + cache friendliness.
+    inline constexpr std::size_t kMaxStatusesPerEntity = 4;
 
     struct StatusInstance {
-        uint32_t id{ 0 };          // 4097 = Searing, 4104 = Stunned, etc.
-        float    remaining_s{ 0 }; // time to live
-        float    data{ 0.0f };     // per-instance scalar (if you ever need it)
+        uint32_t id{ 0 };          // StableId("Searing") or numeric id
+        float    remaining_s{ 0.f };
+        float    data{ 0.f };      // optional scalar payload
     };
 
-    struct StatusComponent {
-        StatusInstance slots[kMaxStatusesPerEntity];
-        std::uint8_t   count{ 0 };
-    };
+    // ---------------------------------------------------------------------
+    // Generic helpers: work with ANY container that has:
+    //   - StatusInstance slots[kMaxStatusesPerEntity]
+    //   - uint8_t count
+    // ---------------------------------------------------------------------
 
-    inline bool has_status(const StatusComponent& sc, uint32_t id) {
+    template <class StatusContainer>
+    inline bool has_status(const StatusContainer& sc, uint32_t id) {
         for (std::uint8_t i = 0; i < sc.count; ++i) {
             if (sc.slots[i].id == id) return true;
         }
         return false;
     }
 
-    inline void remove_status(StatusComponent& sc, uint32_t id) {
+    template <class StatusContainer>
+    inline void remove_status(StatusContainer& sc, uint32_t id) {
         for (std::uint8_t i = 0; i < sc.count; ++i) {
             if (sc.slots[i].id == id) {
-                const std::uint8_t last = sc.count - 1;
+                const std::uint8_t last = static_cast<std::uint8_t>(sc.count - 1);
                 sc.slots[i] = sc.slots[last];
                 sc.count = last;
                 return;
@@ -36,17 +40,17 @@ namespace RF {
         }
     }
 
-    inline void upsert_status(StatusComponent& sc,
+    template <class StatusContainer>
+    inline void upsert_status(StatusContainer& sc,
         uint32_t id,
         float duration_s,
         float data,
         bool refresh)
     {
-        // Try to extend existing
+        // Extend existing
         for (std::uint8_t i = 0; i < sc.count; ++i) {
             if (sc.slots[i].id == id) {
                 if (refresh) {
-                    // Simple “refresh” semantics; refine later for diminish/none
                     sc.slots[i].remaining_s = duration_s;
                     sc.slots[i].data = data;
                 }
@@ -56,7 +60,7 @@ namespace RF {
 
         // New slot
         if (sc.count >= kMaxStatusesPerEntity) {
-            // For now, drop if full; you can add priority rules later
+            // Drop if full for now (later: priority/stacking rules)
             return;
         }
 

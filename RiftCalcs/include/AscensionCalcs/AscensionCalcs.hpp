@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "include/RiftShared/Entity.hpp"              // Progression, AscensionComponent
-#include "include/RiftAscension/AscensionTypes.hpp"   // NodeDef, AscensionTreeDef, etc.
+#include "include/RiftShared/Ascension/AscensionTypes.hpp"   // NodeDef, AscensionTreeDef, etc.
 
 namespace RF::Calcs::Ascension {
 

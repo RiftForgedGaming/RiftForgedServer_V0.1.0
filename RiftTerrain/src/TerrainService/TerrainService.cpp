@@ -1,3 +1,5 @@
+// File: RiftTerrain/include/TerrainService/TerrainService.cpp
+
 #include "pch.h"
 #include "../../include/TerrainService/TerrainService.hpp"
 #include "include/RiftShared/Physics/PhysicsWorld.hpp" // if you have alias RF::PhysicsWorld, otherwise optional
@@ -11,6 +13,43 @@
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_FAILURE_STRINGS
 #include "stb_image.h"
+
+// File: RiftTerrain/include/TerrainService/TerrainService.cpp
+
+void TerrainService::BuildHeightfieldI16(TerrainTile& t) const
+{
+    t.heights_i16.clear();
+    if (t.heights.empty() || t.W <= 0 || t.H <= 0) return;
+
+    // Deterministic global mapping:
+    // heights_meters = hf_height_offset + hf_height_scale * i16
+    // We map the configured range symmetrically around 0, then apply offset.
+    const float half = heightRangeMeters_ * 0.5f;
+
+    // Avoid division by zero; if range is bogus, force a sane scale.
+    const float scale = (half > 1e-6f) ? (half / 32767.0f) : (1.0f / 32767.0f);
+    const float offset = heightOffsetMeters_;
+
+    t.hf_height_scale = scale;
+    t.hf_height_offset = offset;
+
+    t.heights_i16.resize(size_t(t.W) * size_t(t.H));
+
+    for (size_t i = 0; i < t.heights.size(); ++i) {
+        const float h = t.heights[i];
+
+        // Convert to i16 deterministically.
+        // NOTE: lrint/lround is fine here; you’re not doing “fast-math” in MSVC by default.
+        const float v = (h - offset) / scale;
+        long iv = std::lround(v);
+
+        if (iv < -32767) iv = -32767;
+        if (iv > 32767) iv = 32767;
+
+        t.heights_i16[i] = static_cast<int16_t>(iv);
+    }
+}
+
 
 // ===================== tiny 2D FBM (value noise) =====================
 namespace {
@@ -55,11 +94,13 @@ namespace {
             (std::abs(k.x) >= W) || (std::abs(k.y) >= H) ||
             ((W > 1 && (k.x % W == 0)) || (H > 1 && (k.y % H == 0)));
 
-        const float stepX = sampleOrigin ? (1.0f * mps) : ((W - 1) * mps);
-        const float stepY = sampleOrigin ? (1.0f * mps) : ((H - 1) * mps);
+        // Always tile-index mode
+        const float stepX = (W - 1) * mps;
+        const float stepY = (H - 1) * mps;
 
-        t.originX = static_cast<float>(k.x) * stepX;
-        t.originY = static_cast<float>(k.y) * stepY;
+        t.originX = float(k.x) * stepX;
+        t.originY = float(k.y) * stepY;
+
     }
 
     static inline bool file_exists(const std::string& p) {
@@ -90,6 +131,17 @@ void TerrainService::Init(std::string rootDir,
     heightOffsetMeters_ = heightOffsetMeters;
     seed_ = noiseSeed;
     cache_.clear();
+    patternStem_ = "hm_{x}_{y}";
+    {
+        // If caller passes "hm_{x}_{y}.png" you still want the stem.
+        // Your current Init takes patterns already; we canonize a stem too.
+        auto strip_ext = [](std::string s) {
+            auto p = s.rfind('.');
+            return (p == std::string::npos) ? s : s.substr(0, p);
+            };
+        // Use the png pattern as the canonical stem, because your env path passes stem today.
+        patternStem_ = strip_ext(pngPattern_);
+    }
 }
 
 std::string TerrainService::PathFor(const std::string& pattern, TerrainTileKey k) const {
@@ -170,7 +222,9 @@ std::optional<TerrainTile> TerrainService::LoadFromPNG(TerrainTileKey k) const {
 
     if (is16) stbi_image_free(data16); else stbi_image_free(data8);
     ComputeMinMax(t);
+    BuildHeightfieldI16(t);
     return t;
+
 }
 
 std::optional<TerrainTile> TerrainService::LoadFromRAW16(TerrainTileKey k) const {
@@ -259,3 +313,94 @@ void TerrainService::ComputeMinMax(TerrainTile& t) const {
 }
 
 
+namespace {
+    static inline bool has_any_ext(const std::filesystem::path& p) {
+        return p.has_extension();
+    }
+
+    static inline bool ext_ok(const std::filesystem::path& p, const TerrainScanConfig& cfg) {
+        if (!p.has_extension()) return false;
+        auto e = p.extension().string();
+        for (auto& c : e) c = char(std::tolower((unsigned char)c));
+
+        if (cfg.includePng && e == ".png") return true;
+        if (cfg.includeRaw && (e == ".raw" || e == ".r32")) return true;
+        if (cfg.includeBin && e == ".bin") return true;
+        return false;
+    }
+
+    static bool parse_xy_patterned(const std::string& patternStem, const std::string& stem, int& x, int& y) {
+        // 1) Strong match: contains literal x###y### pattern
+        {
+            std::regex re(R"(.*?x(-?\d+)[\-_]?y(-?\d+).*)", std::regex::icase);
+            std::smatch m;
+            if (std::regex_match(stem, m, re)) {
+                x = std::stoi(m[1]);
+                y = std::stoi(m[2]);
+                return true;
+            }
+        }
+
+        // 2) If pattern includes {x} and {y}, accept “two ints somewhere” and map order.
+        const size_t px = patternStem.find("{x}");
+        const size_t py = patternStem.find("{y}");
+        if (px != std::string::npos && py != std::string::npos) {
+            const bool firstIsX = px < py;
+            std::regex re(R"(.*?(-?\d+)[^0-9\-]+(-?\d+).*)");
+            std::smatch m;
+            if (std::regex_match(stem, m, re)) {
+                int a = std::stoi(m[1]);
+                int b = std::stoi(m[2]);
+                if (firstIsX) { x = a; y = b; }
+                else { y = a; x = b; }
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+std::vector<TerrainTileKey> TerrainService::ScanTiles(std::string patternStem, TerrainScanConfig cfg) const {
+    namespace fs = std::filesystem;
+
+    std::vector<TerrainTileKey> out;
+    if (patternStem.empty()) patternStem = patternStem_.empty() ? std::string("hm_{x}_{y}") : patternStem_;
+
+    fs::path rootPath(root_);
+    if (!fs::exists(rootPath)) return out;
+
+    std::unordered_set<int64_t> seen;
+    auto push_unique = [&](int x, int y) {
+        TerrainTileKey k{ x, y };
+        int64_t kk = TerrainKey(k.x, k.y);
+        if (seen.insert(kk).second) out.push_back(k);
+        };
+
+    for (auto& e : fs::directory_iterator(rootPath)) {
+        if (!e.is_regular_file()) continue;
+        const fs::path p = e.path();
+        if (!ext_ok(p, cfg)) continue;
+
+        int x = 0, y = 0;
+        if (parse_xy_patterned(patternStem, p.stem().string(), x, y)) {
+            push_unique(x, y);
+        }
+    }
+
+    // Stable deterministic order
+    std::sort(out.begin(), out.end(), [](const TerrainTileKey& a, const TerrainTileKey& b) {
+        return (a.y != b.y) ? (a.y < b.y) : (a.x < b.x);
+        });
+
+    return out;
+}
+
+int TerrainService::WarmFromScan(std::string patternStem, TerrainScanConfig cfg) {
+    const auto keys = ScanTiles(std::move(patternStem), cfg);
+    int loaded = 0;
+    for (const auto& k : keys) {
+        const TerrainTile& t = GetOrBuild(k);
+        if (!t.heights.empty()) ++loaded;
+    }
+    return loaded;
+}

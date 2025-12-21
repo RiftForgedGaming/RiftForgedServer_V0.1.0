@@ -157,6 +157,7 @@
     <ClCompile Include="src\AscensionCalcs\AscenionOps.cpp" />
     <ClCompile Include="src\AscensionCalcs\AscensionCalcs.cpp" />
     <ClCompile Include="src\CombatCalcs\CombatCalcs.cpp" />
+    <ClCompile Include="src\GlobalCalcs\GlobalFunctions.cpp" />
     <ClCompile Include="src\PhysicsCalcs\PhysicsCalcs.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

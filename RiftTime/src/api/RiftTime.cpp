@@ -1,4 +1,4 @@
-// =========================== RiftTime.cpp ===========================
+// RiftTime/src/api/RiftTime.cpp 
 #include "pch.h"
 #include "../../include/RiftTime/RiftTime.hpp"
 #include <cstdio>

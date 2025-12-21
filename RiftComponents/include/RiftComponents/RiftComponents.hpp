@@ -4,41 +4,50 @@
 #include <vector>
 #include <optional>
 #include <unordered_map>
+#include <string_view>
+
+#include "include/RiftShared/StableId.hpp"
 
 namespace RiftComponents {
-    using ItemId = uint64_t;         // assembled item id
-    using PartId = uint64_t;         // component id (from parts_catalog_v1.json)
+    using ItemId = std::uint64_t;   // assembled item id (deterministic blueprint id)
+    using PartId = std::uint64_t;   // component id (from parts_catalog_v1.json)
+
+    inline constexpr PartId PartIdFromUnqualified(std::string_view tag) noexcept {
+        return RF::Fnv1a64Join("PART:", tag);
+    }
+    inline constexpr PartId PartIdFromQualified(std::string_view qualifiedTag) noexcept {
+        return RF::Fnv1a64(qualifiedTag); // e.g. "PART:EDGECORE_FOO"
+    }
 
     struct PartInfo {
-        PartId      id;
-        std::string family;          // EdgeCore, Grip, Guard, ...
-        std::string form_factor;     // Light/Medium/aHeavy
-        std::string handed;          // "", 1H, 2H
-        uint8_t     tier;            // 0..7 (T0 for “Will” parts)
-        int         req_level;
+        PartId      id{ 0 };
+        std::string family;
+        std::string form_factor;
+        std::string handed;
+        std::uint8_t tier{ 0 };
+        int         req_level{ 1 };
         std::vector<std::string> type_tags;
         std::vector<std::string> resonance_tags;
-
         std::string name;
     };
 
     struct TripletSlot { std::string slot; std::string family; };
     struct TripletSpec {
-        std::string        klass;    // BladeWeapon, Chest, ...
-        TripletSlot        parts[3]; // CORE/HANDLING/MODIFIER
+        std::string        klass;
+        TripletSlot        parts[3];
         float              wCore{ 0.5f }, wHandling{ 0.3f }, wMod{ 0.2f };
     };
 
     struct AssembleSpec {
-        std::string klass;           // equipment class
-        PartId core, handling, mod;
+        std::string klass;
+        PartId core{ 0 }, handling{ 0 }, mod{ 0 };
     };
 
     struct Assembled {
-        ItemId               iid;    // new item id
-        uint8_t              tier;   // weighted tier
+        ItemId               iid{ 0 };
+        std::uint8_t          tier{ 0 };
         std::string          klass;
-        PartId               core, handling, mod;
+        PartId               core{ 0 }, handling{ 0 }, mod{ 0 };
     };
 
     class IPartsCatalog {
@@ -53,7 +62,7 @@ namespace RiftComponents {
         virtual std::optional<TripletSpec> get(const std::string& klass) const = 0;
     };
 
-    enum class Status : uint8_t {
+    enum class Status : std::uint8_t {
         OK = 0, UNKNOWN_CLASS, MISSING_PART, FAMILY_MISMATCH, FORM_FACTOR_MISMATCH,
         HANDEDNESS_MISMATCH, LEVEL_FORBIDDEN
     };
@@ -64,20 +73,15 @@ namespace RiftComponents {
             : trip_(trip), cat_(cat) {
         }
 
-        // dry-run for UI
-        std::pair<Status, std::optional<uint8_t>> previewTier(const AssembleSpec&) const;
-
-        // full validate + assemble
+        std::pair<Status, std::optional<std::uint8_t>> previewTier(const AssembleSpec&) const;
         std::pair<Status, std::optional<Assembled>> assemble(const AssembleSpec&, int playerLevel) const;
-
-        // swap: replace one slot and recompute tier (iid generation left to caller if desired)
         std::pair<Status, std::optional<Assembled>> swapPart(const Assembled& current,
             const std::string& slot, PartId newPart,
             int playerLevel) const;
 
     private:
-        const ITriplets* trip_;
-        const IPartsCatalog* cat_;
+        const ITriplets* trip_{ nullptr };
+        const IPartsCatalog* cat_{ nullptr };
     };
 
 } // namespace RiftComponents

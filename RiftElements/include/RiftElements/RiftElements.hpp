@@ -1,3 +1,5 @@
+// File: RiftElements/include/RiftElements/RiftElements.hpp
+
 #pragma once
 #include <cstdint>
 #include <string>
@@ -5,6 +7,7 @@
 #include <unordered_map>
 #include <shared_mutex>
 #include <optional>
+#include "include/RiftShared/StableId.hpp"
 
 namespace RiftElements {
 

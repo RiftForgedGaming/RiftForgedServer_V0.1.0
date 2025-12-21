@@ -1,3 +1,4 @@
+// File: RiftShard/include/RiftShard/RiftShard.hpp
 #pragma once
 #include <functional>
 #include <string>
@@ -22,6 +23,12 @@ namespace rshard {
 
     class RiftShard {
     public:
+        RiftShard() = default;
+        ~RiftShard();
+
+        RiftShard(const RiftShard&) = delete;
+        RiftShard& operator=(const RiftShard&) = delete; 
+
         bool init(const Config& cfg,
             SendFn send,
             ActiveConnsFn listActiveConns,

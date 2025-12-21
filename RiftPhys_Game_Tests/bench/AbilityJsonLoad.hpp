@@ -1,80 +1,138 @@
 ﻿#pragma once
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <fstream>
 #include <iostream>
+#include <optional>
+#include <cstdint>
+#include <type_traits>
+#include <utility>
 
 #include "nlohmann/json.hpp"
 #include "include/RiftAbilities/AbilityData.hpp"
 
-namespace RD = RiftAbilitiesData;
+namespace RD = RiftAbilities;
 using json = nlohmann::json;
 
-// --------------------------------------------------------
-// Small helper: robust JSON loader with comments allowed
-// --------------------------------------------------------
-inline bool load_json_file(const std::string& path, json& j) {
-    std::ifstream f(path, std::ios::binary);
-    if (!f) {
-        std::cout << "[E] JSON open failed: " << path << "\n";
-        return false;
+namespace rf_ability_json_detail
+{
+    // Deterministic hash (do NOT use std::hash for ids you want stable across machines/builds)
+    inline uint32_t fnv1a_32(std::string_view s)
+    {
+        uint32_t h = 2166136261u;
+        for (unsigned char c : s) {
+            h ^= uint32_t(c);
+            h *= 16777619u;
+        }
+        return h;
     }
-    std::string s((std::istreambuf_iterator<char>(f)), {});
-    try {
-        j = json::parse(s, /*cb*/nullptr,
-            /*allow_exceptions=*/true,
-            /*ignore_comments=*/true);
-        return true;
+
+    inline bool LoadJsonFile(const std::string& path, json& j)
+    {
+        std::ifstream f(path, std::ios::binary);
+        if (!f) {
+            std::cout << "[E] JSON open failed: " << path << "\n";
+            return false;
+        }
+
+        std::string s((std::istreambuf_iterator<char>(f)), {});
+        try {
+            j = json::parse(
+                s,
+                /*cb*/nullptr,
+                /*allow_exceptions=*/true,
+                /*ignore_comments=*/true);
+            return true;
+        }
+        catch (const std::exception& e) {
+            std::cout << "[E] JSON parse error at " << path << ": " << e.what() << "\n";
+            return false;
+        }
     }
-    catch (const std::exception& e) {
-        std::cout << "[E] JSON parse error at " << path << ": "
-            << e.what() << "\n";
-        return false;
+
+    // --- StatusInfo member detection (keeps this header resilient if you tweak StatusInfo later) ---
+    template<class T, class = void> struct has_id : std::false_type {};
+    template<class T> struct has_id<T, std::void_t<decltype(std::declval<T&>().id)>> : std::true_type {};
+
+    template<class T, class = void> struct has_duration_s : std::false_type {};
+    template<class T> struct has_duration_s<T, std::void_t<decltype(std::declval<T&>().duration_s)>> : std::true_type {};
+
+    template<class T, class = void> struct has_durationS : std::false_type {};
+    template<class T> struct has_durationS<T, std::void_t<decltype(std::declval<T&>().durationS)>> : std::true_type {};
+
+    template<class T, class = void> struct has_data : std::false_type {};
+    template<class T> struct has_data<T, std::void_t<decltype(std::declval<T&>().data)>> : std::true_type {};
+
+    inline RD::StatusInfo MakeStatusInfo(uint32_t id, float baseDurS)
+    {
+        RD::StatusInfo si{};
+        si.id = id;
+        si.base_duration_s = baseDurS;
+        return si;
     }
+
+
+    // --- VariantDef member detection (same resiliency trick) ---
+    template<class T, class = void> struct has_kind : std::false_type {};
+    template<class T> struct has_kind<T, std::void_t<decltype(std::declval<T&>().kind)>> : std::true_type {};
+
+    template<class T, class = void> struct has_radius_m : std::false_type {};
+    template<class T> struct has_radius_m<T, std::void_t<decltype(std::declval<T&>().radius_m)>> : std::true_type {};
+
+    template<class T, class = void> struct has_range_m : std::false_type {};
+    template<class T> struct has_range_m<T, std::void_t<decltype(std::declval<T&>().range_m)>> : std::true_type {};
+
+    template<class T, class = void> struct has_arc_deg : std::false_type {};
+    template<class T> struct has_arc_deg<T, std::void_t<decltype(std::declval<T&>().arc_deg)>> : std::true_type {};
+
+    template<class T, class = void> struct has_min_pct : std::false_type {};
+    template<class T> struct has_min_pct<T, std::void_t<decltype(std::declval<T&>().min_pct)>> : std::true_type {};
+
+    // If your VariantDef uses different member names (radiusM, arcDeg, etc), add more traits here.
 }
 
 // --------------------------------------------------------
-// Statuses: name -> id + default StatusApplyData
-// (matches rift_statuses_v1.json + your RD::StatusApplyData)
+// Statuses: name -> id + default StatusInfo
+// (matches rift_statuses_v1.json)
 // --------------------------------------------------------
 inline bool LoadStatuses(
     const std::string& path,
     std::unordered_map<std::string, uint32_t>& name2id,
-    std::unordered_map<std::string, RD::StatusApplyData>& defaults)
+    std::unordered_map<std::string, RD::StatusInfo>& defaults)
 {
     json j;
-    if (!load_json_file(path, j)) return false;
+    if (!rf_ability_json_detail::LoadJsonFile(path, j)) return false;
 
     name2id.clear();
     defaults.clear();
 
-    const auto& S =
-        j.contains("statuses") && j["statuses"].is_object()
+    const json S = (j.contains("statuses") && j["statuses"].is_object())
         ? j["statuses"]
         : json::object();
 
     for (auto it = S.begin(); it != S.end(); ++it) {
         const std::string name = it.key();
-        const auto& obj = it.value();
+        const json& obj = it.value();
 
         uint32_t id = obj.value("id", 0u);
-        float    dur = obj.value("duration_s", 0.0f);
-        float    data = 0.0f;
+        float durS = obj.value("duration_s", 0.0f);
+        float data = 0.0f;
 
         if (obj.contains("data") && obj["data"].is_object()) {
             for (auto jt = obj["data"].begin(); jt != obj["data"].end(); ++jt) {
-                if (jt.value().is_number()) {
-                    data = jt.value().get<float>();
-                    break;
-                }
+                if (jt.value().is_number()) { data = jt.value().get<float>(); break; }
             }
         }
+        float durS = obj.value("duration_s", 0.0f);
 
-        if (id) {
+        if (id != 0u) {
             name2id[name] = id;
-            defaults[name] = RD::StatusApplyData{ dur, data };
+            defaults[name] = rf_ability_json_detail::MakeStatusInfo(id, durS);
         }
+
     }
 
     std::cout << "[I] LoadStatuses: loaded " << name2id.size()
@@ -83,45 +141,63 @@ inline bool LoadStatuses(
 }
 
 // --------------------------------------------------------
-// Abilities: load JSON packs into RD::Pack (RD::Ability)
-// (this is basically what you had in RiftInventory_Bench)
+// Abilities: load JSON into RD::AbilityPack (RD::AbilityDef)
 // --------------------------------------------------------
-inline bool LoadAbilitiesPackFromFile(const std::string& path,
-    RD::Pack& out)
+inline bool LoadAbilitiesPackFromFile(const std::string& path, RD::AbilityPack& out)
 {
     json j;
-    if (!load_json_file(path, j)) return false;
+    if (!rf_ability_json_detail::LoadJsonFile(path, j)) return false;
+
     if (!j.contains("abilities") || !j["abilities"].is_array()) {
-        std::cout << "[E] LoadAbilitiesPackFromFile: 'abilities' missing in "
-            << path << "\n";
+        std::cout << "[E] LoadAbilitiesPackFromFile: 'abilities' missing in " << path << "\n";
         return false;
     }
 
+    out.schema = j.value("schema", out.schema);
+    out.by_id.clear();
+    out.id_by_path.clear();
+
     size_t added = 0;
+
     for (const auto& A : j["abilities"]) {
-        RD::Ability a{};
+        RD::AbilityDef a{};
 
-        a.idPath = A.value("id_path", "");
-        if (a.idPath.empty()) continue;
+        a.id_path = A.value("id_path", "");
+        if (a.id_path.empty()) continue;
 
-        a.idHash = (uint32_t)std::hash<std::string>{}(a.idPath);
-        a.name = A.value("name", a.idPath);
-        a.className = A.value("class", "");
+        // Prefer explicit id_hash from file if present; else compute stable hash
+        a.id_hash = A.value("id_hash", 0u);
+        if (a.id_hash == 0u)
+            a.id_hash = rf_ability_json_detail::fnv1a_32(a.id_path);
+
+        a.name = A.value("name", a.id_path);
+
+        // accept both "class" and "class_name"
+        a.class_name = A.value("class", A.value("class_name", ""));
+        a.className = a.class_name;
+
         a.level = A.value("level", 0);
 
-        const auto COST = A.value("cost", json::object());
-        const auto FLAGS = A.value("flags", json::object());
-        const auto TUNING = A.value("tuning", json::object());
+        // Avoid json.value(..., json::object()) overload weirdness: use contains + []
+        const json COST = (A.contains("cost") && A["cost"].is_object()) ? A["cost"] : json::object();
+        const json FLAGS = (A.contains("flags") && A["flags"].is_object()) ? A["flags"] : json::object();
+        const json TUNING = (A.contains("tuning") && A["tuning"].is_object()) ? A["tuning"] : json::object();
 
-        a.willCost = COST.value("will", 0.0f);
-        a.cooldownS = A.value("cooldown_s", 0.0f);
-        a.critBonus = FLAGS.value("crit_bonus", 0.0f);
+        a.will_cost = COST.value("will", 0.0f);
+        a.cooldown_s = A.value("cooldown_s", 0.0f);
+        a.crit_bonus = FLAGS.value("crit_bonus", 0.0f);
 
-        a.tuning.scalarVsBase =
-            TUNING.value("scalar_vs_class_base",
-                TUNING.value("scalar_vs_sb", 1.0f));
+        // tuning scalar
+        const float scalar =
+            TUNING.value("scalar_vs_class_base", TUNING.value("scalar_vs_sb", 1.0f));
+        a.tuning.scalar_vs_class_base = scalar;
+        a.tuning.scalarVsBase = scalar;
 
-        const auto B = TUNING.value("bundle", json::object());
+        // tuning bundle
+        const json B = (TUNING.contains("bundle") && TUNING["bundle"].is_object())
+            ? TUNING["bundle"]
+            : json::object();
+
         a.tuning.bundle.physical = B.value("physical", 0.0f);
         a.tuning.bundle.radiant = B.value("radiant", 0.0f);
         a.tuning.bundle.shock = B.value("shock", 0.0f);
@@ -129,106 +205,125 @@ inline bool LoadAbilitiesPackFromFile(const std::string& path,
         a.tuning.bundle.frost = B.value("frost", 0.0f);
         a.tuning.bundle.voidd = B.value("void", 0.0f);
 
-        // flags.applies / flags.consumes
-        if (FLAGS.contains("applies"))
-            for (auto& s : FLAGS["applies"])
-                a.applies.push_back(s.get<std::string>());
-        if (FLAGS.contains("consumes"))
-            for (auto& s : FLAGS["consumes"])
-                a.consumes.push_back(s.get<std::string>());
-
-        // root-level applies / consumes (older shape)
-        if (A.contains("applies"))
-            for (auto& s : A["applies"])
-                a.applies.push_back(s.get<std::string>());
-        if (A.contains("consumes"))
-            for (auto& s : A["consumes"])
-                a.consumes.push_back(s.get<std::string>());
-
         // tuning.consume_muls
-        if (TUNING.contains("consume_muls") &&
-            TUNING["consume_muls"].is_object())
-        {
+        if (TUNING.contains("consume_muls") && TUNING["consume_muls"].is_object()) {
             for (auto& kv : TUNING["consume_muls"].items())
-                a.tuning.consumeMuls[kv.key()] = kv.value().get<float>();
+                a.tuning.consume_muls[kv.key()] = kv.value().get<float>();
         }
 
-        // per-status overrides
+        // statuses: merge flags.applies + root applies + per-status overrides
+        std::unordered_map<std::string, std::optional<float>> applyMap;
+
+        auto addApply = [&](const std::string& n, std::optional<float> durOverride) {
+            if (n.empty()) return;
+            auto& slot = applyMap[n];
+            if (durOverride.has_value()) slot = durOverride;
+            };
+
+        if (FLAGS.contains("applies") && FLAGS["applies"].is_array()) {
+            for (const auto& s : FLAGS["applies"])
+                if (s.is_string()) addApply(s.get<std::string>(), std::nullopt);
+        }
+        if (A.contains("applies") && A["applies"].is_array()) {
+            for (const auto& s : A["applies"])
+                if (s.is_string()) addApply(s.get<std::string>(), std::nullopt);
+        }
+
         if (A.contains("statuses") && A["statuses"].is_object()) {
             for (auto it = A["statuses"].begin(); it != A["statuses"].end(); ++it) {
-                RD::StatusApplyData sd{};
-                sd.durationS = it.value().value("duration_s", 0.0f);
-                if (it.value().contains("data") && it.value()["data"].is_object()) {
-                    for (auto jt = it.value()["data"].begin();
-                        jt != it.value()["data"].end(); ++jt) {
-                        if (jt.value().is_number()) {
-                            sd.data = jt.value().get<float>();
-                            break;
-                        }
-                    }
+                const std::string sname = it.key();
+                const json& sobj = it.value();
+                if (sobj.is_object() && sobj.contains("duration_s") && sobj["duration_s"].is_number()) {
+                    addApply(sname, sobj["duration_s"].get<float>());
                 }
-                a.applyExtra[it.key()] = sd;
+                else {
+                    addApply(sname, std::nullopt);
+                }
             }
         }
 
-        // variants -> pick All, else first family
-        RD::Variant v{};
+        a.applies.clear();
+        a.applies.reserve(applyMap.size());
+        for (auto& kv : applyMap) {
+            RD::StatusApplyDef sd{};
+            sd.name = kv.first;
+            sd.duration_override_s = kv.second;
+            a.applies.push_back(std::move(sd));
+        }
+
+        // variants (safe default "All"; map ground-target-ish variants to Radial)
+        RD::VariantDef v{};
         bool set = false;
+
         if (A.contains("variants") && A["variants"].is_object()) {
-            const auto& V = A["variants"];
+            const json& V = A["variants"];
+
             auto pick = [&](const json& obj) {
+                using rf_ability_json_detail::has_kind;
+                using rf_ability_json_detail::has_radius_m;
+                using rf_ability_json_detail::has_min_pct;
+                using rf_ability_json_detail::has_range_m;
+                using rf_ability_json_detail::has_arc_deg;
+
                 if (obj.contains("Radial")) {
-                    v.kind = RD::DeliveryKind::Radial;
-                    auto R = obj["Radial"];
-                    v.radiusM = R.value("radius_m", 0.0f);
-                    v.minPct = R.value("min_pct", 1.0f);
+                    const json R = obj["Radial"];
+                    if constexpr (has_kind<RD::VariantDef>::value) v.kind = RD::DeliveryKind::Radial;
+                    if constexpr (has_radius_m<RD::VariantDef>::value) v.radius_m = R.value("radius_m", 0.0f);
+                    if constexpr (has_min_pct<RD::VariantDef>::value)  v.min_pct = R.value("min_pct", 1.0f);
                 }
                 else if (obj.contains("RayBox")) {
-                    v.kind = RD::DeliveryKind::RayBox;
-                    auto R = obj["RayBox"];
-                    v.rangeM = R.value("range_m", 2.5f);
-                    v.arcDeg = R.value("arc_deg", 20.f);
+                    const json R = obj["RayBox"];
+                    if constexpr (has_kind<RD::VariantDef>::value) v.kind = RD::DeliveryKind::RayBox;
+                    if constexpr (has_range_m<RD::VariantDef>::value) v.range_m = R.value("range_m", 2.5f);
+                    if constexpr (has_arc_deg<RD::VariantDef>::value) v.arc_deg = R.value("arc_deg", 20.f);
                 }
                 else if (obj.contains("Projectile")) {
-                    v.kind = RD::DeliveryKind::Projectile;
-                    auto R = obj["Projectile"];
-                    v.rangeM = R.value("range_m", 25.0f);
+                    const json R = obj["Projectile"];
+                    if constexpr (has_kind<RD::VariantDef>::value) v.kind = RD::DeliveryKind::Projectile;
+                    if constexpr (has_range_m<RD::VariantDef>::value) v.range_m = R.value("range_m", 25.0f);
                 }
                 else if (obj.contains("Cone")) {
-                    v.kind = RD::DeliveryKind::Cone;
-                    auto R = obj["Cone"];
-                    v.rangeM = R.value("range_m", 4.0f);
-                    v.arcDeg = R.value("arc_deg", 120.f);
-                }
-                else if (obj.contains("SelfCast")) {
-                    v.kind = RD::DeliveryKind::SelfCast;
+                    const json R = obj["Cone"];
+                    if constexpr (has_kind<RD::VariantDef>::value) v.kind = RD::DeliveryKind::Cone;
+                    if constexpr (has_range_m<RD::VariantDef>::value) v.range_m = R.value("range_m", 4.0f);
+                    if constexpr (has_arc_deg<RD::VariantDef>::value) v.arc_deg = R.value("arc_deg", 120.f);
                 }
                 else if (obj.contains("PBAoE") || obj.contains("SelfPBAoE")) {
-                    v.kind = RD::DeliveryKind::SelfPBAoE;
+                    if constexpr (has_kind<RD::VariantDef>::value) v.kind = RD::DeliveryKind::SelfPBAoE;
                 }
                 else if (obj.contains("GroundTarget") ||
                     obj.contains("RadialOrGround") ||
                     obj.contains("ProjectileGround") ||
-                    obj.contains("ProjectileBeacon")) {
-                    v.kind = RD::DeliveryKind::GroundTarget;
+                    obj.contains("ProjectileBeacon"))
+                {
+                    // Your enum doesn't have GroundTarget; treat it as Radial.
+                    if constexpr (has_kind<RD::VariantDef>::value) v.kind = RD::DeliveryKind::Radial;
                 }
                 else {
-                    v.kind = RD::DeliveryKind::SelfCast;
+                    if constexpr (has_kind<RD::VariantDef>::value) v.kind = RD::DeliveryKind::SelfCast;
                 }
+
                 set = true;
                 };
 
-            if (V.contains("All")) pick(V["All"]);
+            if (V.contains("All") && V["All"].is_object()) pick(V["All"]);
             else {
                 for (auto it = V.begin(); it != V.end() && !set; ++it)
                     if (it.value().is_object()) pick(it.value());
             }
         }
-        if (!set) v.kind = RD::DeliveryKind::SelfCast;
 
+        if (!set) {
+            if constexpr (rf_ability_json_detail::has_kind<RD::VariantDef>::value)
+                v.kind = RD::DeliveryKind::SelfCast;
+        }
+
+        a.variants.clear();
         a.variants["All"] = v;
 
-        out.byId[a.idHash] = std::move(a);
+        const uint32_t id = a.id_hash;
+        out.id_by_path[a.id_path] = id;
+        out.by_id.emplace(id, std::move(a));
         ++added;
     }
 
@@ -238,24 +333,22 @@ inline bool LoadAbilitiesPackFromFile(const std::string& path,
 }
 
 // --------------------------------------------------------
-// Build StatusResolver from maps
-// (matches your existing RD::StatusResolver shape)
+// StatusResolver builder (your StatusResolver is a std::function<optional<StatusInfo>(name)>)
 // --------------------------------------------------------
 inline RD::StatusResolver MakeResolverFrom(
     const std::unordered_map<std::string, uint32_t>& n2id,
-    const std::unordered_map<std::string, RD::StatusApplyData>& defs)
+    const std::unordered_map<std::string, RD::StatusInfo>& defs)
 {
-    RD::StatusResolver SR;
-    SR.toId = [n2id](const std::string& n) -> uint32_t {
-        auto it = n2id.find(n);
-        return (it == n2id.end()) ? 0u : it->second;
-        };
-    SR.defaults = [defs](const std::string& n)
-        -> std::optional<RD::StatusApplyData>
+    return RD::StatusResolver(
+        [n2id, defs](const std::string& name) -> std::optional<RD::StatusInfo>
         {
-            auto it = defs.find(n);
-            if (it == defs.end()) return std::nullopt;
-            return it->second;
-        };
-    return SR;
+            auto it = defs.find(name);
+            if (it != defs.end()) return it->second;
+
+            auto jt = n2id.find(name);
+            if (jt == n2id.end() || jt->second == 0u) return std::nullopt;
+
+            // fallback: id-only StatusInfo
+            return rf_ability_json_detail::MakeStatusInfo(jt->second, 0.0f);
+        });
 }

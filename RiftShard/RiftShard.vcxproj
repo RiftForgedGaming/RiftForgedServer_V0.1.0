@@ -146,18 +146,7 @@
     <ClInclude Include="include\RiftShard\ShardWorld.hpp" />
     <ClInclude Include="include\RiftShard\Types.hpp" />
     <ClInclude Include="pch.h" />
-    <ClInclude Include="src\RiftShard\internal\AbilitiesBus.hpp" />
-    <ClInclude Include="src\RiftShard\internal\AoiGrid.hpp" />
-    <ClInclude Include="src\RiftShard\internal\ApiBridge.hpp" />
-    <ClInclude Include="src\RiftShard\internal\Combat.hpp" />
-    <ClInclude Include="src\RiftShard\internal\Console.hpp" />
-    <ClInclude Include="src\RiftShard\internal\Inventory.hpp" />
-    <ClInclude Include="src\RiftShard\internal\Packets.hpp" />
-    <ClInclude Include="src\RiftShard\internal\Physics.hpp" />
-    <ClInclude Include="src\RiftShard\internal\Projectiles.hpp" />
     <ClInclude Include="src\RiftShard\internal\ShardImpl.hpp" />
-    <ClInclude Include="src\RiftShard\internal\SimGrid.hpp" />
-    <ClInclude Include="src\RiftShard\internal\Terrain.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">

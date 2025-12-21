@@ -12,11 +12,11 @@
     <Filter Include="include\RiftMonsters">
       <UniqueIdentifier>{1567efff-9b59-434d-bc4f-496bca4d3f4e}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src">
+    <Filter Include="include\RiftMonsters\src">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
     </Filter>
-    <Filter Include="src\RiftMonsters">
+    <Filter Include="include\RiftMonsters\src\RiftMonsters">
       <UniqueIdentifier>{adbb0de3-cea5-4d7b-969e-964413ffcd23}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
@@ -36,7 +36,7 @@
       <Filter>Header Files</Filter>
     </ClCompile>
     <ClCompile Include="src\RiftMonsters\MonsterDefs.cpp">
-      <Filter>src\RiftMonsters</Filter>
+      <Filter>include\RiftMonsters\src\RiftMonsters</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

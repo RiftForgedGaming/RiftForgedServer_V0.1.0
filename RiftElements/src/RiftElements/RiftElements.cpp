@@ -1,4 +1,4 @@
-// RiftElements.cpp
+// File: RiftElements/src/RiftElements/RiftElements.cpp
 // Scope: Tier-2 gating only (Elements -> Ores/Organics; Ores/Organics -> Bars/Planks/Resins).
 // No triads, no T3+ alloys, no overload here.
 
@@ -35,8 +35,12 @@ namespace RiftElements {
     static inline uint64_t KeyRefine(MaterialId a, MaterialId b, Catalyst c) {
         const uint64_t lo = std::min<uint64_t>(a, b);
         const uint64_t hi = std::max<uint64_t>(a, b);
-        return (hi << 40) ^ (lo << 8) ^ uint64_t(static_cast<uint8_t>(c));
+        // [lo:32][hi:32][cat:8] packed into 72 bits, so we pack as:
+        // key = ((lo<<32)|hi) then shift 8 and OR cat
+        const uint64_t pair = (lo << 32) | hi;
+        return (pair << 8) | uint64_t(static_cast<uint8_t>(c));
     }
+
 
     static inline bool StationAllowed_T2Fusion(const std::string& st) {
         // match stations_v1.json "SMELT"
@@ -319,12 +323,15 @@ namespace RiftElements {
                     bool isOrg = in.contains("organics");
                     if (!isOre && !isOrg) { std::cerr << "[bars] t2_refine needs ores[] or organics[]\n"; return false; }
 
-                    auto& arr = isOre ? in["ores"] : in["organics"];
-                    if (!arr.is_array() || arr.size() != 2) {
+                    const json* arr = nullptr;
+                    if (isOre) arr = &in["ores"];
+                    else       arr = &in["organics"];
+
+                    if (!arr->is_array() || arr->size() != 2) {
                         std::cerr << "[bars] t2_refine inputs must be array of 2\n"; return false;
                     }
-                    std::string aStr = arr[0].get<std::string>();
-                    std::string bStr = arr[1].get<std::string>();
+                    std::string aStr = (*arr)[0].get<std::string>();
+                    std::string bStr = (*arr)[1].get<std::string>();
 
                     std::string catStr = r["in"].value("catalyst", isOre ? "SOL" : "VER");
                     Catalyst cat{};

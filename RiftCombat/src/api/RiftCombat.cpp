@@ -12,7 +12,7 @@
 #include "include/RiftHandler/rfh_serializer.hpp"
 #include "src/core/serialization/server_s2c_pack_shims.hpp"
 #include "src/core/serialization/rfh_pack_bridge.hpp"
-
+#include "include/GlobalCalcs/GlobalFunctions.hpp"
 #include <cmath>     // std::abs, std::lround, std::sqrt
 #include <algorithm> // std::max
 

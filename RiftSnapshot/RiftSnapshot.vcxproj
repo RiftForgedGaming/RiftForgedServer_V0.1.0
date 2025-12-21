@@ -129,12 +129,13 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftState;c:\Program Files\Git\vcpkg\installed\x64-windows\include\sodium;C:\users\brinn\riftforged\RiftSnapshot;c:\users\brinn\riftforged\RiftECS;c:\users\brinn\riftforged\rifttypes;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>
@@ -147,6 +148,7 @@
     <ClInclude Include="include\RiftDeltaSnapshot\RiftDeltaSnapshot.hpp" />
     <ClInclude Include="include\RiftSnapshot\RiftSnapshot.hpp" />
     <ClInclude Include="pch.h" />
+    <ClInclude Include="src\hash\sha256.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -157,6 +159,7 @@
     </ClCompile>
     <ClCompile Include="src\api\RiftDeltaSnapshot.cpp" />
     <ClCompile Include="src\api\RiftSnapshot.cpp" />
+    <ClCompile Include="src\hash\sha256.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

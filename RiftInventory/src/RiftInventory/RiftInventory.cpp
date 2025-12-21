@@ -1,398 +1,468 @@
-// ======= DROP-IN FIX: RiftInventory.cpp =======
+// File: RiftInventory.cpp
 #include "pch.h"
 #include "../../include/RiftInventory/RiftInventory.hpp"
 
-#include <algorithm>
-#include <atomic>
-#include <sstream>
-#include <cassert>
-#include <shared_mutex>
-
-#include <nlohmann/json.hpp>                 // remove if not using serialization yet
 #include "include/RiftComponents/RiftComponents.hpp"
-#include "include/RiftElements/RiftElements.hpp"      // for RiftElements::IMaterialBank
-#include "include/RiftCrafting/RiftCrafting.hpp"      // for RiftCrafting::IMaterialBank
 
-using nlohmann::json;
+#include <sstream>
+#include <algorithm>
+#include <cstring>
+#include <cctype>
 
-namespace RI = RiftInventory;
-namespace RC = RiftComponents;
-namespace REl = RiftElements;
-namespace RCr = RiftCraft;
+namespace RiftInventory {
 
-// --------- id counter ---------
-static std::atomic<uint64_t> g_nextIid{ 1ull };
-RI::ItemId RI::Inventory::NextIid() { return g_nextIid.fetch_add(1ull, std::memory_order_relaxed); }
+    static std::atomic<std::uint64_t> gNextIid{ 1 };
 
-// --------- ctor ---------
-RI::Inventory::Inventory(const RC::ITriplets* trip,
-    const RC::IPartsCatalog* partsCat,
-    const RC::Engine* compEngine)
-    : trip_(trip), partsCat_(partsCat), comp_(compEngine) {
-}
-
-// --------- queries ---------
-uint32_t RI::Inventory::countMaterial(RI::MatId m) const {
-    std::shared_lock lk(mtx_);
-    auto it = matStacks_.find(m);
-    return (it == matStacks_.end()) ? 0u : it->second;
-}
-uint32_t RI::Inventory::countPart(RI::PartId p) const {
-    std::shared_lock lk(mtx_);
-    auto it = partStacks_.find(p);
-    return (it == partStacks_.end()) ? 0u : it->second;
-}
-bool RI::Inventory::hasEquipment(RI::ItemId iid) const {
-    std::shared_lock lk(mtx_);
-    return equips_.count(iid) != 0;
-}
-
-// --------- stacks ---------
-void RI::Inventory::addMaterial(RI::MatId m, uint32_t qty, RI::Delta* d) {
-    if (!qty) return;
-    std::unique_lock lk(mtx_);
-    uint32_t& cur = matStacks_[m];
-    cur += qty;
-    if (d) d->stacks.push_back({ 0, m, RI::Kind::Material, cur });
-}
-bool RI::Inventory::removeMaterial(RI::MatId m, uint32_t qty, RI::Delta* d) {
-    if (!qty) return true;
-    std::unique_lock lk(mtx_);
-    auto it = matStacks_.find(m);
-    if (it == matStacks_.end() || it->second < qty) return false;
-    it->second -= qty;
-    if (d) d->stacks.push_back({ 0, m, RI::Kind::Material, it->second });
-    if (it->second == 0) matStacks_.erase(it);
-    return true;
-}
-
-void RI::Inventory::addPart(RI::PartId p, RI::Delta* d) {
-    std::unique_lock lk(mtx_);
-    uint32_t& cur = partStacks_[p];
-    cur += 1;
-    if (d) d->stacks.push_back({ 0, (uint32_t)p, RI::Kind::Component, cur });
-}
-bool RI::Inventory::removePart(RI::PartId p, RI::Delta* d) {
-    std::unique_lock lk(mtx_);
-    auto it = partStacks_.find(p);
-    if (it == std::end(partStacks_) || it->second == 0) return false;
-    it->second -= 1;
-    if (d) d->stacks.push_back({ 0, (uint32_t)p, RI::Kind::Component, it->second });
-    if (it->second == 0) partStacks_.erase(it);
-    return true;
-}
-
-// --------- equipment: assemble ---------
-std::pair<RI::Status, std::optional<RI::ItemId>>
-RI::Inventory::assemble(const std::string& klass,
-    RI::PartId core, RI::PartId handling, RI::PartId mod,
-    int playerLevel, RI::Delta* d)
-{
-    if (!trip_ || !partsCat_ || !comp_) return { RI::Status::INTERNAL, std::optional<RI::ItemId>() };
-
-    {   // ensure ownership
-        std::shared_lock lk(mtx_);
-        if (partStacks_.count(core) == 0 || partStacks_.count(handling) == 0 || partStacks_.count(mod) == 0)
-            return { RI::Status::INSUFFICIENT, std::optional<RI::ItemId>() };
+    static inline void PushStack(Delta* d, Kind k, std::uint64_t ref, std::uint32_t qty) {
+        if (!d) return;
+        d->stacks.push_back(DeltaRow{ 0, ref, k, qty });
     }
 
-    RC::AssembleSpec spec{ klass, core, handling, mod };
-    auto res = comp_->assemble(spec, playerLevel);
-    if (res.first != RC::Status::OK || !res.second) {
-        switch (res.first) {
-        case RC::Status::LEVEL_FORBIDDEN:        return { RI::Status::LEVEL_FORBIDDEN,    std::optional<RI::ItemId>() };
-        case RC::Status::FAMILY_MISMATCH:        return { RI::Status::FAMILY_MISMATCH,    std::optional<RI::ItemId>() };
-        case RC::Status::FORM_FACTOR_MISMATCH:   return { RI::Status::FORM_FACTOR_MISMATCH,std::optional<RI::ItemId>() };
-        case RC::Status::HANDEDNESS_MISMATCH:    return { RI::Status::HANDEDNESS_MISMATCH, std::optional<RI::ItemId>() };
-        default:                                  return { RI::Status::BAD_INPUT,          std::optional<RI::ItemId>() };
+    static inline void PushAdded(Delta* d, ItemId iid, Kind k, std::uint64_t ref, std::uint32_t qty) {
+        if (!d) return;
+        d->added.push_back(DeltaRow{ iid, ref, k, qty });
+    }
+
+    static inline void PushRemoved(Delta* d, ItemId iid, Kind k, std::uint64_t ref, std::uint32_t qty) {
+        if (!d) return;
+        d->removed.push_back(DeltaRow{ iid, ref, k, qty });
+    }
+
+    static inline bool EqNoCase(const std::string& a, const char* b) {
+        const size_t n = std::strlen(b);
+        if (a.size() != n) return false;
+        for (size_t i = 0; i < n; ++i) {
+            const char x = (char)std::tolower((unsigned char)a[i]);
+            const char y = (char)std::tolower((unsigned char)b[i]);
+            if (x != y) return false;
         }
-    }
-    const RC::Assembled& built = *res.second;
-
-    std::unique_lock lk(mtx_);
-    auto dec = [&](RI::PartId p) -> bool {
-        auto it = partStacks_.find(p);
-        if (it == partStacks_.end() || it->second == 0) return false;
-        if (--it->second == 0) partStacks_.erase(it);
-        return true;
-        };
-    if (!dec(core) || !dec(handling) || !dec(mod))
-        return { RI::Status::INSUFFICIENT, std::optional<RI::ItemId>() };
-
-    RI::ItemId newIid = built.iid ? built.iid : NextIid();
-
-    RI::ItemInstance inst;
-    inst.iid = newIid;
-    inst.kind = RI::Kind::Equipment;
-    inst.ref_id = 0;
-    inst.qty = 1;
-
-    json meta = {
-        {"class",    built.klass},
-        {"core",     core},
-        {"handling", handling},
-        {"mod",      mod},
-        {"tier",     built.tier}
-    };
-    inst.meta_json = meta.dump();
-
-    equips_.emplace(inst.iid, std::move(inst));
-
-    if (d) {
-        d->removed.push_back({ 0, (uint32_t)core,     RI::Kind::Component, 0 });
-        d->removed.push_back({ 0, (uint32_t)handling, RI::Kind::Component, 0 });
-        d->removed.push_back({ 0, (uint32_t)mod,      RI::Kind::Component, 0 });
-        d->added.push_back({ newIid, 0,             RI::Kind::Equipment, 1 });
-    }
-    return { RI::Status::OK, newIid };
-}
-
-// --------- equipment: swapPart ---------
-std::pair<RI::Status, std::optional<RI::ItemId>>
-RI::Inventory::swapPart(RI::ItemId equipIid, const std::string& slot, RI::PartId newPart,
-    int playerLevel, RI::Delta* d)
-{
-    if (!trip_ || !partsCat_ || !comp_) return { RI::Status::INTERNAL, std::optional<RI::ItemId>() };
-
-    std::unique_lock lk(mtx_);
-    auto it = equips_.find(equipIid);
-    if (it == equips_.end()) return { RI::Status::NOT_FOUND, std::optional<RI::ItemId>() };
-
-    // own the new part?
-    auto pIt = partStacks_.find(newPart);
-    if (pIt == partStacks_.end() || pIt->second == 0) return { RI::Status::INSUFFICIENT, std::optional<RI::ItemId>() };
-
-    json meta = json::parse(it->second.meta_json);
-    std::string klass = meta.value("class", "");
-    RI::PartId core = meta.value("core", (RI::PartId)0);
-    RI::PartId handling = meta.value("handling", (RI::PartId)0);
-    RI::PartId mod = meta.value("mod", (RI::PartId)0);
-    uint8_t     tier = (uint8_t)meta.value("tier", 1);
-
-    RC::Assembled cur;
-    cur.iid = it->second.iid;
-    cur.klass = klass;
-    cur.core = core;
-    cur.handling = handling;
-    cur.mod = mod;
-    cur.tier = tier;
-
-    auto sw = comp_->swapPart(cur, slot, newPart, playerLevel);
-    if (sw.first != RC::Status::OK || !sw.second) {
-        switch (sw.first) {
-        case RC::Status::LEVEL_FORBIDDEN:        return { RI::Status::LEVEL_FORBIDDEN,     std::optional<RI::ItemId>() };
-        case RC::Status::FAMILY_MISMATCH:        return { RI::Status::FAMILY_MISMATCH,     std::optional<RI::ItemId>() };
-        case RC::Status::FORM_FACTOR_MISMATCH:   return { RI::Status::FORM_FACTOR_MISMATCH, std::optional<RI::ItemId>() };
-        case RC::Status::HANDEDNESS_MISMATCH:    return { RI::Status::HANDEDNESS_MISMATCH,  std::optional<RI::ItemId>() };
-        default:                                  return { RI::Status::BAD_INPUT,          std::optional<RI::ItemId>() };
-        }
-    }
-    const RC::Assembled& built = *sw.second;
-
-    // consume new part, return old part
-    pIt->second -= 1;
-    if (pIt->second == 0) partStacks_.erase(pIt);
-
-    RI::PartId old = (slot == "CORE" ? core : (slot == "HANDLING" ? handling : mod));
-    partStacks_[old] += 1;
-
-    // update meta
-    if (slot == "CORE")           meta["core"] = newPart;
-    else if (slot == "HANDLING")  meta["handling"] = newPart;
-    else                          meta["mod"] = newPart;
-    meta["tier"] = built.tier;
-    it->second.meta_json = meta.dump();
-
-    if (d) {
-        d->removed.push_back({ 0, (uint32_t)newPart, RI::Kind::Component, 0 });
-        d->added.push_back({ 0, (uint32_t)old,     RI::Kind::Component, 1 });
-        d->stacks.push_back({ equipIid, 0,          RI::Kind::Equipment, 1 });
-    }
-    return { RI::Status::OK, equipIid };
-}
-
-// --------- equipment: dismantle ---------
-RI::Status RI::Inventory::dismantle(RI::ItemId equipIid, RI::Delta* d) {
-    std::unique_lock lk(mtx_);
-    auto it = equips_.find(equipIid);
-    if (it == equips_.end()) return RI::Status::NOT_FOUND;
-
-    json meta = json::parse(it->second.meta_json);
-    RI::PartId core = meta.value("core", (RI::PartId)0);
-    RI::PartId handling = meta.value("handling", (RI::PartId)0);
-    RI::PartId mod = meta.value("mod", (RI::PartId)0);
-
-    partStacks_[core] += 1;
-    partStacks_[handling] += 1;
-    partStacks_[mod] += 1;
-
-    if (d) {
-        d->added.push_back({ 0, (uint32_t)core,     RI::Kind::Component, 1 });
-        d->added.push_back({ 0, (uint32_t)handling, RI::Kind::Component, 1 });
-        d->added.push_back({ 0, (uint32_t)mod,      RI::Kind::Component, 1 });
-        d->removed.push_back({ equipIid, 0,           RI::Kind::Equipment, 0 });
-    }
-    equips_.erase(it);
-    return RI::Status::OK;
-}
-
-// ---- Consumables / Blueprints ----
-void RI::Inventory::addConsumable(RI::DefId dId, uint32_t qty, RI::Delta* d) {
-    if (!qty) return;
-    std::unique_lock lk(mtx_);
-    uint32_t& cur = consStacks_[dId];
-    cur += qty;
-    if (d) d->stacks.push_back({ 0, dId, RI::Kind::Consumable, cur });
-}
-bool RI::Inventory::useConsumable(RI::DefId dId, uint32_t qty, RI::Delta* d) {
-    if (!qty) return true;
-    std::unique_lock lk(mtx_);
-    auto it = consStacks_.find(dId);
-    if (it == consStacks_.end() || it->second < qty) return false;
-    it->second -= qty;
-    if (d) d->stacks.push_back({ 0, dId, RI::Kind::Consumable, it->second });
-    if (it->second == 0) consStacks_.erase(it);
-    return true;
-}
-void RI::Inventory::addBlueprint(RI::DefId dId, uint32_t qty, RI::Delta* d) {
-    if (!qty) return;
-    std::unique_lock lk(mtx_);
-    uint32_t& cur = blueprintStacks_[dId];
-    cur += qty;
-    if (d) d->stacks.push_back({ 0, dId, RI::Kind::Blueprint, cur });
-}
-bool RI::Inventory::removeBlueprint(RI::DefId dId, uint32_t qty, RI::Delta* d) {
-    if (!qty) return true;
-    std::unique_lock lk(mtx_);
-    auto it = blueprintStacks_.find(dId);
-    if (it == blueprintStacks_.end() || it->second < qty) return false;
-    it->second -= qty;
-    if (d) d->stacks.push_back({ 0, dId, RI::Kind::Blueprint, it->second });
-    if (it->second == 0) blueprintStacks_.erase(it);
-    return true;
-}
-
-// ---- Serialization helpers ----
-std::string RI::Inventory::toJson() const {
-    std::shared_lock lk(mtx_);
-    json j;
-    j["mats"] = json::object();
-    j["cons"] = json::object();
-    j["blue"] = json::object();
-    j["equips"] = json::array();
-
-    for (auto& kv : matStacks_)       j["mats"][std::to_string(kv.first)] = kv.second;
-    for (auto& kv : consStacks_)      j["cons"][std::to_string(kv.first)] = kv.second;
-    for (auto& kv : blueprintStacks_) j["blue"][std::to_string(kv.first)] = kv.second;
-
-    for (auto& kv : equips_) {
-        json e;
-        e["iid"] = kv.first;
-        e["meta"] = json::parse(kv.second.meta_json);
-        j["equips"].push_back(e);
-    }
-    return j.dump();
-}
-bool RI::Inventory::fromJson(const std::string& s) {
-    json j = json::parse(s);
-    std::unique_lock lk(mtx_);
-    matStacks_.clear();
-    consStacks_.clear();
-    blueprintStacks_.clear();
-    equips_.clear();
-
-    if (j.contains("mats"))
-        for (auto it = j["mats"].begin(); it != j["mats"].end(); ++it)
-            matStacks_[(RI::MatId)std::stoul(it.key())] = it.value().get<uint32_t>();
-    if (j.contains("cons"))
-        for (auto it = j["cons"].begin(); it != j["cons"].end(); ++it)
-            consStacks_[(RI::DefId)std::stoul(it.key())] = it.value().get<uint32_t>();
-    if (j.contains("blue"))
-        for (auto it = j["blue"].begin(); it != j["blue"].end(); ++it)
-            blueprintStacks_[(RI::DefId)std::stoul(it.key())] = it.value().get<uint32_t>();
-    if (j.contains("equips") && j["equips"].is_array()) {
-        for (auto& e : j["equips"]) {
-            RI::ItemInstance inst;
-            inst.iid = e.value("iid", (uint64_t)NextIid());
-            inst.kind = RI::Kind::Equipment;
-            inst.ref_id = 0;
-            inst.qty = 1;
-            inst.meta_json = e["meta"].dump();
-            equips_.emplace(inst.iid, std::move(inst));
-        }
-    }
-    return true;
-}
-
-// --------- MaterialBankAdapter (keep impl here to see full base interfaces) ---------
-class MaterialBankAdapterImpl final
-    : public REl::IMaterialBank           // RiftElements
-    , public RCr::IMaterialBank           // RiftCrafting
-{
-public:
-    explicit MaterialBankAdapterImpl(RI::Inventory& inv) : inv_(inv) {}
-
-    // ----- Elements-style API -----
-    int  countElement(uint32_t e) const override {
-        return (int)inv_.countMaterial((RI::MatId)e);
-    }
-    bool consumeElement(uint32_t e, int qty) override {
-        if (qty >= 0) return inv_.removeMaterial((RI::MatId)e, (uint32_t)qty, nullptr);
-        inv_.addMaterial((RI::MatId)e, (uint32_t)(-qty), nullptr);
         return true;
     }
 
-    // ----- Materials API (Elements) -----
-    int  countMaterial(uint32_t m) const override {
-        return (int)inv_.countMaterial((RI::MatId)m);
-    }
-    bool consumeMaterial(uint32_t m, int qty) override {
-        if (qty >= 0) return inv_.removeMaterial((RI::MatId)m, (uint32_t)qty, nullptr);
-        inv_.addMaterial((RI::MatId)m, (uint32_t)(-qty), nullptr);
-        return true;
-    }
-    bool grantMaterial(uint32_t m, int qty) override {
-        inv_.addMaterial((RI::MatId)m, (uint32_t)qty, nullptr);
-        return true;
+    static std::string EncodeEquipMeta(const RiftComponents::Assembled& a) {
+        std::ostringstream ss;
+        ss << "klass=" << a.klass
+            << ";tier=" << int(a.tier)
+            << ";core=" << a.core
+            << ";handling=" << a.handling
+            << ";mod=" << a.mod;
+        return ss.str();
     }
 
-    // ----- Crafting-style API (RCr::IMaterialBank requires these) -----
-    int  count(RCr::MaterialId m) const override {
-        return (int)inv_.countMaterial((RI::MatId)m);
-    }
-    bool consume(RCr::MaterialId m, int qty) override {
-        if (qty >= 0) return inv_.removeMaterial((RI::MatId)m, (uint32_t)qty, nullptr);
-        inv_.addMaterial((RI::MatId)m, (uint32_t)(-qty), nullptr);
-        return true;
-    }
-    bool grant(RCr::MaterialId m, int qty) override {
-        if (qty >= 0) {
-            inv_.addMaterial((RI::MatId)m, (uint32_t)qty, nullptr);
+    static bool DecodeEquipMeta(const std::string& meta,
+        std::string& outKlass,
+        std::uint8_t& outTier,
+        PartId& outCore,
+        PartId& outHandling,
+        PartId& outMod)
+    {
+        outKlass.clear();
+        outTier = 0;
+        outCore = 0;
+        outHandling = 0;
+        outMod = 0;
+
+        auto readKV = [&](const char* key, std::string& out) -> bool {
+            const size_t klen = std::strlen(key);
+            const size_t pos0 = meta.find(key);
+            if (pos0 == std::string::npos) return false;
+            const size_t pos = pos0 + klen;
+            const size_t end = meta.find(';', pos);
+            out = meta.substr(pos, (end == std::string::npos) ? std::string::npos : (end - pos));
             return true;
+            };
+
+        std::string tierS, coreS, handlingS, modS;
+        if (!readKV("klass=", outKlass)) return false;
+        if (!readKV("tier=", tierS)) return false;
+        if (!readKV("core=", coreS)) return false;
+        if (!readKV("handling=", handlingS)) return false;
+        if (!readKV("mod=", modS)) return false;
+
+        const int t = std::stoi(tierS);
+        outTier = (std::uint8_t)((t < 0) ? 0 : (t > 255 ? 255 : t));
+        outCore = (PartId)std::stoull(coreS);
+        outHandling = (PartId)std::stoull(handlingS);
+        outMod = (PartId)std::stoull(modS);
+        return true;
+    }
+
+    static Status MapCompStatus(RiftComponents::Status s) {
+        using CS = RiftComponents::Status;
+        switch (s) {
+        case CS::OK: return Status::OK;
+        case CS::UNKNOWN_CLASS: return Status::BAD_INPUT;
+        case CS::MISSING_PART: return Status::INSUFFICIENT;
+        case CS::FAMILY_MISMATCH: return Status::FAMILY_MISMATCH;
+        case CS::FORM_FACTOR_MISMATCH: return Status::FORM_FACTOR_MISMATCH;
+        case CS::HANDEDNESS_MISMATCH: return Status::HANDEDNESS_MISMATCH;
+        case CS::LEVEL_FORBIDDEN: return Status::LEVEL_FORBIDDEN;
+        default: return Status::INTERNAL;
         }
-        // if a negative grant shows up, treat as consume
-        return inv_.removeMaterial((RI::MatId)m, (uint32_t)(-qty), nullptr);
     }
 
-private:
-    RI::Inventory& inv_;
-};
-
-
-// Small wrapper that can be returned by value from Inventory::makeMaterialBank()
-class RI::MaterialBankAdapter {
-public:
-    explicit MaterialBankAdapter(RI::Inventory& inv)
-        : impl_(std::make_shared<MaterialBankAdapterImpl>(inv)) {
+    Inventory::Inventory(const RiftComponents::ITriplets* trip,
+        const RiftComponents::IPartsCatalog* partsCat,
+        const RiftComponents::Engine* compEngine)
+        : trip_(trip), partsCat_(partsCat), comp_(compEngine) {
     }
 
-    operator REl::IMaterialBank& () { return *impl_; }
-    operator RCr::IMaterialBank& () { return *impl_; }
+    ItemId Inventory::NextIid() {
+        return gNextIid.fetch_add(1, std::memory_order_relaxed);
+    }
 
-private:
-    std::shared_ptr<MaterialBankAdapterImpl> impl_;
-};
+    std::uint32_t Inventory::countMaterial(MatId m) const {
+        std::shared_lock lk(mtx_);
+        auto it = matStacks_.find(m);
+        return (it == matStacks_.end()) ? 0u : it->second;
+    }
 
-RI::MaterialBankAdapter RI::Inventory::makeMaterialBank() {
-    return MaterialBankAdapter(*this);
-}
+    std::uint32_t Inventory::countPart(PartId p) const {
+        std::shared_lock lk(mtx_);
+        auto it = partStacks_.find(p);
+        return (it == partStacks_.end()) ? 0u : it->second;
+    }
+
+    std::uint32_t Inventory::countConsumable(DefId d) const {
+        std::shared_lock lk(mtx_);
+        auto it = consStacks_.find(d);
+        return (it == consStacks_.end()) ? 0u : it->second;
+    }
+
+    std::uint32_t Inventory::countBlueprint(DefId d) const {
+        std::shared_lock lk(mtx_);
+        auto it = blueprintStacks_.find(d);
+        return (it == blueprintStacks_.end()) ? 0u : it->second;
+    }
+
+    bool Inventory::hasEquipment(ItemId iid) const {
+        std::shared_lock lk(mtx_);
+        return equips_.find(iid) != equips_.end();
+    }
+
+    std::optional<ItemInstance> Inventory::getEquipment(ItemId iid) const {
+        std::shared_lock lk(mtx_);
+        auto it = equips_.find(iid);
+        if (it == equips_.end()) return std::nullopt;
+        return it->second;
+    }
+
+    void Inventory::addMaterial(MatId m, std::uint32_t qty, Delta* d) {
+        if (qty == 0) return;
+        std::unique_lock lk(mtx_);
+        auto& v = matStacks_[m];
+        v += qty;
+        PushStack(d, Kind::Material, (std::uint64_t)m, v);
+    }
+
+    bool Inventory::removeMaterial(MatId m, std::uint32_t qty, Delta* d) {
+        if (qty == 0) return true;
+        std::unique_lock lk(mtx_);
+        auto it = matStacks_.find(m);
+        if (it == matStacks_.end() || it->second < qty) return false;
+        it->second -= qty;
+        const std::uint32_t now = it->second;
+        if (now == 0) matStacks_.erase(it);
+        PushStack(d, Kind::Material, (std::uint64_t)m, now);
+        return true;
+    }
+
+    void Inventory::addPart(PartId p, std::uint32_t qty, Delta* d) {
+        if (qty == 0) return;
+        std::unique_lock lk(mtx_);
+        auto& v = partStacks_[p];
+        v += qty;
+        PushStack(d, Kind::Component, (std::uint64_t)p, v);
+    }
+
+    bool Inventory::removePart(PartId p, std::uint32_t qty, Delta* d) {
+        if (qty == 0) return true;
+        std::unique_lock lk(mtx_);
+        auto it = partStacks_.find(p);
+        if (it == partStacks_.end() || it->second < qty) return false;
+        it->second -= qty;
+        const std::uint32_t now = it->second;
+        if (now == 0) partStacks_.erase(it);
+        PushStack(d, Kind::Component, (std::uint64_t)p, now);
+        return true;
+    }
+
+    void Inventory::addConsumable(DefId def, std::uint32_t qty, Delta* d) {
+        if (qty == 0) return;
+        std::unique_lock lk(mtx_);
+        auto& v = consStacks_[def];
+        v += qty;
+        PushStack(d, Kind::Consumable, (std::uint64_t)def, v);
+    }
+
+    bool Inventory::useConsumable(DefId def, std::uint32_t qty, Delta* d) {
+        if (qty == 0) return true;
+        std::unique_lock lk(mtx_);
+        auto it = consStacks_.find(def);
+        if (it == consStacks_.end() || it->second < qty) return false;
+        it->second -= qty;
+        const std::uint32_t now = it->second;
+        if (now == 0) consStacks_.erase(it);
+        PushStack(d, Kind::Consumable, (std::uint64_t)def, now);
+        return true;
+    }
+
+    void Inventory::addBlueprint(DefId def, std::uint32_t qty, Delta* d) {
+        if (qty == 0) return;
+        std::unique_lock lk(mtx_);
+        auto& v = blueprintStacks_[def];
+        v += qty;
+        PushStack(d, Kind::Blueprint, (std::uint64_t)def, v);
+    }
+
+    bool Inventory::removeBlueprint(DefId def, std::uint32_t qty, Delta* d) {
+        if (qty == 0) return true;
+        std::unique_lock lk(mtx_);
+        auto it = blueprintStacks_.find(def);
+        if (it == blueprintStacks_.end() || it->second < qty) return false;
+        it->second -= qty;
+        const std::uint32_t now = it->second;
+        if (now == 0) blueprintStacks_.erase(it);
+        PushStack(d, Kind::Blueprint, (std::uint64_t)def, now);
+        return true;
+    }
+
+    std::pair<Status, std::optional<ItemId>>
+        Inventory::assemble(const std::string& klass, PartId core, PartId handling, PartId mod,
+            int playerLevel, Delta* d)
+    {
+        if (!comp_) return { Status::INTERNAL, std::nullopt };
+
+        {
+            std::unique_lock lk(mtx_);
+
+            auto itC = partStacks_.find(core);
+            auto itH = partStacks_.find(handling);
+            auto itM = partStacks_.find(mod);
+
+            const std::uint32_t haveC = (itC == partStacks_.end()) ? 0u : itC->second;
+            const std::uint32_t haveH = (itH == partStacks_.end()) ? 0u : itH->second;
+            const std::uint32_t haveM = (itM == partStacks_.end()) ? 0u : itM->second;
+
+            if (haveC == 0 || haveH == 0 || haveM == 0) return { Status::INSUFFICIENT, std::nullopt };
+
+            itC->second -= 1;
+            itH->second -= 1;
+            itM->second -= 1;
+
+            if (itC->second == 0) partStacks_.erase(itC);
+            if (itH->second == 0) partStacks_.erase(itH);
+            if (itM->second == 0) partStacks_.erase(itM);
+
+            PushStack(d, Kind::Component, (std::uint64_t)core, countPart(core));
+            PushStack(d, Kind::Component, (std::uint64_t)handling, countPart(handling));
+            PushStack(d, Kind::Component, (std::uint64_t)mod, countPart(mod));
+        }
+
+        RiftComponents::AssembleSpec spec{};
+        spec.klass = klass;
+        spec.core = core;
+        spec.handling = handling;
+        spec.mod = mod;
+
+        auto [cs, assembled] = comp_->assemble(spec, playerLevel);
+        if (cs != RiftComponents::Status::OK || !assembled) {
+            std::unique_lock lk(mtx_);
+            partStacks_[core] += 1;
+            partStacks_[handling] += 1;
+            partStacks_[mod] += 1;
+            PushStack(d, Kind::Component, (std::uint64_t)core, partStacks_[core]);
+            PushStack(d, Kind::Component, (std::uint64_t)handling, partStacks_[handling]);
+            PushStack(d, Kind::Component, (std::uint64_t)mod, partStacks_[mod]);
+            return { MapCompStatus(cs), std::nullopt };
+        }
+
+        const ItemId iid = NextIid();
+
+        ItemInstance inst{};
+        inst.iid = iid;
+        inst.kind = Kind::Equipment;
+        inst.ref_id = 0;
+        inst.qty = 1;
+        inst.meta = EncodeEquipMeta(*assembled);
+
+        {
+            std::unique_lock lk(mtx_);
+            equips_[iid] = std::move(inst);
+        }
+
+        PushAdded(d, iid, Kind::Equipment, 0, 1);
+        return { Status::OK, iid };
+    }
+
+    std::pair<Status, std::optional<ItemId>>
+        Inventory::swapPart(ItemId equipIid, const std::string& slot, PartId newPart,
+            int playerLevel, Delta* d)
+    {
+        if (!comp_) return { Status::INTERNAL, std::nullopt };
+
+        ItemInstance inst;
+        {
+            std::shared_lock lk(mtx_);
+            auto it = equips_.find(equipIid);
+            if (it == equips_.end()) return { Status::NOT_FOUND, std::nullopt };
+            inst = it->second;
+            if (inst.kind != Kind::Equipment) return { Status::BAD_KIND, std::nullopt };
+        }
+
+        std::string klass;
+        std::uint8_t tier = 0;
+        PartId core = 0, handling = 0, mod = 0;
+        if (!DecodeEquipMeta(inst.meta, klass, tier, core, handling, mod))
+            return { Status::INTERNAL, std::nullopt };
+
+        {
+            std::unique_lock lk(mtx_);
+            auto itN = partStacks_.find(newPart);
+            if (itN == partStacks_.end() || itN->second == 0) return { Status::INSUFFICIENT, std::nullopt };
+            itN->second -= 1;
+            if (itN->second == 0) partStacks_.erase(itN);
+            PushStack(d, Kind::Component, (std::uint64_t)newPart, countPart(newPart));
+        }
+
+        RiftComponents::Assembled cur{};
+        cur.iid = equipIid;
+        cur.tier = tier;
+        cur.klass = klass;
+        cur.core = core;
+        cur.handling = handling;
+        cur.mod = mod;
+
+        auto [cs, outAsm] = comp_->swapPart(cur, slot, newPart, playerLevel);
+        if (cs != RiftComponents::Status::OK || !outAsm) {
+            std::unique_lock lk(mtx_);
+            partStacks_[newPart] += 1;
+            PushStack(d, Kind::Component, (std::uint64_t)newPart, partStacks_[newPart]);
+            return { MapCompStatus(cs), std::nullopt };
+        }
+
+        PartId oldPart = 0;
+        if (EqNoCase(slot, "CORE")) oldPart = core;
+        else if (EqNoCase(slot, "HANDLING")) oldPart = handling;
+        else if (EqNoCase(slot, "MOD") || EqNoCase(slot, "MODIFIER")) oldPart = mod;
+        else {
+            std::unique_lock lk(mtx_);
+            partStacks_[newPart] += 1;
+            PushStack(d, Kind::Component, (std::uint64_t)newPart, partStacks_[newPart]);
+            return { Status::BAD_INPUT, std::nullopt };
+        }
+
+        {
+            std::unique_lock lk(mtx_);
+            partStacks_[oldPart] += 1;
+            PushStack(d, Kind::Component, (std::uint64_t)oldPart, partStacks_[oldPart]);
+
+            auto it = equips_.find(equipIid);
+            if (it == equips_.end()) return { Status::NOT_FOUND, std::nullopt };
+            it->second.meta = EncodeEquipMeta(*outAsm);
+        }
+
+        return { Status::OK, equipIid };
+    }
+
+    Status Inventory::dismantle(ItemId equipIid, Delta* d) {
+        ItemInstance inst;
+        {
+            std::unique_lock lk(mtx_);
+            auto it = equips_.find(equipIid);
+            if (it == equips_.end()) return Status::NOT_FOUND;
+            inst = std::move(it->second);
+            equips_.erase(it);
+        }
+
+        std::string klass;
+        std::uint8_t tier = 0;
+        PartId core = 0, handling = 0, mod = 0;
+        if (!DecodeEquipMeta(inst.meta, klass, tier, core, handling, mod))
+            return Status::INTERNAL;
+
+        {
+            std::unique_lock lk(mtx_);
+            partStacks_[core] += 1;
+            partStacks_[handling] += 1;
+            partStacks_[mod] += 1;
+
+            PushStack(d, Kind::Component, (std::uint64_t)core, partStacks_[core]);
+            PushStack(d, Kind::Component, (std::uint64_t)handling, partStacks_[handling]);
+            PushStack(d, Kind::Component, (std::uint64_t)mod, partStacks_[mod]);
+        }
+
+        PushRemoved(d, equipIid, Kind::Equipment, 0, 1);
+        return Status::OK;
+    }
+
+    std::string Inventory::toJson() const {
+        std::shared_lock lk(mtx_);
+        std::ostringstream ss;
+        ss << "{";
+
+        auto dumpMapU32 = [&](const char* key, const auto& mp) {
+            ss << "\"" << key << "\":[";
+            bool first = true;
+            for (const auto& kv : mp) {
+                if (!first) ss << ",";
+                first = false;
+                ss << "[" << (std::uint64_t)kv.first << "," << kv.second << "]";
+            }
+            ss << "]";
+            };
+
+        auto dumpMapU64 = [&](const char* key, const auto& mp) {
+            ss << "\"" << key << "\":[";
+            bool first = true;
+            for (const auto& kv : mp) {
+                if (!first) ss << ",";
+                first = false;
+                ss << "[" << (std::uint64_t)kv.first << "," << kv.second << "]";
+            }
+            ss << "]";
+            };
+
+        dumpMapU32("mats", matStacks_); ss << ",";
+        dumpMapU64("parts", partStacks_); ss << ",";
+        dumpMapU32("cons", consStacks_); ss << ",";
+        dumpMapU32("blueprints", blueprintStacks_);
+
+        ss << ",\"equips\":[";
+        {
+            bool first = true;
+            for (const auto& kv : equips_) {
+                if (!first) ss << ",";
+                first = false;
+                const auto& e = kv.second;
+                ss << "[" << e.iid << "," << (int)e.kind << "," << e.ref_id << "," << e.qty << ",\"";
+                for (char ch : e.meta) {
+                    if (ch == '\\' || ch == '\"') ss << '\\';
+                    ss << ch;
+                }
+                ss << "\"," << e.flags << "]";
+            }
+        }
+        ss << "]";
+
+        ss << "}";
+        return ss.str();
+    }
+
+    bool Inventory::fromJson(const std::string&) {
+        return false;
+    }
+
+    struct BankAdapter final : MaterialBankAdapter {
+        Inventory* inv{};
+        explicit BankAdapter(Inventory* i) : inv(i) {}
+        std::uint32_t count(MatId m) const override { return inv->countMaterial(m); }
+        bool consume(MatId m, std::uint32_t qty) override { return inv->removeMaterial(m, qty, nullptr); }
+        bool grant(MatId m, std::uint32_t qty) override { inv->addMaterial(m, qty, nullptr); return true; }
+    };
+
+    std::unique_ptr<MaterialBankAdapter> Inventory::makeMaterialBank() {
+        return std::make_unique<BankAdapter>(this);
+    }
+
+} // namespace RiftInventory

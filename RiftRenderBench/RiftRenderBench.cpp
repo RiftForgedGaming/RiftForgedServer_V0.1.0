@@ -430,9 +430,10 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     g_renderer = &renderer;
 
     rr::InitDX11 initDX{};
-    initDX.hwnd = hwnd;
+    initDX.nativeWindow = hwnd;   // HWND is passed as opaque void*
     initDX.width = W0;
     initDX.height = H0;
+    initDX.vsync = true;          // optional; matches endFrame Present(vsync)
     if (!renderer.init(initDX)) {
         MessageBox(hwnd, L"RendererDX11 init failed", L"DX11", MB_ICONERROR);
         return 2;

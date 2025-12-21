@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -126,10 +126,10 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <PrecompiledHeader>Use</PrecompiledHeader>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftphys;c:\users\brinn\riftforged\riftstate</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftphys;c:\users\brinn\riftforged\riftstate;c:\users\brinn\riftforged\rifttypes</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
     </ClCompile>
@@ -140,31 +140,47 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="framework.h" />
+    <ClInclude Include="include\RiftShared\Abilities\AbilityDef.hpp" />
+    <ClInclude Include="include\RiftShared\Abilities\AbilityTypes.hpp" />
+    <ClInclude Include="include\RiftShared\Abilities\IAbilityAccess.hpp" />
+    <ClInclude Include="include\RiftShared\Abilities\StatusData.hpp" />
+    <ClInclude Include="include\RiftShared\Abilities\StatusTables.hpp" />
+    <ClInclude Include="include\RiftShared\Ascension\Ascension.hpp" />
+    <ClInclude Include="include\RiftShared\Ascension\AscensionEnums.hpp" />
+    <ClInclude Include="include\RiftShared\Ascension\AscensionEvalTypes.hpp" />
+    <ClInclude Include="include\RiftShared\Ascension\AscensionIds.hpp" />
+    <ClInclude Include="include\RiftShared\Ascension\AscensionSave.hpp" />
+    <ClInclude Include="include\RiftShared\Ascension\AscensionTypes.hpp" />
+    <ClInclude Include="include\RiftShared\Ascension\ProgressionSave.hpp" />
     <ClInclude Include="include\RiftShared\Combat.hpp" />
+    <ClInclude Include="include\RiftShared\DetMath.hpp" />
     <ClInclude Include="include\RiftShared\Entity.hpp" />
-    <ClInclude Include="include\RiftShared\EntityState.hpp" />
+    <ClInclude Include="include\RiftShared\EntityMeta.hpp" />
     <ClInclude Include="include\RiftShared\Ids.hpp" />
     <ClInclude Include="include\RiftShared\Math.hpp" />
+    <ClInclude Include="include\RiftShared\NetIds.hpp" />
+    <ClInclude Include="include\RiftShared\Particles\ParticleKind.hpp" />
     <ClInclude Include="include\RiftShared\Physics\PhysicsBridge.hpp" />
+    <ClInclude Include="include\RiftShared\Physics\PhysicsIds.hpp" />
     <ClInclude Include="include\RiftShared\Physics\PhysicsWorld.hpp" />
     <ClInclude Include="include\RiftShared\Physics\RiftMaterials.hpp" />
     <ClInclude Include="include\RiftShared\Physics\RiftPhysMaterialBridge.hpp" />
-    <ClInclude Include="include\RiftShared\RiftECS\ComponentManager.hpp" />
-    <ClInclude Include="include\RiftShared\RiftECS\EntityManager.hpp" />
+    <ClInclude Include="include\RiftShared\Saves\Crafting\ParticlesAward.hpp" />
+    <ClInclude Include="include\RiftShared\Saves\Crafting\ParticlesSave.hpp" />
+    <ClInclude Include="include\RiftShared\Saves\Crafting\ParticleWallet.hpp" />
+    <ClInclude Include="include\RiftShared\Saves\Inventory\BagSave.hpp" />
+    <ClInclude Include="include\RiftShared\Saves\Inventory\EquipmentSave.hpp" />
+    <ClInclude Include="include\RiftShared\Saves\Inventory\EquipmentSlots.hpp" />
+    <ClInclude Include="include\RiftShared\Saves\Inventory\EquippedSave.hpp" />
+    <ClInclude Include="include\RiftShared\Saves\Inventory\InventoryIds.hpp" />
+    <ClInclude Include="include\RiftShared\Saves\Inventory\InventorySave.hpp" />
+    <ClInclude Include="include\RiftShared\Saves\Inventory\StarterSeed.hpp" />
+    <ClInclude Include="include\RiftShared\StableId.hpp" />
     <ClInclude Include="include\RiftShared\Statuses.hpp" />
-    <ClInclude Include="pch.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="pch.cpp">
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">Create</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">Create</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
-    </ClCompile>
     <ClCompile Include="src\Physics\PhysicsBridge.cpp" />
     <ClCompile Include="src\Physics\RiftMaterials.cpp" />
-    <ClCompile Include="src\RiftECS\EntityManager.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

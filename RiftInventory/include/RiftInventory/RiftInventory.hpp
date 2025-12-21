@@ -1,129 +1,144 @@
-    #pragma once
-    #include <cstdint>
-    #include <string>
-    #include <vector>
-    #include <unordered_map>
-    #include <optional>
-    #include <shared_mutex>
-    #include <atomic>
+// File: RiftInventory.hpp
 
-    namespace RiftComponents {
-        struct AssembleSpec;
-        struct Assembled;
-        class  ITriplets;
-        class  IPartsCatalog;
-        class  Engine;
-    }
+#pragma once
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <unordered_map>
+#include <optional>
+#include <shared_mutex>
+#include <atomic>
+#include <memory>
 
-    namespace RiftInventory {
+#include "include/RiftShared/StableId.hpp"
 
-        // ------------------ ID types ------------------
-        using ItemId = uint64_t;   // runtime instance id
-        using MatId = uint32_t;   // materials (elements/ores/bars/planks/resins…)
-        using PartId = uint64_t;   // component parts (3-slot pieces)
-        using DefId = uint32_t;   // consumables / blueprints
+namespace RiftComponents {
+    struct AssembleSpec;
+    struct Assembled;
+    class  ITriplets;
+    class  IPartsCatalog;
+    class  Engine;
+}
 
-        inline MatId MatIdFromStr(const std::string& s) { return (MatId)std::hash<std::string>{}(s); }
-        inline PartId PartIdFromStr(const std::string& s) { return (PartId)std::hash<std::string>{}(s); }
-        inline DefId  DefIdFromStr(const std::string& s) { return (DefId)std::hash<std::string>{}(s); }
+namespace RiftInventory {
 
-        // ------------------ Kinds ------------------
-        enum class Kind : uint8_t { Material = 0, Component = 1, Equipment = 2, Consumable = 3, Blueprint = 4 };
+    using ItemId = std::uint64_t;  // runtime instance id
+    using MatId = std::uint32_t;  // stable hashed material id
+    using PartId = std::uint64_t;  // stable hashed part id
+    using DefId = std::uint32_t;  // stable hashed def id
 
-        // ------------------ ItemInstance ------------------
-        struct ItemInstance {
-            ItemId      iid{ 0 };
-            Kind        kind{ Kind::Material };
-            uint32_t    ref_id{ 0 };      // MatId (Material) / PartId (Component) / DefId (Consumable/Blueprint); 0 for Equipment
-            uint32_t    qty{ 1 };         // stack size for Materials/Consumables; Components/Equipment = 1
-            std::string meta_json;      // Equipment composition, flags, etc.
-            uint32_t    flags{ 0 };
-        };
+    inline MatId  MatIdFromStr(std::string_view s) { return (MatId)RF::Fnv1a32(s); }
+    inline PartId PartIdFromStr(std::string_view s) { return (PartId)RF::Fnv1a64(s); }
+    inline DefId  DefIdFromStr(std::string_view s) { return (DefId)RF::Fnv1a32(s); }
 
-        // ------------------ Deltas ------------------
-        struct DeltaRow {
-            ItemId   iid{ 0 };
-            uint32_t ref_id{ 0 };
-            Kind     kind{ Kind::Material };
-            uint32_t qty{ 0 };
-        };
+    enum class Kind : std::uint8_t {
+        Material = 0,
+        Component = 1,
+        Equipment = 2,
+        Consumable = 3,
+        Blueprint = 4
+    };
 
-        struct Delta {
-            std::vector<DeltaRow> added;
-            std::vector<DeltaRow> removed;
-            std::vector<DeltaRow> stacks;
-        };
+    struct ItemInstance {
+        ItemId       iid{ 0 };
+        Kind         kind{ Kind::Material };
+        std::uint64_t ref_id{ 0 };   // MatId/PartId/DefId packed into u64
+        std::uint32_t qty{ 1 };
+        std::string   meta;          // equipment composition or other metadata
+        std::uint32_t flags{ 0 };
+    };
 
-        // ------------------ Status ------------------
-        enum class Status : uint8_t {
-            OK = 0, NOT_FOUND, BAD_KIND, BAD_INPUT, INSUFFICIENT, LEVEL_FORBIDDEN,
-            FAMILY_MISMATCH, FORM_FACTOR_MISMATCH, HANDEDNESS_MISMATCH, INTERNAL
-        };
+    struct DeltaRow {
+        ItemId        iid{ 0 };
+        std::uint64_t ref_id{ 0 };
+        Kind          kind{ Kind::Material };
+        std::uint32_t qty{ 0 };
+    };
 
-        // forward decl only; defined in .cpp (so we don’t need to include RiftElements/RiftCraft here)
-        class MaterialBankAdapter;
+    struct Delta {
+        std::vector<DeltaRow> added;
+        std::vector<DeltaRow> removed;
+        std::vector<DeltaRow> stacks;
+    };
 
-        // ------------------ Inventory ------------------
-        class Inventory {
-        public:
-            Inventory(const RiftComponents::ITriplets* trip,
-                const RiftComponents::IPartsCatalog* partsCat,
-                const RiftComponents::Engine* compEngine);
+    enum class Status : std::uint8_t {
+        OK = 0,
+        NOT_FOUND,
+        BAD_KIND,
+        BAD_INPUT,
+        INSUFFICIENT,
+        LEVEL_FORBIDDEN,
+        FAMILY_MISMATCH,
+        FORM_FACTOR_MISMATCH,
+        HANDEDNESS_MISMATCH,
+        INTERNAL
+    };
 
-            // ---- queries ----
-            uint32_t countMaterial(MatId m) const;
-            uint32_t countPart(PartId p) const;
-            bool     hasEquipment(ItemId iid) const;
+    class MaterialBankAdapter {
+    public:
+        virtual ~MaterialBankAdapter() = default;
+        virtual std::uint32_t count(MatId m) const = 0;
+        virtual bool consume(MatId m, std::uint32_t qty) = 0;
+        virtual bool grant(MatId m, std::uint32_t qty) = 0;
+    };
 
-            // ---- mutations: materials / parts ----
-            void addMaterial(MatId m, uint32_t qty, Delta* d = nullptr);
-            bool removeMaterial(MatId m, uint32_t qty, Delta* d = nullptr);
+    class Inventory {
+    public:
+        Inventory(const RiftComponents::ITriplets* trip,
+            const RiftComponents::IPartsCatalog* partsCat,
+            const RiftComponents::Engine* compEngine);
 
-            void addPart(PartId p, Delta* d = nullptr);
-            bool removePart(PartId p, Delta* d = nullptr);
+        std::uint32_t countMaterial(MatId m) const;
+        std::uint32_t countPart(PartId p) const;
+        std::uint32_t countConsumable(DefId d) const;
+        std::uint32_t countBlueprint(DefId d) const;
 
-            // ---- equipment lifecycle ----
-            std::pair<Status, std::optional<ItemId>>
-                assemble(const std::string& klass, PartId core, PartId handling, PartId mod,
-                    int playerLevel, Delta* d = nullptr);
+        bool          hasEquipment(ItemId iid) const;
+        std::optional<ItemInstance> getEquipment(ItemId iid) const;
 
-            std::pair<Status, std::optional<ItemId>>
-                swapPart(ItemId equipIid, const std::string& slot, PartId newPart,
-                    int playerLevel, Delta* d = nullptr);
+        void addMaterial(MatId m, std::uint32_t qty, Delta* d = nullptr);
+        bool removeMaterial(MatId m, std::uint32_t qty, Delta* d = nullptr);
 
-            Status dismantle(ItemId equipIid, Delta* d = nullptr);
+        void addPart(PartId p, std::uint32_t qty = 1, Delta* d = nullptr);
+        bool removePart(PartId p, std::uint32_t qty = 1, Delta* d = nullptr);
 
-            // ---- consumables / blueprints ----
-            void addConsumable(DefId def, uint32_t qty, Delta* d = nullptr);
-            bool useConsumable(DefId def, uint32_t qty, Delta* d = nullptr);
-            void addBlueprint(DefId def, uint32_t qty, Delta* d = nullptr);
-            bool removeBlueprint(DefId def, uint32_t qty, Delta* d = nullptr);
+        void addConsumable(DefId def, std::uint32_t qty, Delta* d = nullptr);
+        bool useConsumable(DefId def, std::uint32_t qty, Delta* d = nullptr);
 
-            // ---- serialization (optional; can be #ifdef’d) ----
-            std::string toJson() const;
-            bool        fromJson(const std::string&);
+        void addBlueprint(DefId def, std::uint32_t qty, Delta* d = nullptr);
+        bool removeBlueprint(DefId def, std::uint32_t qty, Delta* d = nullptr);
 
-            // ---- adapters for craft libs ----
-            MaterialBankAdapter makeMaterialBank();
+        std::pair<Status, std::optional<ItemId>>
+            assemble(const std::string& klass, PartId core, PartId handling, PartId mod,
+                int playerLevel, Delta* d = nullptr);
 
-            static ItemId NextIid();
+        std::pair<Status, std::optional<ItemId>>
+            swapPart(ItemId equipIid, const std::string& slot, PartId newPart,
+                int playerLevel, Delta* d = nullptr);
 
-        private:
-            mutable std::shared_mutex mtx_;
+        Status dismantle(ItemId equipIid, Delta* d = nullptr);
 
-            // stacks
-            std::unordered_map<MatId, uint32_t>  matStacks_;     // materials (including “elements”, ores, bars…)
-            std::unordered_map<DefId, uint32_t>  consStacks_;    // consumables
-            std::unordered_map<DefId, uint32_t>  blueprintStacks_;
-            std::unordered_map<PartId, uint32_t>  partStacks_;
+        std::string toJson() const;
+        bool        fromJson(const std::string&);
 
-            // equipment instances
-            std::unordered_map<ItemId, ItemInstance> equips_;
+        std::unique_ptr<MaterialBankAdapter> makeMaterialBank();
 
-            // dependencies (read-only)
-            const RiftComponents::ITriplets* trip_;
-            const RiftComponents::IPartsCatalog* partsCat_;
-            const RiftComponents::Engine* comp_;
-        };
+        static ItemId NextIid();
 
-    } // namespace RiftInventory
+    private:
+        mutable std::shared_mutex mtx_;
+
+        std::unordered_map<MatId, std::uint32_t> matStacks_;
+        std::unordered_map<PartId, std::uint32_t> partStacks_;
+        std::unordered_map<DefId, std::uint32_t> consStacks_;
+        std::unordered_map<DefId, std::uint32_t> blueprintStacks_;
+
+        std::unordered_map<ItemId, ItemInstance> equips_;
+
+        const RiftComponents::ITriplets* trip_{ nullptr };
+        const RiftComponents::IPartsCatalog* partsCat_{ nullptr };
+        const RiftComponents::Engine* comp_{ nullptr };
+    };
+
+} // namespace RiftInventory
