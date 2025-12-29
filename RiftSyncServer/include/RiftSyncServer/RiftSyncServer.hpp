@@ -1,4 +1,13 @@
-﻿// RiftSyncServer/include/RiftSyncServer/RiftSyncServer.hpp
+﻿// ============================================================================
+// File: RiftSyncServer/include/RiftSyncServer/RiftSyncServer.hpp
+// Canonical axis contract: Left-Handed, Y-up
+//   - X/Z = ground plane, Y = up (height)
+//   - yaw rotates about +Y
+//   - movement normalized/rotated in X/Z only
+//   - snap-to-ground casts along Y
+//   - snapshots transmit (x,y,z) as-is (Y-up)
+// ============================================================================
+
 #pragma once
 
 #include <cstdint>
@@ -7,21 +16,31 @@
 #include <string>
 #include <optional>
 #include <functional>
+#include <memory>
+#include <stop_token>
 
+// IDs / math
 #include "include/RiftShared/Ids.hpp"
-
+#include "include/RiftShared/StableId.hpp"
 // Core sim
 #include "include/RiftState/RiftState.hpp"
 #include "include/RiftWorld/RiftWorld.hpp"
 #include "include/RiftGameSim/Gameplay.hpp"
 #include "include/RiftGameSim/RiftGameSim.hpp"
 #include "include/RiftSyncServer/RfhExtract.hpp"
-
-// C2S dispatch surface (C2S unpack shims pulled in here)
+#include "include/RiftCombat/RiftCombat.hpp"
+#include "include/RiftDeltaSnapshot/RiftDeltaSnapshot.hpp"
+#include "include/RiftSnapshot/RiftSnapshot.hpp"
+#include "include/RiftPhysicsBridge-bullet/PhysicsBridge-bullet.hpp"
+// C2S dispatch surface
 #include "include/net/Wire_Dispatch_Server.hpp"
 
 // Transport
 #include "include/RiftSyncServer/RiftNetTransport.hpp"
+
+// Forward decls for Bullet + Terrain backends (canonical names)
+namespace RiftPhys { class IRiftPhysics; }         // riftphys-bullet contract
+namespace rterrain_bullet { class RiftTerrain; }   // RiftTerrain-bullet
 
 namespace RFK {
     static constexpr uint32_t DT_US = 5555;
@@ -56,11 +75,26 @@ namespace RF {
             size_t   snap_reserve_bytes = RFK::SNAP_RESERVE_BYTES;
 
             bool     broadcast_snapshots = true;
+
+            float move_speed_mps = 6.0f;
+
+            // Spawn / placement (LH, Y-up)
+            float    spawn_x = 2048.0f;
+            float    spawn_y = 0.0f;      // height (up)
+            float    spawn_z = 2048.0f;
+            float    spawn_yaw = 0.0f;
+
+            bool     snap_spawn_to_ground = true;
+            float    snap_ray_up = 2000.0f;     // along +Y
+            float    snap_ray_down = 2000.0f;   // along -Y
+
+            // If no movement packet arrives within this window, auto-stop.
+            uint32_t input_timeout_ms = 250;
         };
 
     public:
         RiftSyncServer() = default;
-        ~RiftSyncServer() override = default;
+        ~RiftSyncServer() override; // out-of-line (owns unique_ptr to fwd-declared types)
 
         RiftSyncServer(const RiftSyncServer&) = delete;
         RiftSyncServer& operator=(const RiftSyncServer&) = delete;
@@ -103,14 +137,12 @@ namespace RF {
         void On(const RiftHandler::C2S::C2S_ResizeGridMsg&) override;
         void On(const RiftHandler::C2S::C2S_SetActiveSetMsg&) override;
 
-        // Optional: tighten diagnostics deterministically
         void OnUnhandled(std::uint16_t kind, std::uint16_t version, std::uint32_t length) override;
         void OnUnknown(std::uint16_t kind, std::uint16_t version, std::uint32_t length) override;
         void OnBadPacket(std::uint16_t kind) override;
 
     private:
         using ConnId = RiftNetTransport::ConnId;
-
 
         struct Session {
             ConnId    conn{ 0 };
@@ -124,15 +156,19 @@ namespace RF {
 
             bool      quit_requested{ false };
 
-            bool      close_requested{ false };          // <- new: we want to close
-            bool      transport_disconnected{ false };   // <- new: transport confirmed closed
+            bool      close_requested{ false };
+            bool      transport_disconnected{ false };
 
-            // Latched movement input (applied during physics step)
-            RF::Vec3  move_dir{ 0,0,0 };
+            // Y-up: movement is in X/Z only. Y is height (must be 0 for move dir).
+            RF::Vec3  move_dir{ 0,0,0 };   // x/z used, y = 0
             float     move_mag{ 0.0f };
             float     yaw_delta{ 0.0f };
-        };
 
+            bool      spawn_needs_snap{ false };
+
+            uint64_t  last_move_rx_us{ 0 };
+            uint64_t  last_turn_rx_us{ 0 };
+        };
 
     private:
         Config   cfg_{};
@@ -140,21 +176,36 @@ namespace RF {
 
         RiftNetTransport     transport_{};
         RF::RiftState        state_{};
+
+        RiftAbilitiesRuntime::NativeRegistry nativeRegistry_{};
+        // RiftWorld does not own its backends; server owns them.
+        std::unique_ptr<::RiftPhys::IRiftPhysics>       phys_{};
+        std::unique_ptr<::rterrain_bullet::RiftTerrain> terrain_{};
+
         RF::World::RiftWorld world_{};
 
         std::optional<RF::GameSim::RiftGameSim> gamesim_{};
 
-        std::unordered_map<ConnId, Session> sessions_;
+        std::unordered_map<ConnId, Session> sessions_{};
         ClientID nextClient_{ 0 };
 
         ConnId active_conn_{ 0 };
 
     private:
+        bool boot_world_default_();
+        static std::string resolve_terrain_folder_();
+        RF::Combat::Config combatCfg_{};
+        RFSnap::DeltaSnapshotBuilder snapshotBuilder_{};
+        void setup_ability_hooks_(RiftAbilities::Hooks& hooks);
+        // Orchestration methods for the physics handshake
+        void sync_ecs_to_physics_();
+        void sync_physics_to_ecs_(float dt);
+    private:
         void process_conn_events_();
         void process_packets_();
 
         void physics_step_(float dt_fixed);
-        void apply_session_lifecycle_(); // join/spawn + quit/disconnect cleanup happen here
+        void apply_session_lifecycle_();
 
         void maybe_send_snapshots_(uint64_t physTick);
         void build_and_send_snapshots_(uint64_t physTick);
@@ -166,6 +217,8 @@ namespace RF {
         void handle_disconnect_(ConnId c);
 
         EntityID ensure_player_spawned_(Session& s, std::string_view desiredName);
+
+        void post_physics_spawn_snap_();
 
         template <class M>
         static RF::AbilityID extract_ability_id_(const M& m);
@@ -181,6 +234,8 @@ namespace RF {
 
         template <class W>
         static void step_world_(W& world, float dt);
+
+        void apply_movement_intents_(float dt_fixed);
     };
 
 } // namespace RF

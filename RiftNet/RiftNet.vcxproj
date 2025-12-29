@@ -58,6 +58,7 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="src\api\RiftClient.cpp" />
+    <ClCompile Include="src\api\RiftCommon.cpp" />
     <ClCompile Include="src\api\RiftServer.cpp" />
     <ClCompile Include="src\compression\Compressor\Compressor.cpp" />
     <ClCompile Include="src\core\connection\Connection.cpp" />

@@ -56,8 +56,8 @@ namespace RF::ECS {
     // =========================================================================
 
     struct StatsComponent {
-        int32_t health{ 250 };
-        int32_t maxHealth{ 250 };
+        int32_t health{ 100 };
+        int32_t maxHealth{ 100 };
         int32_t will{ 100 };
         int32_t maxWill{ 100 };
 
@@ -109,6 +109,8 @@ namespace RF::ECS {
     // Store the canonical value-type as the component payload.
     struct ProgressionComponent {
         RF::Progression pr{};
+        uint16_t class_level[4]{ 0,0,0,0 };
+        uint32_t class_experience[4]{ 0,0,0,0 };
     };
 
     struct PlayerComponent {
@@ -118,8 +120,7 @@ namespace RF::ECS {
         uint32_t total_experience{ 0 };
 
         uint32_t class_ids[4]{ 0,0,0,0 };
-        uint16_t class_level[4]{ 0,0,0,0 };
-        uint32_t class_experience[4]{ 0,0,0,0 };
+
 
         uint16_t skill_points{ 0 };
 
@@ -273,7 +274,24 @@ namespace RF::ECS {
             return EquipMask(1) << RF::Inventory::to_index(s);
         }
     };
+    enum class CombatState : uint8_t { OutOfCombat = 0, InCombat = 1 };
 
+    struct CombatComponent {
+        CombatState state{ CombatState::OutOfCombat };
+        float timeSinceHostileS{ 0.0f };
+        float gcdRemainingS{ 0.0f };
+        bool inSafezone{ false };
+        float hpRemainder{ 0.0f };
+        float willRemainder{ 0.0f };
+        // Casting info
+        uint32_t activeAbilityId{ 0 }; // StableId
+        float castElapsedS{ 0.0f };
+        float castMaxS{ 0.0f };
+        bool isChanneling{ false };
+
+        // Metadata for logic
+        uint32_t lastInstigator{ 0 }; // EntityID bits
+    };
     struct DirtyComponent { uint32_t bits{ 0 }; };
 
 } // namespace RF::ECS

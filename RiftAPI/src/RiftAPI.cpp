@@ -122,16 +122,17 @@ namespace RS {
 
     // ---- WRITE / LIFECYCLE ----
     RF::EntityID SpawnEntity(const RiftAPI::SpawnParams& p) {
-        RF::MonsterCreateParams mp{}; // Ensure monster creation parameters are initialized
+        RF::MonsterCreateParams mp{};
         mp.archetype_id = p.archetype;
         mp.initial_transform = p.xform;
         mp.level = 1;
 
         RF::EntityID id = gState.create_monster(mp);
-        if (!IsAlive(id)) {
-            std::printf("[RiftAPI] create_monster failed for archetype.\n");
+        if (!id.valid()) { // Explicitly check validity
+            std::printf("[RiftAPI] create_monster failed.\n");
             return id;
         }
+
         reg_add(id);
         if (p.tag && *p.tag) g_tagIndex[p.tag].push_back(id);
         return id;
@@ -144,27 +145,28 @@ namespace RS {
     }
 
     void Teleport(RF::EntityID id, const RF::Transform& xf) {
-        // Using RiftPhysicsBridge-bullet (Do not access IRiftPhysics directly)
+        // Use Bridge: SetPoseKinematic(phys, eid, pose)
         RF::PhysicsBullet::Pose pose = RF::PhysicsBullet::ToBulletPoseYawOnly(xf);
-        gPhys->set_pose_kinematic(id.v, pose);
+        RF::PhysicsBullet::SetPoseKinematic(*gPhys, id, pose);
         gState.set_transform(id, xf);
     }
 
     void SetDesiredVel(RF::EntityID id, const RiftAPI::Vec3& v) {
+        // Use Bridge: SetVelocity(phys, eid, vec3)
         RF::Vec3 velocity{ v.x, v.y, v.z };
-        gPhys->set_velocity(id.v, velocity.x, velocity.y, velocity.z);
+        RF::PhysicsBullet::SetVelocity(*gPhys, id, velocity);
     }
 
     void FaceYaw(RF::EntityID id, float yaw) {
         RF::PhysicsBullet::Pose pose;
-        if (gPhys->get_pose(id.v, pose)) {
+        // Use Bridge: GetPose(phys, eid, out)
+        if (RF::PhysicsBullet::GetPose(*gPhys, id, pose)) {
             pose.yaw = yaw;
-            gPhys->set_pose_kinematic(id.v, pose);
+            RF::PhysicsBullet::SetPoseKinematic(*gPhys, id, pose);
             RF::Transform xf = RF::PhysicsBullet::FromBulletPoseYawOnly(pose);
             gState.set_transform(id, xf);
         }
     }
-
     // Correctly apply damage using EntityID, not StatsComponent
     void ApplyDamage(RF::EntityID target, RF::EntityID src, int amount) {
         if (auto* st = detail::TryStatsMut(target)) {

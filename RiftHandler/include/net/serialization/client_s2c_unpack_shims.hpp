@@ -141,7 +141,7 @@ namespace RiftHandler::S2C {
         using ::RiftHandler::Wire::UnpackScalarLE;
 
         RFH_ASSERT_MEMBER(S2C_JoinSuccess, player_entity_id);
-        RFH_ASSERT_MEMBER_TYPE(S2C_JoinSuccess, player_entity_id, Shared::EntityId);
+        RFH_ASSERT_MEMBER_TYPE(S2C_JoinSuccess, player_entity_id, Shared::EntityID);
 
         m = {};
         return UnpackScalarLE(d, off, max, m.player_entity_id)
@@ -280,7 +280,7 @@ namespace RiftHandler::S2C {
             && UnpackScalarLE(d, off, max, e.flags);
     }
 
-    inline bool Unpack(const uint8_t* d, size_t& off, size_t max, SnapshotMsg& m)
+    inline bool Unpack(const uint8_t* d, size_t& off, size_t max, S2C_Snapshot& m)
     {
         using ::RiftHandler::Wire::UnpackScalarLE;
 

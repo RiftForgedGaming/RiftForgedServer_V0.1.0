@@ -1,15 +1,16 @@
-// File: src/core/serialization/rfh_wire_endian_and_serializers.cpp
+// File: RiftHandler/src/core/serialization/rfh_wire_endian_and_serializers.cpp
 #include <cstdint>
 #include <vector>
 #include <string>
 #include <type_traits>
 #include <cstring>
+
 #if __has_include(<bit>)
 #include <bit>
 #endif
 
-#include "../../../include/common_types/common_types.hpp"
-#include "../../../include/net/serialization/rfh_wire_endian_and_serializers.hpp"
+#include "include/common_types/common_types.hpp"
+#include "include/net/serialization/rfh_wire_endian_and_serializers.hpp"
 
 namespace RiftHandler::Wire {
 
@@ -57,9 +58,25 @@ namespace RiftHandler::Wire {
     // -------- Pack scalars --------
     void PackScalarLE(std::vector<uint8_t>& out, uint8_t v) { out.push_back(v); }
     void PackScalarLE(std::vector<uint8_t>& out, int8_t v) { out.push_back(static_cast<uint8_t>(v)); }
-    void PackScalarLE(std::vector<uint8_t>& out, uint16_t v) { auto le = detail::to_le<uint16_t>(v); const auto* p = reinterpret_cast<const uint8_t*>(&le); out.insert(out.end(), p, p + 2); }
-    void PackScalarLE(std::vector<uint8_t>& out, uint32_t v) { auto le = detail::to_le<uint32_t>(v); const auto* p = reinterpret_cast<const uint8_t*>(&le); out.insert(out.end(), p, p + 4); }
-    void PackScalarLE(std::vector<uint8_t>& out, uint64_t v) { auto le = detail::to_le<uint64_t>(v); const auto* p = reinterpret_cast<const uint8_t*>(&le); out.insert(out.end(), p, p + 8); }
+
+    void PackScalarLE(std::vector<uint8_t>& out, uint16_t v) {
+        auto le = detail::to_le<uint16_t>(v);
+        const auto* p = reinterpret_cast<const uint8_t*>(&le);
+        out.insert(out.end(), p, p + 2);
+    }
+
+    void PackScalarLE(std::vector<uint8_t>& out, uint32_t v) {
+        auto le = detail::to_le<uint32_t>(v);
+        const auto* p = reinterpret_cast<const uint8_t*>(&le);
+        out.insert(out.end(), p, p + 4);
+    }
+
+    void PackScalarLE(std::vector<uint8_t>& out, uint64_t v) {
+        auto le = detail::to_le<uint64_t>(v);
+        const auto* p = reinterpret_cast<const uint8_t*>(&le);
+        out.insert(out.end(), p, p + 8);
+    }
+
     void PackScalarLE(std::vector<uint8_t>& out, int16_t v) { PackScalarLE(out, static_cast<uint16_t>(v)); }
     void PackScalarLE(std::vector<uint8_t>& out, int32_t v) { PackScalarLE(out, static_cast<uint32_t>(v)); }
     void PackScalarLE(std::vector<uint8_t>& out, int64_t v) { PackScalarLE(out, static_cast<uint64_t>(v)); }
@@ -68,17 +85,83 @@ namespace RiftHandler::Wire {
     void PackBoolLE(std::vector<uint8_t>& out, bool b) { out.push_back(b ? 1u : 0u); }
 
     // -------- Unpack scalars --------
-    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, uint8_t& v) { if (off + 1 > max) return false; v = data[off++]; return true; }
-    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, int8_t& v) { uint8_t t; if (!UnpackScalarLE(data, off, max, t)) return false; v = static_cast<int8_t>(t); return true; }
-    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, uint16_t& v) { if (off + 2 > max) return false; std::memcpy(&v, data + off, 2); v = detail::from_le<uint16_t>(v); off += 2; return true; }
-    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, uint32_t& v) { if (off + 4 > max) return false; std::memcpy(&v, data + off, 4); v = detail::from_le<uint32_t>(v); off += 4; return true; }
-    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, uint64_t& v) { if (off + 8 > max) return false; std::memcpy(&v, data + off, 8); v = detail::from_le<uint64_t>(v); off += 8; return true; }
-    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, int16_t& v) { uint16_t t; if (!UnpackScalarLE(data, off, max, t)) return false; v = static_cast<int16_t>(t); return true; }
-    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, int32_t& v) { uint32_t t; if (!UnpackScalarLE(data, off, max, t)) return false; v = static_cast<int32_t>(t); return true; }
-    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, int64_t& v) { uint64_t t; if (!UnpackScalarLE(data, off, max, t)) return false; v = static_cast<int64_t>(t); return true; }
-    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, float& v) { uint32_t t; if (!UnpackScalarLE(data, off, max, t)) return false; v = detail::f32_from_bits(t); return true; }
-    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, double& v) { uint64_t t; if (!UnpackScalarLE(data, off, max, t)) return false; v = detail::f64_from_bits(t); return true; }
-    bool UnpackBoolLE(const uint8_t* data, size_t& off, size_t max, bool& b) { if (off + 1 > max) return false; b = (data[off++] != 0); return true; }
+    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, uint8_t& v) {
+        if (off + 1 > max) return false;
+        v = data[off++];
+        return true;
+    }
+
+    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, int8_t& v) {
+        uint8_t t;
+        if (!UnpackScalarLE(data, off, max, t)) return false;
+        v = static_cast<int8_t>(t);
+        return true;
+    }
+
+    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, uint16_t& v) {
+        if (off + 2 > max) return false;
+        std::memcpy(&v, data + off, 2);
+        v = detail::from_le<uint16_t>(v);
+        off += 2;
+        return true;
+    }
+
+    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, uint32_t& v) {
+        if (off + 4 > max) return false;
+        std::memcpy(&v, data + off, 4);
+        v = detail::from_le<uint32_t>(v);
+        off += 4;
+        return true;
+    }
+
+    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, uint64_t& v) {
+        if (off + 8 > max) return false;
+        std::memcpy(&v, data + off, 8);
+        v = detail::from_le<uint64_t>(v);
+        off += 8;
+        return true;
+    }
+
+    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, int16_t& v) {
+        uint16_t t;
+        if (!UnpackScalarLE(data, off, max, t)) return false;
+        v = static_cast<int16_t>(t);
+        return true;
+    }
+
+    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, int32_t& v) {
+        uint32_t t;
+        if (!UnpackScalarLE(data, off, max, t)) return false;
+        v = static_cast<int32_t>(t);
+        return true;
+    }
+
+    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, int64_t& v) {
+        uint64_t t;
+        if (!UnpackScalarLE(data, off, max, t)) return false;
+        v = static_cast<int64_t>(t);
+        return true;
+    }
+
+    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, float& v) {
+        uint32_t t;
+        if (!UnpackScalarLE(data, off, max, t)) return false;
+        v = detail::f32_from_bits(t);
+        return true;
+    }
+
+    bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, double& v) {
+        uint64_t t;
+        if (!UnpackScalarLE(data, off, max, t)) return false;
+        v = detail::f64_from_bits(t);
+        return true;
+    }
+
+    bool UnpackBoolLE(const uint8_t* data, size_t& off, size_t max, bool& b) {
+        if (off + 1 > max) return false;
+        b = (data[off++] != 0);
+        return true;
+    }
 
     // -------- Strings --------
     void PackStringLE(std::vector<uint8_t>& out, const std::string& s) {
@@ -87,12 +170,15 @@ namespace RiftHandler::Wire {
     }
 
     bool UnpackStringLE(const uint8_t* data, size_t& off, size_t max, std::string& s) {
-        uint32_t n = 0; if (!UnpackScalarLE(data, off, max, n)) return false;
+        uint32_t n = 0;
+        if (!UnpackScalarLE(data, off, max, n)) return false;
         if (off + n > max) return false;
         s.assign(reinterpret_cast<const char*>(data + off), n);
         off += n;
         return true;
     }
+
+    // -------- Shared structs --------
     void PackAnimStateLE(std::vector<uint8_t>& out, const RiftHandler::Shared::AnimState& a) {
         PackScalarLE(out, a.current_anim_id);
         PackScalarLE(out, a.blend_state);

@@ -127,7 +127,7 @@
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>Use</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftapi;C:\users\brinn\riftforged\riftstate;C:\users\brinn\riftforged\RiftEventBus;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftapi;C:\users\brinn\riftforged\riftstate;C:\users\brinn\riftforged\RiftEventBus;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\riftecs;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>

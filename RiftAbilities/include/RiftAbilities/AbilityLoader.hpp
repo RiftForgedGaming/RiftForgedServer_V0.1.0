@@ -1,4 +1,4 @@
-﻿// File: AbilityLoader.hpp
+﻿// File: include/RiftAbilities/AbilityLoader.hpp
 
 #pragma once
 #include "include/RiftShared/Abilities/AbilityDef.hpp"

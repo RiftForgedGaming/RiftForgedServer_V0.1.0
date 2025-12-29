@@ -116,7 +116,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftgamesim;c:\users\brinn\riftforged\riftparticles;c:\users\brinn\riftforged\riftelements;c:\users\brinn\riftforged\RiftComponents;c:\users\brinn\riftforged\riftcrafting;c:\users\brinn\riftforged\riftinventory;c:\users\brinn\riftforged\riftbag;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\RiftECS;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftgamesim;c:\users\brinn\riftforged\riftparticles;c:\users\brinn\riftforged\riftelements;c:\users\brinn\riftforged\RiftComponents;c:\users\brinn\riftforged\riftcrafting;c:\users\brinn\riftforged\riftinventory;c:\users\brinn\riftforged\riftbag;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\RiftECS;c:\users\brinn\riftforged\RiftAbilitiesGate;c:\users\brinn\riftforged\RiftAscensionGate;c:\users\brinn\riftforged\riftstate;c:\users\brinn\riftforged\riftworld;c:\users\brinn\riftforged\riftphys-bullet;c:\users\brinn\riftforged\riftphysicsbridge-bullet;c:\users\brinn\riftforged\RiftTerrain-bullet;c:\users\brinn\riftforged\riftcombat;c:\users\brinn\riftforged\riftphys-bullet\src\third_party\bullet\include\bullet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
@@ -124,8 +124,8 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>c:\users\brinn\riftforged\x64\release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>RiftParticles.lib;RiftComponents.lib;RiftElements.lib;RiftCrafting.lib;RiftInventory.lib;RiftBag.lib;RiftGameSim.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>c:\users\brinn\riftforged\x64\release;c:\users\brinn\riftforged\riftphys-bullet\src\third_party\bullet\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>RiftParticles.lib;RiftComponents.lib;RiftElements.lib;RiftCrafting.lib;RiftInventory.lib;RiftBag.lib;RiftGameSim.lib;RiftECS.lib;RiftState.lib;RiftCombat.lib;RiftWorld.lib;RiftTypes.lib;RiftTerrain-bullet.lib;riftphys-bullet.lib;RiftAbilities.lib;RiftAbilitiesGate.lib;RiftAscension.lib;RiftAscensionGate.lib;RiftPhysicsBridge-bullet.lib;Bullet3Common.lib;Bullet3Collision.lib;Bullet3Dynamics.lib;Bullet3Geometry.lib;BulletCollision.lib;BulletDynamics.lib;BulletInverseDynamics.lib;BulletSoftBody.lib;LinearMath.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "AbilityTypes.hpp"        // For AbilityKind, Audience, etc.
+#include "include/RiftShared/Abilities/AbilityTypes.hpp"        // For AbilityKind, Audience, etc.
 #include "include/RiftShared/Math.hpp"  // For RF::Vec3 (if required in AbilityDef)
 #include <string>
 #include <unordered_map>

@@ -138,10 +138,23 @@ namespace RF {
 
         bool add_modifiers(EntityID id, const RF::ECS::ModifierComponent& mods);
 
+        // Economy
+        bool grant_shimmer(EntityID id, uint64_t amount);
+        bool spend_shimmer(EntityID id, uint64_t amount);
+        bool modify_particles(EntityID id, int32_t delta_shards[RF::kParticleKindCount]);
+
+        // -------------- Loadout ---------------
+        bool get_ability_loadout(EntityID id, uint32_t& out_loadout_id) const;
+        
+        // --------------- Inventory -------------
+        bool get_inventory(EntityID id, RF::ECS::InventoryComponent& out) const;
+        RF::ECS::InventoryComponent* get_inventory_mut(EntityID id);
         // ---------------- Status ----------------
         bool get_status_component(EntityID id, RF::ECS::StatusComponent& out) const;
         bool set_status_component(EntityID id, const RF::ECS::StatusComponent& sc);
-
+        bool get_combat_component(EntityID id, RF::ECS::CombatComponent& out) const;
+        RF::ECS::CombatComponent* get_combat_mut(EntityID id);
+        bool set_safezone(EntityID id, bool inSafezone);
         // ---------------- Registry escape hatch ----------------
         RF::ECS::Registry& ecs() { return registry_; }
         const RF::ECS::Registry& ecs() const { return registry_; }

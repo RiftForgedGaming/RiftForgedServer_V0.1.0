@@ -77,6 +77,18 @@ public:
         }
     }
 
+    // Optional "fast path" for high-frequency frames; still canonical API.
+    bool send_fast(ConnId conn, const std::vector<uint8_t>& bytes) {
+        if (!server_ || bytes.empty() || conn == 0) return false;
+        send_snapshot_to(conn, bytes);
+        return true;
+    }
+
+    bool broadcast_fast(const std::vector<uint8_t>& bytes) {
+        if (!server_ || bytes.empty()) return false;
+        send_snapshot_broadcast(bytes);
+        return true;
+    }
 
     bool init(uint16_t listen_port) {
         const char* bind_addrs[] = { "0.0.0.0" };

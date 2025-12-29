@@ -1,25 +1,45 @@
 ﻿// RiftHandler/include/common_types/common_types.hpp
 #pragma once
+
 #include <cstdint>
 #include <array>
+#include <type_traits>
+
+#include "include/RiftShared/Ids.hpp"
 
 namespace RiftHandler::Shared {
 
-    // ----------------- Canonical wire-friendly ids -----------------
-    using EntityId = std::uint64_t;
-    using UserId = std::uint64_t;
-    using CharId = std::uint64_t;
+    // ----------------- Canonical ids (must match RiftShared/Ids.hpp) -----------------
+    using RF::EntityID;
+    using RF::UserID;
 
-    using AbilityId = std::uint32_t; // stable id / registry id
-    using ItemDefId = std::uint32_t; // stable id / registry id
-    using StatusTag = std::uint32_t; // stable id / semantic tag
-    using AnimId = std::uint16_t; // animation registry id
+    // If CharID is not currently in RiftShared/Ids.hpp, add it there (patch below).
+    using RF::CharID;
+
+    using RF::AbilityID;
+
+    // Registry / semantic ids (wire-stable widths)
+    using ItemDefId = std::uint32_t;
+    using StatusTag = std::uint32_t;
+    using AnimId = std::uint16_t;
+
+    // ----------------- Drift guards -----------------
+    static_assert(sizeof(EntityID) == 4, "EntityId must remain 32-bit (wire + GPU friendliness).");
+    static_assert(std::is_trivially_copyable_v<EntityID>, "EntityId must be trivially copyable.");
+
+    static_assert(sizeof(UserID) == 8, "UserId must remain 64-bit.");
+    static_assert(sizeof(CharID) == 8, "CharId must remain 64-bit.");
+    static_assert(sizeof(AbilityID) == 4, "AbilityId must remain 32-bit.");
+
+    static_assert(sizeof(ItemDefId) == 4, "ItemDefId must remain 32-bit.");
+    static_assert(sizeof(StatusTag) == 4, "StatusTag must remain 32-bit.");
+    static_assert(sizeof(AnimId) == 2, "AnimId must remain 16-bit.");
 
     // ----------------- Small data blocks -----------------
     struct AnimState {
-        AnimId    current_anim_id{ 0 };
+        AnimId       current_anim_id{ 0 };
         std::uint16_t blend_state{ 0 };
-        float     blend_weight{ 0.0f };
+        float        blend_weight{ 0.0f };
     };
 
     enum class DamageType : std::uint8_t {
@@ -58,7 +78,7 @@ namespace RiftHandler::Shared {
     struct DamageInstance {
         std::int32_t amount{ 0 };
         DamageType   type{ DamageType::None };
-        std::uint8_t is_crit{ 0 }; // keep wire simple; pack as u8
+        std::uint8_t is_crit{ 0 };
     };
 
     struct StunInstance {
@@ -67,7 +87,7 @@ namespace RiftHandler::Shared {
     };
 
     struct BasicItemDescriptor {
-        ItemDefId item_definition_id{ 0 };
+        ItemDefId     item_definition_id{ 0 };
         std::uint32_t quantity{ 0 };
     };
 
@@ -82,12 +102,11 @@ namespace RiftHandler::Shared {
     };
 
     struct SenderInfo {
-        UserId   userId{ 0 };
-        CharId   charId{ 0 };
-        EntityId entityId{ 0 };
+        UserID   userId{ 0 };
+        CharID   charId{ 0 };
+        EntityID entityId{ 0 };
     };
 
-    // Optional: fixed-size GUID for session resume/login
     using SessionGuid16 = std::array<std::uint8_t, 16>;
 
 } // namespace RiftHandler::Shared

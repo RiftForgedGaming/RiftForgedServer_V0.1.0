@@ -1,3 +1,4 @@
+// File: include/RiftComponents/RiftComponents.hpp
 #pragma once
 #include <cstdint>
 #include <string>

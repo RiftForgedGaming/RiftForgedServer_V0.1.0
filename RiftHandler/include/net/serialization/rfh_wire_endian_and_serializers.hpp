@@ -10,11 +10,9 @@
 
 #include "include/RiftShared/Ids.hpp"
 #include "include/RiftShared/Math.hpp"
-
-#include "include/common_types/common_types.hpp" // Vec3, Quaternion
+#include "include/common_types/common_types.hpp"
 
 namespace RiftHandler::Wire {
-
 
     // -----------------------------
     // Endian helpers (declarations + small templates)
@@ -58,9 +56,10 @@ namespace RiftHandler::Wire {
             else {
                 static_assert(sizeof(T) == 1 || sizeof(T) == 2 || sizeof(T) == 4 || sizeof(T) == 8,
                     "detail::to_le unsupported integer size");
-                return v; // unreachable, keeps compilers quiet
+                return v; // unreachable; keeps compilers quiet
             }
         }
+
         template<class T> inline T from_le(T v) { return to_le(v); }
 
         // Implemented in the .cpp
@@ -68,7 +67,7 @@ namespace RiftHandler::Wire {
         float    f32_from_bits(uint32_t u);
         uint64_t f64_to_bits(double d);
         double   f64_from_bits(uint64_t u);
-    
+
         template<class T, class = void>
         struct has_member_pack : std::false_type {};
         template<class T>
@@ -90,7 +89,6 @@ namespace RiftHandler::Wire {
         template<class T>
         inline constexpr bool is_byte_like_v =
             std::is_same_v<T, uint8_t> || std::is_same_v<T, std::byte>;
-
 
     } // namespace detail
 
@@ -122,9 +120,28 @@ namespace RiftHandler::Wire {
     bool UnpackBoolLE(const uint8_t* data, size_t& off, size_t max, bool& b);
 
     // -----------------------------
-    // Enums - header-only (SFINAE restrict to enum types)
-    // -----------------------------
+// Strong-id overloads (ONLY for true strong types)
+// EntityID is a struct => safe distinct overload.
+// -----------------------------
+    static_assert(sizeof(RF::EntityID) == 4, "EntityID must remain 32-bit on-wire.");
+    static_assert(std::is_trivially_copyable_v<RF::EntityID>, "EntityID must be trivially copyable.");
 
+    inline void PackScalarLE(std::vector<uint8_t>& out, const RF::EntityID& eid) {
+        PackScalarLE(out, static_cast<std::uint32_t>(eid.v)); // 4 bytes on-wire
+    }
+
+    inline bool UnpackScalarLE(const uint8_t* data, size_t& off, size_t max, RF::EntityID& eid) {
+        std::uint32_t tmp = 0;
+        if (!UnpackScalarLE(data, off, max, tmp)) return false; // 4 bytes on-wire
+        eid.v = tmp;
+        return true;
+    }
+
+
+
+    // -----------------------------
+    // Enums - header-only
+    // -----------------------------
     template<class E>
     inline void PackEnumLE(std::vector<uint8_t>& out, E e) {
         static_assert(std::is_enum_v<E>, "PackEnumLE requires an enum type");
@@ -159,9 +176,13 @@ namespace RiftHandler::Wire {
     // -----------------------------
     void PackVec3LE(std::vector<uint8_t>& out, const RF::Vec3& v);
     bool UnpackVec3LE(const uint8_t* data, size_t& off, size_t max, RF::Vec3& v);
+
     void PackQuatLE(std::vector<uint8_t>& out, const RF::Quaternion& q);
     bool UnpackQuatLE(const uint8_t* data, size_t& off, size_t max, RF::Quaternion& q);
 
+    // -----------------------------
+    // PackAnyLE / UnpackAnyLE
+    // -----------------------------
     template<class T>
     inline void PackAnyLE(std::vector<uint8_t>& out, const T& v) {
         if constexpr (std::is_same_v<T, bool>) {
@@ -169,6 +190,15 @@ namespace RiftHandler::Wire {
         }
         else if constexpr (std::is_same_v<T, std::string>) {
             PackStringLE(out, v);
+        }
+        else if constexpr (std::is_same_v<T, RF::Vec3>) {
+            PackVec3LE(out, v);
+        }
+        else if constexpr (std::is_same_v<T, RF::Quaternion>) {
+            PackQuatLE(out, v);
+        }
+        else if constexpr (std::is_same_v<T, RF::EntityID>) {
+            PackScalarLE(out, v); // strong-id overload
         }
         else if constexpr (std::is_enum_v<T>) {
             PackEnumLE(out, v);
@@ -191,6 +221,15 @@ namespace RiftHandler::Wire {
         }
         else if constexpr (std::is_same_v<T, std::string>) {
             return UnpackStringLE(data, off, max, v);
+        }
+        else if constexpr (std::is_same_v<T, RF::Vec3>) {
+            return UnpackVec3LE(data, off, max, v);
+        }
+        else if constexpr (std::is_same_v<T, RF::Quaternion>) {
+            return UnpackQuatLE(data, off, max, v);
+        }
+        else if constexpr (std::is_same_v<T, RF::EntityID>) {
+            return UnpackScalarLE(data, off, max, v); // strong-id overload
         }
         else if constexpr (std::is_enum_v<T>) {
             return UnpackEnumLE(data, off, max, v);
@@ -252,6 +291,5 @@ namespace RiftHandler::Wire {
             return true;
         }
     }
-
 
 } // namespace RiftHandler::Wire

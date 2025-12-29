@@ -20,10 +20,9 @@ static inline uint32_t to_u32(uint32_t u) { return u; }
 static inline uint32_t to_u32(RF::EntityID e) { return e.v; }
 
 void MonsterAI::Attach(RF::EntityID id, const RiftAPI::Vec3& spawnPos,
-    const MonsterTuning& tun, RiftAPI::API* apiRef,
-    RFB::EventBus* busRef, uint16_t producer)
+    const MonsterTuning& tun, RiftAPI::API* apiRef)
 {
-    self = id; home = spawnPos; T = tun; api = apiRef; bus = busRef; producerId = producer;
+    self = id; home = spawnPos; T = tun; api = apiRef;
     state = MonsterState::Idle;
     lastStateChangeS = 0.f; lastResetS = -9999.f;
 }
@@ -53,18 +52,21 @@ void MonsterAI::OnTick(float dt, float nowS) {
 }
 
 void MonsterAI::setState(MonsterState s, float now) {
-    state = s; lastStateChangeS = now;
-    publish(EVT_MONSTER_STATE, MonsterStateEvt{ self, static_cast<uint8_t>(s) }, RFB::Stage::Gameplay);
+    state = s; 
+    lastStateChangeS = now;
+    // Removed publish()
 }
-
 bool MonsterAI::beyondLeash(const RiftAPI::Vec3& me) const { return lenXY(me, home) > T.leashRadius; }
 bool MonsterAI::inAggroRange(const RiftAPI::Vec3& me) const { return lenXY(me, home) <= T.aggroRadius; }
-bool MonsterAI::inAOI(const RiftAPI::Vec3& me) const { return lenXY(me, home) <= T.aoiRadius; }
+// Ensure inAOI is properly scoped to the class to fix C2039
+bool MonsterAI::inAOI(const RiftAPI::Vec3& me) const {
+    return lenXY(me, home) <= T.aoiRadius;
+}
 
 // If your API grows an LOS hook later, swap this to call it.
 bool MonsterAI::hasLOS(const RiftAPI::Vec3& a, const RiftAPI::Vec3& b) const {
-    (void)a; (void)b;
-    return true;
+    if (!api) return true;
+    return api->los(a, b);
 }
 
 void MonsterAI::tryAcquire(float now) {
@@ -93,7 +95,6 @@ void MonsterAI::tryAcquire(float now) {
     }
     if (pick.v) {
         target = pick;
-        publish(EVT_MONSTER_AGGRO, MonsterAggroEvt{ self, pick }, RFB::Stage::Gameplay);
         setState(MonsterState::Combat, now);
         lastSeenTargetS = now; lastSeenLOS_S = now;
     }
@@ -120,7 +121,6 @@ void MonsterAI::tickCombat(float now, float dt) {
         (now - lastSeenLOS_S) > T.losGraceS ||
         (now - lastSeenTargetS) > T.lostTargetTimeoutS)
     {
-        publish(EVT_MONSTER_LEASH, MonsterLeashEvt{ self, target, home }, RFB::Stage::Gameplay);
         setState(MonsterState::Returning, now);
         return;
     }
@@ -138,7 +138,6 @@ void MonsterAI::tickCombat(float now, float dt) {
         }
         else {
             api->setDesiredVelocity(self, RiftAPI::Vec3{ 0,0,0 });
-            publish(EVT_MONSTER_ATTACK_INT, MonsterAttackIntentEvt{ self, target }, RFB::Stage::Gameplay);
         }
     }
     else {
@@ -148,7 +147,6 @@ void MonsterAI::tickCombat(float now, float dt) {
         }
         else {
             api->setDesiredVelocity(self, RiftAPI::Vec3{ 0,0,0 });
-            publish(EVT_MONSTER_ATTACK_INT, MonsterAttackIntentEvt{ self, target }, RFB::Stage::Gameplay);
         }
     }
     api->faceYaw(self, std::atan2(-(tp.x - me.x), (tp.y - me.y)));

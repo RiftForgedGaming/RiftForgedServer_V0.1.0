@@ -30,9 +30,6 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="include\RiftECS\RiftComponents\ComponentManager.hpp">
-      <Filter>include\RiftECS\RiftComponents</Filter>
-    </ClInclude>
     <ClInclude Include="include\RiftECS\RiftEntity\EntityManager.hpp">
       <Filter>include\RiftECS\RiftEntity</Filter>
     </ClInclude>
@@ -41,6 +38,9 @@
     </ClInclude>
     <ClInclude Include="include\RiftECS\RiftRegistry\Registry.hpp">
       <Filter>include\RiftECS\registry</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftECS\RiftComponents\ComponentManager.hpp">
+      <Filter>include\RiftECS\RiftComponents</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

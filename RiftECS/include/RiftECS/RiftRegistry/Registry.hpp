@@ -101,10 +101,13 @@ namespace RF::ECS {
         ComponentManager<ModifierComponent> modifiers_;
         ComponentManager<MovementComponent> movement_;
         ComponentManager<AnimationComponent> animation_;
+        ComponentManager<AbilityLoadoutComponent> abilityLoadouts_;
 
         ComponentManager<ProgressionComponent> progression_;
         ComponentManager<PlayerComponent> players_;
         ComponentManager<AscensionComponent> ascension_;
+        ComponentManager<InventoryComponent> inventories_;
+        ComponentManager<CombatComponent> combatants_;
 
         ComponentManager<ProjectileBallisticComponent> projBallistic_;
         ComponentManager<ProjectileHitscanComponent>   projHitscan_;
@@ -141,6 +144,7 @@ namespace RF::ECS {
         RF_ECS_STORE_SPEC(PhysicsHandleComponent, physHandles_)
         RF_ECS_STORE_SPEC(PhysicsBodyComponent, physBodies_)
         RF_ECS_STORE_SPEC(ColliderComponent, colliders_)
+        RF_ECS_STORE_SPEC(CombatComponent, combatants_)
 
         RF_ECS_STORE_SPEC(StatsComponent, stats_)
 
@@ -167,7 +171,8 @@ namespace RF::ECS {
 
         RF_ECS_STORE_SPEC(ReplicationComponent, replication_)
         RF_ECS_STORE_SPEC(DirtyComponent, dirty_)
-
+        RF_ECS_STORE_SPEC(InventoryComponent, inventories_)
+        RF_ECS_STORE_SPEC(AbilityLoadoutComponent, abilityLoadouts_)
 #undef RF_ECS_STORE_SPEC
 
 } // namespace RF::ECS

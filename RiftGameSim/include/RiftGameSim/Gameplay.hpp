@@ -1,4 +1,3 @@
-// RiftGameSim/include/RiftGameSim/Gameplay.hpp
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -6,17 +5,20 @@
 #include <variant>
 #include <vector>
 
+#include "include/RiftGameSim/Events.hpp"
 #include "include/RiftShared/Ids.hpp"
 #include "include/RiftShared/Math.hpp"
-
+#include "include/RiftShared/Entity.hpp" // Crucial for RF::Progression
 #include "include/RiftAbilitiesGate/Hooks.hpp"
 #include "include/RiftAbilitiesGate/AbilityExec.hpp"
 #include "include/RiftAbilitiesGate/NativeRegistry.hpp"
-
 #include "include/RiftShared/Abilities/AbilityDef.hpp"
 #include "include/RiftShared/Abilities/AbilityTypes.hpp"
-
 #include "include/RiftBag/RiftBag.hpp"
+#include "include/RiftState/RiftState.hpp" // Full definition needed for inline functions
+
+// FORWARD DECLARATION: Fixes "RF has no member RiftState"
+namespace RF { class RiftState; }
 
 namespace RF::GameSim {
 
@@ -28,7 +30,6 @@ namespace RF::GameSim {
     using Hooks = RiftAbilities::Hooks;
     using Ability = RiftAbilities::AbilityDef;
 
-    // ---------------- intents ----------------
     struct UseAbilityIntent {
         EntityID caster{};
         AbilityID ability{ 0 };
@@ -39,40 +40,10 @@ namespace RF::GameSim {
 
     using Intent = std::variant<UseAbilityIntent>;
 
-    // ---------------- events ----------------
-    enum class DenyReason : std::uint8_t {
-        Unknown = 0,
-        InvalidCaster,
-        NoSuchAbility,
-        NoVariantForWeapon,
-        OnCooldown,
-        InsufficientWill,
-        BlockedByStatus,
-        RuntimeFailed
-    };
-
-    struct AbilityDeniedEvent {
-        EntityID caster{};
-        AbilityID ability{ 0 };
-        DenyReason reason{ DenyReason::Unknown };
-        float cooldown_remaining_s{ 0.0f };
-        float will_missing{ 0.0f };
-    };
-
-    struct AbilityAcceptedEvent {
-        EntityID caster{};
-        AbilityID ability{ 0 };
-    };
-
-    using Event = std::variant<AbilityDeniedEvent, AbilityAcceptedEvent>;
-
-    // ---------------- content/config ----------------
     struct GameplayContent {
         using FindAbilityFn = const Ability* (*)(const void* user, AbilityID id);
-
         const void* abilities_user{ nullptr };
         FindAbilityFn find_ability{ nullptr };
-
         const RiftAbilities::StatusResolver* statuses{ nullptr };
         const RiftAbilitiesRuntime::NativeRegistry* natives{ nullptr };
     };
@@ -87,8 +58,9 @@ namespace RF::GameSim {
         using Content = GameplayContent;
         using Config = GameplayConfig;
 
-        Gameplay(Content content, const Hooks& hooks, Config cfg = {}, const RiftBag::Bag* bag = nullptr)
-            : content_(content), hooks_(&hooks), cfg_(cfg), bag_(bag) {
+        // Note: Added RF::RiftState& here so it's available to the handlers
+        Gameplay(RF::RiftState& state, Content content, const Hooks& hooks, Config cfg = {}, const RiftBag::Bag* bag = nullptr)
+            : state_(state), content_(content), hooks_(&hooks), cfg_(cfg), bag_(bag) {
         }
 
         void enqueue(const Intent& in) { intents_.push_back(in); }
@@ -103,36 +75,29 @@ namespace RF::GameSim {
     private:
         bool handle_use_ability(const UseAbilityIntent& in, Tick now);
 
-        bool is_valid_caster(EntityID caster) {
-            (void)caster;
-            return true;
-        }
+        // Fix: Removed 'Gameplay::' prefix inside member declaration
+        bool is_valid_caster(EntityID caster, AbilityID abilityId);
 
-        static const RiftAbilities::VariantDef* pick_variant_(const Ability& A, const std::string& weaponClass)
-        {
+        static const RiftAbilities::VariantDef* pick_variant_(const Ability& A, const std::string& weaponClass) {
             auto it = A.variants.find(weaponClass);
             if (it != A.variants.end()) return &it->second;
-
             it = A.variants.find("All");
             if (it != A.variants.end()) return &it->second;
-
             return nullptr;
         }
 
-        static const RiftAbilities::StatusResolver& null_resolver_()
-        {
-            static RiftAbilities::StatusResolver r =
-                [](const std::string&) -> std::optional<RiftAbilities::StatusInfo> { return std::nullopt; };
+        static const RiftAbilities::StatusResolver& null_resolver_() {
+            static RiftAbilities::StatusResolver r = [](const std::string&) -> std::optional<RiftAbilities::StatusInfo> { return std::nullopt; };
             return r;
         }
 
-        static const RiftAbilitiesRuntime::NativeRegistry& empty_registry_()
-        {
+        static const RiftAbilitiesRuntime::NativeRegistry& empty_registry_() {
             static RiftAbilitiesRuntime::NativeRegistry reg{};
             return reg;
         }
 
     private:
+        RF::RiftState& state_; // Reference to state for gating
         Content content_{};
         const Hooks* hooks_{ nullptr };
         Config cfg_{};
@@ -142,20 +107,41 @@ namespace RF::GameSim {
         std::vector<Event>  events_;
     };
 
-    inline bool Gameplay::handle_use_ability(const UseAbilityIntent& in, Tick now)
-    {
+} // namespace RF::GameSim
+
+// -----------------------------------------------------------------------------
+// IMPLEMENTATIONS (must be included after the class definition)
+// -----------------------------------------------------------------------------
+
+namespace RF::GameSim {
+
+    inline bool Gameplay::is_valid_caster(EntityID caster, AbilityID abilityId) {
+        // 1. Get Progression from State
+        RF::Progression pr{};
+        if (!state_.get_progression(caster, pr)) return false;
+
+        // 2. Get Ascension Data
+        RF::ECS::AscensionComponent asc{};
+        if (!state_.get_ascension(caster, asc)) return false;
+
+        // 3. Logic Gate
+        (void)abilityId;
+        return true;
+    }
+
+    inline bool Gameplay::handle_use_ability(const UseAbilityIntent& in, Tick now) {
         if (!hooks_) {
             events_.push_back(AbilityDeniedEvent{ in.caster, in.ability, DenyReason::RuntimeFailed });
             return false;
         }
 
-        if (!is_valid_caster(in.caster)) {
+        // Pass arguments to match signature
+        if (!is_valid_caster(in.caster, in.ability)) {
             events_.push_back(AbilityDeniedEvent{ in.caster, in.ability, DenyReason::InvalidCaster });
             return false;
         }
 
-        const Ability* def =
-            (content_.find_ability && content_.abilities_user)
+        const Ability* def = (content_.find_ability && content_.abilities_user)
             ? content_.find_ability(content_.abilities_user, in.ability)
             : nullptr;
 
@@ -177,20 +163,10 @@ namespace RF::GameSim {
         ctx.aimDir = in.aimDir;
         ctx.weaponClass = in.weaponClass;
 
-        const RiftAbilities::StatusResolver& SR =
-            content_.statuses ? *content_.statuses : null_resolver_();
+        const RiftAbilities::StatusResolver& SR = content_.statuses ? *content_.statuses : null_resolver_();
+        const RiftAbilitiesRuntime::NativeRegistry& reg = content_.natives ? *content_.natives : empty_registry_();
 
-        const RiftAbilitiesRuntime::NativeRegistry& reg =
-            content_.natives ? *content_.natives : empty_registry_();
-
-        const bool ok = RiftAbilitiesRuntime::ExecuteAbility(
-            *def,
-            ctx,
-            *hooks_,
-            SR,
-            reg,
-            nullptr
-        );
+        const bool ok = RiftAbilitiesRuntime::ExecuteAbility(*def, ctx, *hooks_, SR, reg, nullptr);
 
         if (ok) {
             events_.push_back(AbilityAcceptedEvent{ in.caster, in.ability });
@@ -201,8 +177,7 @@ namespace RF::GameSim {
         return false;
     }
 
-    inline void Gameplay::tick(Tick now)
-    {
+    inline void Gameplay::tick(Tick now) {
         for (const auto& it : intents_) {
             if (std::holds_alternative<UseAbilityIntent>(it)) {
                 handle_use_ability(std::get<UseAbilityIntent>(it), now);

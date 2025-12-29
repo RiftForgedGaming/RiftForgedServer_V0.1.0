@@ -21,8 +21,6 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftSnapshot", "RiftSnapsho
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftSyncServer", "RiftSyncServer\RiftSyncServer.vcxproj", "{E28FB578-A0C7-4150-A4F8-05BFE4F2CD5B}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftPhys", "RiftPhys\RiftPhys.vcxproj", "{AAD5DF4C-896F-4526-9AEF-26B39FCEBF45}"
-EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftForgedServer", "RiftForgedServer\RiftForgedServer.vcxproj", "{F061AA24-6B53-4D6F-8023-B4A08ADFD6E3}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftGameplay", "RiftGameplay\RiftGameplay.vcxproj", "{DAFBAE41-6B3C-4968-8B4B-E0F7DF5C8097}"
@@ -60,10 +58,6 @@ EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftRenderBench", "RiftRenderBench\RiftRenderBench.vcxproj", "{F1CD30AB-990E-4FDD-8C90-8691AA0E56C6}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftUtilities", "RiftUtilities\RiftUtilities.vcxproj", "{9A6593A8-805F-439A-B09A-E7E68EA6B2E8}"
-EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftShard", "RiftShard\RiftShard.vcxproj", "{34AB271E-159B-4278-9CBC-4E9B7469DD37}"
-EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftTerrain", "RiftTerrain\RiftTerrain.vcxproj", "{65688FB8-B88C-499E-9D6B-716D5BEAC3F8}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftCam", "RiftCam\RiftCam.vcxproj", "{880C4C5C-FEEC-42F0-8BCF-DDA2D65AF6BF}"
 EndProject
@@ -121,8 +115,6 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftShard_Test", "RiftShard
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftAbilitiesTest", "RiftAbilitiesTest\RiftAbilitiesTest.vcxproj", "{559226B0-1A8E-4EA0-B65E-F9219ABE4FF6}"
 EndProject
-Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftCalcs", "RiftCalcs\RiftCalcs.vcxproj", "{B22A3324-0E5C-4E8E-85E6-39C680DB63C3}"
-EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftAccounts", "RiftAccounts\RiftAccounts.vcxproj", "{E38598E9-2D82-4DD7-B425-43027E86A392}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftAscensionBench", "RiftAscensionBench\RiftAscensionBench.vcxproj", "{096EB5B4-17A6-43F5-9675-046F9A5BA198}"
@@ -164,6 +156,10 @@ EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftTypes", "RiftTypes\RiftTypes.vcxproj", "{656D210A-269A-4CC5-A226-6A684C52E603}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftForged_Alpha", "RiftForged_Alpha\RiftForged_Alpha.vcxproj", "{B0713AE9-DE61-418E-81D7-E6D1CAC10BC5}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftCombat", "RiftCombat\RiftCombat.vcxproj", "{ED3D92C2-DE18-4379-A874-2C4BB120DF05}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RiftSnapshot_Tests", "RiftSnapshot_Tests\RiftSnapshot_Tests.vcxproj", "{2967F159-919B-4EC4-94CC-C1413499333D}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -245,14 +241,6 @@ Global
 		{E28FB578-A0C7-4150-A4F8-05BFE4F2CD5B}.Release|x64.Build.0 = Release|x64
 		{E28FB578-A0C7-4150-A4F8-05BFE4F2CD5B}.Release|x86.ActiveCfg = Release|Win32
 		{E28FB578-A0C7-4150-A4F8-05BFE4F2CD5B}.Release|x86.Build.0 = Release|Win32
-		{AAD5DF4C-896F-4526-9AEF-26B39FCEBF45}.Debug|x64.ActiveCfg = Debug|x64
-		{AAD5DF4C-896F-4526-9AEF-26B39FCEBF45}.Debug|x64.Build.0 = Debug|x64
-		{AAD5DF4C-896F-4526-9AEF-26B39FCEBF45}.Debug|x86.ActiveCfg = Debug|Win32
-		{AAD5DF4C-896F-4526-9AEF-26B39FCEBF45}.Debug|x86.Build.0 = Debug|Win32
-		{AAD5DF4C-896F-4526-9AEF-26B39FCEBF45}.Release|x64.ActiveCfg = Release|x64
-		{AAD5DF4C-896F-4526-9AEF-26B39FCEBF45}.Release|x64.Build.0 = Release|x64
-		{AAD5DF4C-896F-4526-9AEF-26B39FCEBF45}.Release|x86.ActiveCfg = Release|Win32
-		{AAD5DF4C-896F-4526-9AEF-26B39FCEBF45}.Release|x86.Build.0 = Release|Win32
 		{F061AA24-6B53-4D6F-8023-B4A08ADFD6E3}.Debug|x64.ActiveCfg = Debug|x64
 		{F061AA24-6B53-4D6F-8023-B4A08ADFD6E3}.Debug|x64.Build.0 = Debug|x64
 		{F061AA24-6B53-4D6F-8023-B4A08ADFD6E3}.Debug|x86.ActiveCfg = Debug|Win32
@@ -405,22 +393,6 @@ Global
 		{9A6593A8-805F-439A-B09A-E7E68EA6B2E8}.Release|x64.Build.0 = Release|x64
 		{9A6593A8-805F-439A-B09A-E7E68EA6B2E8}.Release|x86.ActiveCfg = Release|Win32
 		{9A6593A8-805F-439A-B09A-E7E68EA6B2E8}.Release|x86.Build.0 = Release|Win32
-		{34AB271E-159B-4278-9CBC-4E9B7469DD37}.Debug|x64.ActiveCfg = Debug|x64
-		{34AB271E-159B-4278-9CBC-4E9B7469DD37}.Debug|x64.Build.0 = Debug|x64
-		{34AB271E-159B-4278-9CBC-4E9B7469DD37}.Debug|x86.ActiveCfg = Debug|Win32
-		{34AB271E-159B-4278-9CBC-4E9B7469DD37}.Debug|x86.Build.0 = Debug|Win32
-		{34AB271E-159B-4278-9CBC-4E9B7469DD37}.Release|x64.ActiveCfg = Release|x64
-		{34AB271E-159B-4278-9CBC-4E9B7469DD37}.Release|x64.Build.0 = Release|x64
-		{34AB271E-159B-4278-9CBC-4E9B7469DD37}.Release|x86.ActiveCfg = Release|Win32
-		{34AB271E-159B-4278-9CBC-4E9B7469DD37}.Release|x86.Build.0 = Release|Win32
-		{65688FB8-B88C-499E-9D6B-716D5BEAC3F8}.Debug|x64.ActiveCfg = Debug|x64
-		{65688FB8-B88C-499E-9D6B-716D5BEAC3F8}.Debug|x64.Build.0 = Debug|x64
-		{65688FB8-B88C-499E-9D6B-716D5BEAC3F8}.Debug|x86.ActiveCfg = Debug|Win32
-		{65688FB8-B88C-499E-9D6B-716D5BEAC3F8}.Debug|x86.Build.0 = Debug|Win32
-		{65688FB8-B88C-499E-9D6B-716D5BEAC3F8}.Release|x64.ActiveCfg = Release|x64
-		{65688FB8-B88C-499E-9D6B-716D5BEAC3F8}.Release|x64.Build.0 = Release|x64
-		{65688FB8-B88C-499E-9D6B-716D5BEAC3F8}.Release|x86.ActiveCfg = Release|Win32
-		{65688FB8-B88C-499E-9D6B-716D5BEAC3F8}.Release|x86.Build.0 = Release|Win32
 		{880C4C5C-FEEC-42F0-8BCF-DDA2D65AF6BF}.Debug|x64.ActiveCfg = Debug|x64
 		{880C4C5C-FEEC-42F0-8BCF-DDA2D65AF6BF}.Debug|x64.Build.0 = Debug|x64
 		{880C4C5C-FEEC-42F0-8BCF-DDA2D65AF6BF}.Debug|x86.ActiveCfg = Debug|Win32
@@ -645,14 +617,6 @@ Global
 		{559226B0-1A8E-4EA0-B65E-F9219ABE4FF6}.Release|x64.Build.0 = Release|x64
 		{559226B0-1A8E-4EA0-B65E-F9219ABE4FF6}.Release|x86.ActiveCfg = Release|Win32
 		{559226B0-1A8E-4EA0-B65E-F9219ABE4FF6}.Release|x86.Build.0 = Release|Win32
-		{B22A3324-0E5C-4E8E-85E6-39C680DB63C3}.Debug|x64.ActiveCfg = Debug|x64
-		{B22A3324-0E5C-4E8E-85E6-39C680DB63C3}.Debug|x64.Build.0 = Debug|x64
-		{B22A3324-0E5C-4E8E-85E6-39C680DB63C3}.Debug|x86.ActiveCfg = Debug|Win32
-		{B22A3324-0E5C-4E8E-85E6-39C680DB63C3}.Debug|x86.Build.0 = Debug|Win32
-		{B22A3324-0E5C-4E8E-85E6-39C680DB63C3}.Release|x64.ActiveCfg = Release|x64
-		{B22A3324-0E5C-4E8E-85E6-39C680DB63C3}.Release|x64.Build.0 = Release|x64
-		{B22A3324-0E5C-4E8E-85E6-39C680DB63C3}.Release|x86.ActiveCfg = Release|Win32
-		{B22A3324-0E5C-4E8E-85E6-39C680DB63C3}.Release|x86.Build.0 = Release|Win32
 		{E38598E9-2D82-4DD7-B425-43027E86A392}.Debug|x64.ActiveCfg = Debug|x64
 		{E38598E9-2D82-4DD7-B425-43027E86A392}.Debug|x64.Build.0 = Debug|x64
 		{E38598E9-2D82-4DD7-B425-43027E86A392}.Debug|x86.ActiveCfg = Debug|Win32
@@ -821,6 +785,22 @@ Global
 		{B0713AE9-DE61-418E-81D7-E6D1CAC10BC5}.Release|x64.Build.0 = Release|x64
 		{B0713AE9-DE61-418E-81D7-E6D1CAC10BC5}.Release|x86.ActiveCfg = Release|Win32
 		{B0713AE9-DE61-418E-81D7-E6D1CAC10BC5}.Release|x86.Build.0 = Release|Win32
+		{ED3D92C2-DE18-4379-A874-2C4BB120DF05}.Debug|x64.ActiveCfg = Debug|x64
+		{ED3D92C2-DE18-4379-A874-2C4BB120DF05}.Debug|x64.Build.0 = Debug|x64
+		{ED3D92C2-DE18-4379-A874-2C4BB120DF05}.Debug|x86.ActiveCfg = Debug|Win32
+		{ED3D92C2-DE18-4379-A874-2C4BB120DF05}.Debug|x86.Build.0 = Debug|Win32
+		{ED3D92C2-DE18-4379-A874-2C4BB120DF05}.Release|x64.ActiveCfg = Release|x64
+		{ED3D92C2-DE18-4379-A874-2C4BB120DF05}.Release|x64.Build.0 = Release|x64
+		{ED3D92C2-DE18-4379-A874-2C4BB120DF05}.Release|x86.ActiveCfg = Release|Win32
+		{ED3D92C2-DE18-4379-A874-2C4BB120DF05}.Release|x86.Build.0 = Release|Win32
+		{2967F159-919B-4EC4-94CC-C1413499333D}.Debug|x64.ActiveCfg = Debug|x64
+		{2967F159-919B-4EC4-94CC-C1413499333D}.Debug|x64.Build.0 = Debug|x64
+		{2967F159-919B-4EC4-94CC-C1413499333D}.Debug|x86.ActiveCfg = Debug|Win32
+		{2967F159-919B-4EC4-94CC-C1413499333D}.Debug|x86.Build.0 = Debug|Win32
+		{2967F159-919B-4EC4-94CC-C1413499333D}.Release|x64.ActiveCfg = Release|x64
+		{2967F159-919B-4EC4-94CC-C1413499333D}.Release|x64.Build.0 = Release|x64
+		{2967F159-919B-4EC4-94CC-C1413499333D}.Release|x86.ActiveCfg = Release|Win32
+		{2967F159-919B-4EC4-94CC-C1413499333D}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -1,4 +1,4 @@
-﻿// RiftRenderBench_dx11.cpp — RR + OZZ (Skinned, GPU, Column-Major) using rr::RendererDX11
+﻿// RiftRenderBench_dx11.cpp — RR + OZZ + WorldPass (Skybox/Terrain) (DX11, Column-Major)
 // Hotkeys: Space play/pause, +/- speed
 //          H free/orbit, K anchor (bounds only for now), R reset look, F FOV, Esc quit
 
@@ -36,6 +36,7 @@
 #include "include/RiftRenderer/rr_types.hpp"
 #include "include/RiftRenderer/rr_gltf.hpp"
 #include "include/RiftRenderer/rr_dx11.hpp"
+#include "include/RiftRenderer/rr_world.hpp"
 
 using namespace RMath;
 namespace fs = std::filesystem;
@@ -48,7 +49,7 @@ struct Cam {
     RVec3 target{ 0, 1.0f, 0 };
     RVec3 anchorCached{ 0, 1, 0 };
 
-    int   anchorMode = 0;   // 0 = bounds (others currently treated same)
+    int   anchorMode = 0;
 
     float yaw = 3.14159265359f;
     float pitch = -0.10f;
@@ -74,8 +75,17 @@ static inline bool kd(int vk) { return g_key[vk] != 0; }
 static int g_winW = 1280;
 static int g_winH = 720;
 
-// renderer handle for WM_SIZE
+// renderer/world handles for WM_SIZE
 static rr::RendererDX11* g_renderer = nullptr;
+static rr::WorldPassDX11* g_world = nullptr;
+
+// ---- Model assets (added block) ----
+static rr::RendererDX11* g_rrPtr = nullptr;
+static bool              g_modelReady = false;
+static rr::TexSet        g_modelTex{};
+static rr::MaterialCPU   g_modelMat{};
+static RVec3             g_modelBoundsC{ 0, 1, 0 };
+static float             g_modelBoundsR = 2.0f;
 
 // ---------- FP determinism ----------
 
@@ -113,7 +123,6 @@ static void ensure_console() {
 
 static inline float Deg2Rad(float d) { return d * 3.14159265358979323846f / 180.0f; }
 
-// simple bounds from GLB positions
 static std::pair<RVec3, float> compute_bounds(const rr::GLTFScene& rig) {
     const uint32_t stride = rig.mesh.stride;
     if (stride < 12 || rig.mesh.vertices.empty()) {
@@ -140,6 +149,7 @@ static std::pair<RVec3, float> compute_bounds(const rr::GLTFScene& rig) {
         (mn[1] + mx[1]) * 0.5f,
         (mn[2] + mx[2]) * 0.5f
     };
+
     float rx = mx[0] - mn[0];
     float ry = mx[1] - mn[1];
     float rz = mx[2] - mn[2];
@@ -157,10 +167,39 @@ static float FitOrbitDistForSphere(float radius, float fovY_deg, float aspect, f
     return margin * std::max(needX, needY);
 }
 
-static const std::array<float, 16> kI4{ 1,0,0,0,
-                                        0,1,0,0,
-                                        0,0,1,0,
-                                        0,0,0,1 };
+static const std::array<float, 16> kI4{
+    1,0,0,0,
+    0,1,0,0,
+    0,0,1,0,
+    0,0,0,1
+};
+
+// ---- Added helper block (standalone, not used by existing flow) ----
+static std::pair<RVec3, float> ComputeGLTFBounds(const rr::GLTFScene& rig) {
+    return compute_bounds(rig);
+}
+
+static void InitModelAssets_Bench(rr::RendererDX11& renderer,
+    const rr::MaterialCPU& mat,
+    const rr::TexSet& tex,
+    const RVec3& C, float R) {
+    g_rrPtr = &renderer;
+    g_modelMat = mat;
+    g_modelTex = tex;
+    g_modelBoundsC = C;
+    g_modelBoundsR = R;
+    g_modelReady = true;
+}
+
+static void PerFrameModelDraw_Bench(rr::RendererDX11& r,
+    const std::array<float, 16>& VPcm,
+    const std::array<float, 16>& worldCM,
+    bool identityGm) {
+    if (!g_modelReady) return;
+    r.setViewProjCM(VPcm.data());
+    // r.tickAnimation(1.0f/60.0f); // the main loop already advances animation
+    r.drawSkinnedAtWorld(worldCM, g_modelMat, g_modelTex, identityGm);
+}
 
 // ---------- camera ----------
 
@@ -188,8 +227,6 @@ static RMat4 BuildViewFromCamera(const Cam& cam) {
 }
 
 static void UpdateCamera(float dt, const RVec3& boundsCenter) {
-    using namespace RMath;
-
     RVec3 anchor = boundsCenter;
     g_cam.anchorCached = anchor;
     g_cam.target = anchor;
@@ -198,6 +235,7 @@ static void UpdateCamera(float dt, const RVec3& boundsCenter) {
         float speed = g_cam.moveSpeed *
             (kd(VK_SHIFT) ? 2.f : 1.f) *
             (kd(VK_CONTROL) ? 0.5f : 1.f);
+
         const float cy = std::cos(g_cam.yaw), sy = std::sin(g_cam.yaw);
         const float cp = std::cos(g_cam.pitch), sp = std::sin(g_cam.pitch);
         RVec3 fwd{ sy * cp, sp, -cy * cp };
@@ -249,10 +287,12 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
                 SetFocus(h);
             }
             return 0;
+
         case WM_CLOSE:
         case WM_DESTROY:
             PostQuitMessage(0);
             return 0;
+
         case WM_ERASEBKGND:
             return 1;
 
@@ -288,8 +328,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
                 };
             }
             else {
-                g_cam.orbitDist =
-                    std::max(0.05f, g_cam.orbitDist * std::pow(0.9f, steps));
+                g_cam.orbitDist = std::max(0.05f, g_cam.orbitDist * std::pow(0.9f, steps));
             }
             return 0;
         }
@@ -317,17 +356,11 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
             if (g_cam.mouseLook) {
                 if (orbiting) {
                     g_cam.orbitAz += dxm * sensX;
-                    g_cam.orbitEl = std::clamp(
-                        g_cam.orbitEl - dym * sensY,
-                        -1.553f, +1.553f
-                    );
+                    g_cam.orbitEl = std::clamp(g_cam.orbitEl - dym * sensY, -1.553f, +1.553f);
                 }
                 else {
                     g_cam.yaw += dxm * sensX;
-                    g_cam.pitch = std::clamp(
-                        g_cam.pitch - dym * sensY,
-                        -1.553f, +1.553f
-                    );
+                    g_cam.pitch = std::clamp(g_cam.pitch - dym * sensY, -1.553f, +1.553f);
                 }
             }
             else if (g_cam.mmbPan) {
@@ -341,18 +374,10 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
                     -(right.z * dxm + up.z * dym) * scale
                 };
                 if (g_cam.free) {
-                    g_cam.pos = {
-                        g_cam.pos.x + delta.x,
-                        g_cam.pos.y + delta.y,
-                        g_cam.pos.z + delta.z
-                    };
+                    g_cam.pos = { g_cam.pos.x + delta.x, g_cam.pos.y + delta.y, g_cam.pos.z + delta.z };
                 }
                 else {
-                    g_cam.target = {
-                        g_cam.target.x + delta.x,
-                        g_cam.target.y + delta.y,
-                        g_cam.target.z + delta.z
-                    };
+                    g_cam.target = { g_cam.target.x + delta.x, g_cam.target.y + delta.y, g_cam.target.z + delta.z };
                 }
             }
             return 0;
@@ -361,6 +386,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
         case WM_KEYDOWN: {
             const UINT vk = (UINT)w & 0xFF;
             g_key[vk] = 1;
+
             const bool first = ((l & 0x40000000) == 0);
             if (vk == VK_MENU) g_cam.altOrbit = true;
 
@@ -372,7 +398,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
                 if (first) g_cam.free = !g_cam.free;
                 break;
             case 'K':
-                if (first) g_cam.anchorMode = (g_cam.anchorMode + 1) % 1; // bounds only
+                if (first) g_cam.anchorMode = (g_cam.anchorMode + 1) % 1;
                 break;
             case 'R':
                 if (first) {
@@ -383,10 +409,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
             case 'F':
                 if (first) {
                     bool dec = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-                    g_cam.fovDeg = std::clamp(
-                        g_cam.fovDeg + (dec ? -5.f : 5.f),
-                        30.f, 100.f
-                    );
+                    g_cam.fovDeg = std::clamp(g_cam.fovDeg + (dec ? -5.f : 5.f), 30.f, 100.f);
                 }
                 break;
             }
@@ -397,26 +420,31 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
             if (((UINT)w & 0xFF) == VK_MENU) g_cam.altOrbit = false;
             return 0;
 
-        case WM_SIZE:
+        case WM_SIZE: {
             g_winW = LOWORD(l);
             g_winH = HIWORD(l);
-            if (g_renderer) {
-                int wpx = std::max(1, g_winW);
-                int hpx = std::max(1, g_winH);
-                g_renderer->resize(wpx, hpx);
-            }
+
+            const int wpx = std::max(1, g_winW);
+            const int hpx = std::max(1, g_winH);
+
+            if (g_renderer) g_renderer->resize(wpx, hpx);
+            if (g_world)    g_world->resize(wpx, hpx);
             return 0;
         }
+        }
+
         return DefWindowProc(h, m, w, l);
         };
 
     RegisterClass(&wc);
+
     DWORD ws = WS_OVERLAPPEDWINDOW;
     RECT r{ 0,0,W0,H0 };
     AdjustWindowRect(&r, ws, FALSE);
+
     HWND hwnd = CreateWindow(
         wc.lpszClassName,
-        L"RiftRenderer — OZZ Skinned (DX11, CM, rr::RendererDX11)",
+        L"RiftRenderer — OZZ Skinned + World (DX11, CM)",
         ws | WS_VISIBLE,
         CW_USEDEFAULT, CW_USEDEFAULT,
         r.right - r.left, r.bottom - r.top,
@@ -430,14 +458,34 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     g_renderer = &renderer;
 
     rr::InitDX11 initDX{};
-    initDX.nativeWindow = hwnd;   // HWND is passed as opaque void*
+    initDX.hwnd = hwnd;
     initDX.width = W0;
     initDX.height = H0;
-    initDX.vsync = true;          // optional; matches endFrame Present(vsync)
+
     if (!renderer.init(initDX)) {
         MessageBox(hwnd, L"RendererDX11 init failed", L"DX11", MB_ICONERROR);
+        g_renderer = nullptr;
         return 2;
     }
+
+    rr::WorldPassDX11 world;
+    g_world = &world;
+
+    rr::DxHandles dx{};
+    if (!renderer.getDxHandles(dx) || !dx.dev || !dx.ctx) {
+        MessageBox(hwnd, L"renderer.getDxHandles failed", L"DX11", MB_ICONERROR);
+        g_world = nullptr;
+        g_renderer = nullptr;
+        return 2;
+    }
+
+    if (!world.init(dx.dev, dx.ctx)) {
+        MessageBox(hwnd, L"WorldPassDX11 init failed", L"DX11", MB_ICONERROR);
+        g_world = nullptr;
+        g_renderer = nullptr;
+        return 2;
+    }
+    world.resize(W0, H0);
 
     std::wstring exeRoot = GetExeDirW();
     const std::wstring relSkeleton = L"Animations\\AnimationLibrary_Godot_Standard\\skeleton.ozz";
@@ -448,32 +496,33 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     wprintf(L"[paths] mesh=%ls\n", meshW.c_str());
     wprintf(L"[paths] skeleton=%ls\n", absSkeleton.c_str());
 
-    // load GLB twice: once for renderer, once local for bounds
     fs::path meshPath(meshW);
-
     if (!renderer.loadGLB(meshPath)) {
         MessageBox(hwnd, L"renderer.loadGLB failed", L"RiftRenderer", MB_ICONERROR);
+        g_world = nullptr;
+        g_renderer = nullptr;
         return 3;
     }
 
     rr::GLTFScene rig{};
     {
         std::string err;
-        if (!fs::exists(meshPath) ||
-            !rr::LoadGLB(meshW.c_str(), rig, &err)) {
+        if (!fs::exists(meshPath) || !rr::LoadGLB(meshW.c_str(), rig, &err)) {
             wchar_t msg[768];
-            swprintf(msg, 768, L"GLB load failed:\n%ls\nerr='%hs'",
-                meshW.c_str(), err.c_str());
+            swprintf(msg, 768, L"GLB load failed:\n%ls\nerr='%hs'", meshW.c_str(), err.c_str());
             MessageBox(hwnd, msg, L"RiftRenderer", MB_ICONERROR);
+            g_world = nullptr;
+            g_renderer = nullptr;
             return 4;
         }
     }
 
-    // OZZ clips enumeration
     if (!fs::exists(absSkeleton)) {
         wchar_t msg[768];
         swprintf(msg, 768, L"Missing skeleton:\n%ls", absSkeleton.c_str());
         MessageBox(hwnd, msg, L"OZZ", MB_ICONERROR);
+        g_world = nullptr;
+        g_renderer = nullptr;
         return 5;
     }
 
@@ -481,6 +530,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
     {
         const std::wstring relPrefix = L"Animations\\AnimationLibrary_Godot_Standard\\clips";
         const std::wstring absDir = exeRoot + L"\\" + relPrefix;
+
         WIN32_FIND_DATAW fd{};
         HANDLE h = FindFirstFileW((absDir + L"\\*.ozz").c_str(), &fd);
         if (h != INVALID_HANDLE_VALUE) {
@@ -489,59 +539,60 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
                 std::wstring stem = fname;
                 size_t dot = stem.find_last_of(L'.');
                 if (dot != std::wstring::npos) stem.resize(dot);
+
                 std::wstring relW = relPrefix + L"\\" + fname;
                 nameToFile.emplace_back(
                     std::string(stem.begin(), stem.end()),
-                    std::string(relW.begin(), relW.end()));
+                    std::string(relW.begin(), relW.end())
+                );
             } while (FindNextFileW(h, &fd));
             FindClose(h);
         }
     }
     if (nameToFile.empty()) {
-        MessageBox(hwnd, L"No .ozz clips found under Animations/.../clips",
-            L"OZZ", MB_ICONERROR);
+        MessageBox(hwnd, L"No .ozz clips found under Animations/.../clips", L"OZZ", MB_ICONERROR);
+        g_world = nullptr;
+        g_renderer = nullptr;
         return 6;
     }
 
     std::string root8(exeRoot.begin(), exeRoot.end());
     if (!renderer.loadOzzRig(root8, nameToFile)) {
         MessageBox(hwnd, L"renderer.loadOzzRig failed", L"OZZ", MB_ICONERROR);
+        g_world = nullptr;
+        g_renderer = nullptr;
         return 7;
     }
 
-    // materials + textures
     std::unordered_map<std::string, rr::MaterialCPU> matLib;
-    renderer.loadMaterialsV1(
-        exeRoot + L"\\data\\materials\\materials_v1.json",
-        matLib
-    );
+    renderer.loadMaterialsV1(exeRoot + L"\\data\\materials\\materials_v1.json", matLib);
+
     rr::MaterialCPU activeMat{};
     if (auto it = matLib.find("ELM_CLAY"); it != matLib.end())
         activeMat = it->second;
 
     rr::TexSet texSet = renderer.loadSuperhumanTextures(exeRoot);
-    wprintf(L"[tex] base=%p  norm=%p  rma=%p\n",
-        texSet.base, texSet.norm, texSet.rma);
+    wprintf(L"[tex] base=%p  norm=%p  rma=%p\n", texSet.base, texSet.norm, texSet.rma);
 
-    // bounds + camera bootstrap
     auto [C, R] = compute_bounds(rig);
+
+    // Added: seed the model asset block from bench loads
+    InitModelAssets_Bench(renderer, activeMat, texSet, C, R);
+
     g_cam.anchorCached = C;
     g_cam.free = false;
     g_cam.yaw = 3.14159265359f;
     g_cam.pitch = -0.10f;
 
-    float aspect0 =
-        float(std::max(1, W0)) /
-        float(std::max(1, H0));
+    float aspect0 = float(std::max(1, W0)) / float(std::max(1, H0));
     g_cam.orbitDist = FitOrbitDistForSphere(R, g_cam.fovDeg, aspect0, 1.15f);
     g_cam.pos = { C.x, C.y, C.z + g_cam.orbitDist };
     g_cam.at = C;
     g_cam.target = C;
 
-    // animation / hotkeys
     float speed = 1.0f;
     bool  playing = true;
-    bool  identityGm = false; // F4 if you later add it
+    bool  identityGm = false;
 
     auto edge = [](SHORT s, bool& prev) {
         bool now = (s & 0x8000) != 0;
@@ -550,9 +601,7 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
         return e;
         };
 
-    bool pSp = false;
-    bool pPlus = false;
-    bool pMinus = false;
+    bool pSp = false, pPlus = false, pMinus = false;
 
     bool running = true;
     auto tPrev = std::chrono::high_resolution_clock::now();
@@ -589,26 +638,20 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
 
         UpdateCamera(dtMove, C);
 
-        float aspect =
-            float(std::max(1, g_winW)) /
-            float(std::max(1, g_winH));
-
+        float aspect = float(std::max(1, g_winW)) / float(std::max(1, g_winH));
         const float nearZ = std::max(0.10f, 0.03f * g_cam.orbitDist);
         const float farZ = nearZ + (g_cam.orbitDist + 6.0f * R) * 4.0f;
 
         RMat4 V = BuildViewFromCamera(g_cam);
-        RMat4 P = RMat4::PerspectiveFovLH_ZO(
-            Deg2Rad(g_cam.fovDeg),
-            aspect,
-            nearZ,
-            farZ
-        );
+        RMat4 P = RMat4::PerspectiveFovLH_ZO(Deg2Rad(g_cam.fovDeg), aspect, nearZ, farZ);
 
         RMat4 VPm = P * V;
         std::array<float, 16> VP{};
         std::memcpy(VP.data(), VPm.data(), 16 * sizeof(float));
 
         renderer.setViewProjCM(VP.data());
+        world.setViewProjCM(VP);
+        world.setCameraPos(std::array<float, 3>{ g_cam.pos.x, g_cam.pos.y, g_cam.pos.z });
 
         float clear[4] = {
             0x18 / 255.f,
@@ -616,16 +659,59 @@ int main(HINSTANCE hi, HINSTANCE, LPWSTR, int) {
             0x20 / 255.f,
             1.0f
         };
+
         renderer.beginFrame(clear);
 
-        std::array<float, 16> world = kI4;
-        renderer.drawSkinnedAtWorld(world, activeMat, texSet, identityGm);
+        // HARD bind the swapchain targets + viewport before world pass
+        dx.ctx->OMSetRenderTargets(1, &dx.rtv, dx.dsv);
+
+        D3D11_VIEWPORT vp{};
+        vp.TopLeftX = 0.0f; vp.TopLeftY = 0.0f;
+        vp.Width = (float)g_winW;
+        vp.Height = (float)g_winH;
+        vp.MinDepth = 0.0f; vp.MaxDepth = 1.0f;
+        dx.ctx->RSSetViewports(1, &vp);
+
+        world.drawSkybox();
+        // DEBUG: prove it’s state leakage from WorldPass
+        //dx.ctx->ClearState();
+
+        // must rebind backbuffer after ClearState
+        dx.ctx->OMSetRenderTargets(1, &dx.rtv, dx.dsv);
+
+        //D3D11_VIEWPORT vp{};
+        vp.TopLeftX = 0.0f; vp.TopLeftY = 0.0f;
+        vp.Width = (float)g_winW;
+        vp.Height = (float)g_winH;
+        vp.MinDepth = 0.0f; vp.MaxDepth = 1.0f;
+        dx.ctx->RSSetViewports(1, &vp);
+
+        // re-apply per-frame viewproj to renderer AFTER ClearState (CBs are wiped)
+        renderer.setViewProjCM(VP.data());
+
+#if 0
+        rr::TerrainDrawDX11 td{};
+        td.vb = terrainVB;
+        td.ib = terrainIB;
+        td.indexCount = terrainIndexCount;
+        td.vertexStrideBytes = 24; // float3 pos + float3 normal
+        td.indexFormat = rr::IndexFormat::U32;
+        td.worldCM = kI4;
+        world.drawTerrain(td);
+#endif
+
+        std::array<float, 16> worldM = kI4;
+        renderer.drawSkinnedAtWorld(worldM, activeMat, texSet, identityGm);
+
+        // Optional added per-frame block (kept separate; not invoked to avoid duplicate draw)
+        // PerFrameModelDraw_Bench(renderer, VP, worldM, identityGm);
 
         renderer.endFrame();
 
         Sleep(1);
     }
 
+    g_world = nullptr;
     g_renderer = nullptr;
     return 0;
 }

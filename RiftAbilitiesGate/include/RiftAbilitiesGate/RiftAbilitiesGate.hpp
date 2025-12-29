@@ -1,3 +1,4 @@
+// File: include/RiftAbilitiesGate/RiftAbilitiesGate.hpp
 #pragma once
 #include "include/RiftShared/Abilities/AbilityDef.hpp"
 #include "include/RiftShared/Ids.hpp"

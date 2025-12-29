@@ -1,31 +1,47 @@
+// ============================================================================
 // File: RiftPhysicsBridge-bullet/include/RiftPhysicsBridge-bullet/PhysicsBridge-bullet.hpp
+// Bridge helpers for RiftPhys (Bullet backend).
+// Canonical: Left-Handed (LH) + Y-up
+//   - Up axis: +Y
+//   - Ground plane: X/Z
+//   - Yaw: radians about +Y
+//     yaw=0 aligns local +X with world +X
+//     +yaw rotates local +X toward world +Z (LH)
+// ============================================================================
 
 #pragma once
 
 #include <cstdint>
 #include <vector>
+#include <utility>
+#include <type_traits>
 
-#include "include/RiftPhysBullet/api/IRiftPhysics.hpp"          // RiftPhys::IRiftPhysics + descriptors
-#include "include/RiftShared/Math.hpp"               // RF::Vec3, RF::Transform (yaw-only), RF::Quaternion if you need it
-#include "include/RiftShared/Physics/RiftMaterials.hpp"         // MaterialId/MaterialDesc/MaterialTable (optional)
+#include "include/RiftPhysBullet/api/IRiftPhysics.hpp"
+#include "include/RiftShared/Math.hpp"
+#include "include/RiftShared/Physics/RiftMaterials.hpp"
+#include "include/RiftShared/Ids.hpp"
+#include "include/RiftShared/Physics/PhysicsIds.hpp"
+#include "include/RiftShared/Physics/WorldCoords.hpp"
 
 namespace RF::PhysicsBullet {
+
     using RF::Physics::MaterialId;
     using RF::Physics::MaterialDesc;
     using RF::Physics::MaterialTable;
-}
 
-namespace RF::PhysicsBullet {
+    using EID = RF::EntityID;
+    using Pose = RiftPhys::Pose; // yaw-only backend pose (canonical)
 
-    using EID = std::uint32_t;
+    // ---------------- Canon guards ----------------
+    namespace detail {
+        namespace WC = RF::Shared::Physics::WorldCoords;
+        static_assert(WC::kHandedness == WC::Handedness::Left, "Bridge requires LH canonical world.");
+        static_assert(WC::kUpAxisIndex == 1, "Bridge requires Y-up canonical world (AxisIndex=1).");
+    }
 
-    // Canonical: yaw-only physics pose
-    using Pose = RiftPhys::Pose;
-
-    // Gameplay-facing hits (EID instead of BodyId)
     struct RaycastHit {
         bool     hit{ false };
-        EID      eid{ 0 };
+        EID      eid{ RF::kInvalidEID };
         float    fraction{ 1.0f };
         RF::Vec3 point{};
         RF::Vec3 normal{};
@@ -33,7 +49,7 @@ namespace RF::PhysicsBullet {
 
     struct CapsuleSweepHit {
         bool     hit{ false };
-        EID      eid{ 0 };
+        EID      eid{ RF::kInvalidEID };
         float    fraction{ 1.0f };
         bool     startedOverlapping{ false };
         RF::Vec3 point{};
@@ -41,42 +57,37 @@ namespace RF::PhysicsBullet {
     };
 
     struct ArrowProjectile {
-        bool    hit{ false };
-        EID     eid{ 0 };
-        float   fraction{ 1.0f };
+        bool     hit{ false };
+        EID      eid{ RF::kInvalidEID };
+        float    fraction{ 1.0f };
         RF::Vec3 point{};
         RF::Vec3 normal{};
     };
 
-    // Optional spawn contract (kept because it prevents “feet vs center” bugs)
-    // For Bullet yaw-only backend, centerOffsetLocal is applied in yaw-space only.
     struct PhysicsSpawnDesc {
-        RF::Vec3 position;          // pivot position (world)
-        float    yaw{ 0.0f };        // yaw around Z
-        RF::Vec3 centerOffsetLocal;  // pivot -> collider center (LOCAL)
+        RF::Vec3 position;          // world position (canonical)
+        float    yaw{ 0.0f };        // radians about +Y (canonical)
+        RF::Vec3 centerOffsetLocal;  // local offset to shape center (rotated by yaw about Y)
     };
 
     // ---------------- Conversions ----------------
-    Pose ToBulletPoseYawOnly(const RF::Transform& t) noexcept;
+    Pose          ToBulletPoseYawOnly(const RF::Transform& t) noexcept;
     RF::Transform FromBulletPoseYawOnly(const Pose& p) noexcept;
 
-    // If you want to keep using your full Pose struct in gameplay-land:
-    // This is deliberately lossy (quat->yaw).
+    // Deliberately lossy (quat -> yaw about +Y, canonical LH)
     float QuaternionToYaw_Lossy(const RF::Quaternion& q) noexcept;
 
-    // ---------------- Pivot helpers (yaw-only) ----------------
-    RF::Vec3 RotateZ(const RF::Vec3& v, float yaw) noexcept;
-
-    Pose PivotToCenterYawOnly(const PhysicsSpawnDesc& spawn) noexcept;
+    // ---------------- Pivot helpers (yaw-only, Y-up) ----------------
+    RF::Vec3 RotateY(const RF::Vec3& v, float yaw) noexcept; // rotates in XZ plane
+    Pose     PivotToCenterYawOnly(const PhysicsSpawnDesc& spawn) noexcept;
 
     // ---------------- Creation helpers (EID-indexed) ----------------
-    // These wrap IRiftPhysics and enforce a single “how we spawn shapes” contract.
-
+    // Heightfield contract: grid spans world X/Z, height along +Y.
     bool CreateStaticHeightfield(
         RiftPhys::IRiftPhysics& phys,
         EID eid,
         const RiftPhys::HeightfieldInfo& hf,
-        const RF::Vec3& originOrTileSpace, // you decide how you want to place tiles (see note below)
+        const RF::Vec3& originOrTileSpace,
         RiftPhys::PhysMaterial mat = {}
     ) noexcept;
 
@@ -85,7 +96,7 @@ namespace RF::PhysicsBullet {
         EID eid,
         const PhysicsSpawnDesc& spawn,
         float radius,
-        float height,        // cylinder height (Bullet convention)
+        float height,
         float mass,
         MaterialId matId,
         bool dynamic,
@@ -119,6 +130,10 @@ namespace RF::PhysicsBullet {
 
     void DestroyEntity(RiftPhys::IRiftPhysics& phys, EID eid) noexcept;
 
+    // ---------------- Simulation control (wrappers) ----------------
+    void Step(RiftPhys::IRiftPhysics& phys, float dt) noexcept;
+    void ShiftOrigin(RiftPhys::IRiftPhysics& phys, float dx, float dy, float dz) noexcept;
+
     // ---------------- State access ----------------
     bool GetPose(RiftPhys::IRiftPhysics& phys, EID eid, Pose& out) noexcept;
     void SetPoseKinematic(RiftPhys::IRiftPhysics& phys, EID eid, const Pose& p) noexcept;
@@ -131,7 +146,7 @@ namespace RF::PhysicsBullet {
         const RF::Vec3& dirUnit,
         float maxDist,
         RaycastHit& out,
-        EID ignoreEid = 0
+        EID ignoreEid = RF::kInvalidEID
     ) noexcept;
 
     bool CapsuleSweepClosest(
@@ -141,10 +156,9 @@ namespace RF::PhysicsBullet {
         float radius,
         float height,
         CapsuleSweepHit& out,
-        EID ignoreEid = 0
+        EID ignoreEid = RF::kInvalidEID
     ) noexcept;
 
-    // Contacts: returns unique EID pairs (unordered)
     void FetchContacts(
         RiftPhys::IRiftPhysics& phys,
         std::vector<std::pair<EID, EID>>& out

@@ -83,9 +83,6 @@
     <ClInclude Include="include\RiftShared\EntityMeta.hpp">
       <Filter>include\RiftShared</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftShared\Physics\PhysicsIds.hpp">
-      <Filter>include\RiftShared</Filter>
-    </ClInclude>
     <ClInclude Include="include\RiftShared\Ascension\Ascension.hpp">
       <Filter>include\RiftShared\Ascension</Filter>
     </ClInclude>
@@ -94,9 +91,6 @@
     </ClInclude>
     <ClInclude Include="include\RiftShared\Ascension\ProgressionSave.hpp">
       <Filter>include\RiftShared\Ascension</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftShared\Abilities\AbilityTypes.hpp">
-      <Filter>include\RiftShared\Abilities</Filter>
     </ClInclude>
     <ClInclude Include="include\RiftShared\Abilities\StatusTables.hpp">
       <Filter>include\RiftShared\Abilities</Filter>
@@ -107,9 +101,6 @@
     <ClInclude Include="include\RiftShared\Abilities\AbilityDef.hpp">
       <Filter>include\RiftShared\Abilities</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftShared\Ascension\AscensionEnums.hpp" />
-    <ClInclude Include="include\RiftShared\Ascension\AscensionIds.hpp" />
-    <ClInclude Include="include\RiftShared\Ascension\AscensionTypes.hpp" />
     <ClInclude Include="include\RiftShared\Ascension\AscensionEvalTypes.hpp">
       <Filter>include\RiftShared\Ascension</Filter>
     </ClInclude>
@@ -148,6 +139,24 @@
     </ClInclude>
     <ClInclude Include="include\RiftShared\Saves\Inventory\StarterSeed.hpp">
       <Filter>include\RiftShared\Saves\Inventory</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Ascension\AscensionTypes.hpp">
+      <Filter>include\RiftShared\Ascension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Ascension\AscensionEnums.hpp">
+      <Filter>include\RiftShared\Ascension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Ascension\AscensionIds.hpp">
+      <Filter>include\RiftShared\Ascension</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Physics\PhysicsIds.hpp">
+      <Filter>include\RiftShared\Physics</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Physics\WorldCoords.hpp">
+      <Filter>include\RiftShared\Physics</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftShared\Abilities\AbilityTypes.hpp">
+      <Filter>include\RiftShared\Abilities</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

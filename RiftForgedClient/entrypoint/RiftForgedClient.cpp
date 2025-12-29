@@ -676,7 +676,7 @@ static void SendSetActiveLoadout(uint8_t L) {
 
 static void SendJoinOnce(NetState& st, std::string_view uuid, std::string_view user) {
     if (st.join_sent || !st.connected.load()) return;
-    C2S::JoinRequestMsg j{};
+    C2S::C2S_JoinRequestMsg j{};
     const uint64_t now_ms = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     j.client_timestamp_ms = now_ms;
@@ -688,7 +688,7 @@ static void SendJoinOnce(NetState& st, std::string_view uuid, std::string_view u
     RF_NETWORK_INFO("JoinRequest sent user='{}' uuid='{}'", std::string(user), std::string(uuid));
     st.join_sent = true;
 }
-static void SendPing() { C2S::PingMsg p{}; p.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); TxPackSend(p, false); }
+static void SendPing() { C2S::C2S_PingMsg p{}; p.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); TxPackSend(p, false); }
 
 static inline void ComputeAimXYFromAngles(float yaw, float /*pitch*/, float& outAx, float& outAy)
 {
@@ -700,7 +700,7 @@ static inline void ComputeAimXYFromAngles(float yaw, float /*pitch*/, float& out
 }
 
 static void SendMovement(NetState& st, float strafe, float forward, float /*yawDir*/, float aimX, float aimY) {
-    C2S::MovementInputMsg m{};
+    C2S::C2S_MovementInputMsg m{};
     m.client_timestamp_ms = (uint64_t)SDL_GetTicks64();
     m.input_sequence = ++st.input_seq;
     m.local_direction_intent = { -strafe, forward, 0.0f };
@@ -711,7 +711,7 @@ static void SendMovement(NetState& st, float strafe, float forward, float /*yawD
 static void SendTurnDelta(NetState& st, float deltaDeg) {
     if (std::fabs(deltaDeg) < 0.001f) return;
     if (!st.turnLimiter.consume()) return;
-    C2S::TurnIntentMsg t{};
+    C2S::C2S_TurnIntentMsg t{};
     t.client_timestamp_ms = (uint64_t)SDL_GetTicks64();
     t.turn_delta_degrees = deltaDeg;
     TxPackSend(t, false);
@@ -720,8 +720,8 @@ static void SendTurnDelta(NetState& st, float deltaDeg) {
 
 // 1) Cardinal intent for single-key presses.
 //    For diagonals we'll still set an intent (usually Forward) but the server will use the hint.
-static C2S::RiftStepDirectionalIntent ComputeRiftIntent(bool w, bool a, bool s, bool d) {
-    using I = C2S::RiftStepDirectionalIntent;
+static C2S::C2S_RiftStepDirectionalIntent ComputeRiftIntent(bool w, bool a, bool s, bool d) {
+    using I = C2S::C2S_RiftStepDirectionalIntent;
     const int sum = (w ? 1 : 0) + (a ? 1 : 0) + (s ? 1 : 0) + (d ? 1 : 0);
     if (sum == 1) {
         if (w) return I::Intentional_Forward;
@@ -749,7 +749,7 @@ static void SendRiftStep(NetState& st,
 {
     if (!st.actionLimiter.consume()) return;
 
-    C2S::RiftStepActivationMsg r{};
+    C2S::C2S_RiftStepActivationMsg r{};
     r.client_timestamp_ms = (uint64_t)SDL_GetTicks64();
 
     // Intent always set (used by server if no hint; also useful for animation on client).
@@ -767,7 +767,7 @@ static void SendRiftStep(NetState& st,
 
     const float m2 = hx * hx + hy * hy;
     if (m2 > 1e-5f) {
-        r.flags |= C2S::RiftStepActivationMsg::RSF_HAS_HINT_TARGET;
+        r.flags |= C2S::C2S_RiftStepActivationMsg::RSF_HAS_HINT_TARGET;
         r.client_hint_target = { hx, hy, 0.0f };
     }
 
@@ -943,9 +943,9 @@ static void NetDrainAndDecode(NetState& st) {
 }
 
 
-static void SendBasicAttack(NetState& st) { if (!st.actionLimiter.consume()) return; C2S::BasicAttackIntentMsg a{}; a.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); TxPackSend(a, true); }
-static void SendAbilityIntent(NetState& st, uint32_t ability_id) { if (!st.actionLimiter.consume()) return; C2S::UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = ability_id; TxPackSend(u, true); }
-static void SendAimUpdate(NetState& st, float aimX, float aimY) { C2S::MovementInputMsg m{}; m.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); m.input_sequence = ++st.input_seq; m.local_direction_intent = { 0,0,0 }; m.aim_direction = { aimX,aimY,0 }; TxPackSend(m, false); }
+static void SendBasicAttack(NetState& st) { if (!st.actionLimiter.consume()) return; C2S::C2S_BasicAttackIntentMsg a{}; a.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); TxPackSend(a, true); }
+static void SendAbilityIntent(NetState& st, uint32_t ability_id) { if (!st.actionLimiter.consume()) return; C2S::C2S_UseAbilityMsg u{}; u.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); u.ability_id = ability_id; TxPackSend(u, true); }
+static void SendAimUpdate(NetState& st, float aimX, float aimY) { C2S::C2S_MovementInputMsg m{}; m.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); m.input_sequence = ++st.input_seq; m.local_direction_intent = { 0,0,0 }; m.aim_direction = { aimX,aimY,0 }; TxPackSend(m, false); }
 
 static constexpr uint32_t kHeavyAttackAbilityId = 20001;
 static constexpr uint32_t kAbilitySlotIds[5] = { 30001, 30002, 30003, 30004, 30005 };
@@ -2022,7 +2022,7 @@ static bool Reconnect(NetState& st, const char* host, uint16_t port)
     g_rx.start(st.h);               // <<< fix: use st.h (not net.h)
 
     SendClientHello(st);
-    if (st.hasSessionSid) { SendSessionToken(st.sessionSid); }
+    //if (st.hasSessionSid) { SendSessionToken(st.sessionSid); }
 
     auto t = clock::now();
     st.last_packet = st.last_snapshot = st.last_pong = t;
@@ -2201,12 +2201,12 @@ int main(int argc, char** argv)
     g_tx.start(net.h);
     SendClientHello(net);                               // 1) Hello
 
-    if (net.hasSessionSid) {                           // 2) Token (16B)
-        SendSessionToken(net.sessionSid);
-    }
-    else {
-        spdlog::warn("Session token missing; Join will be ignored by server.");
-    }
+    //if (net.hasSessionSid) {                           // 2) Token (16B)
+    //    SendSessionToken(net.sessionSid);
+    //}
+    //else {
+    //    spdlog::warn("Session token missing; Join will be ignored by server.");
+    //}
 
     //SendJoinOnce(net, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "brinn");  // 3) Join
 

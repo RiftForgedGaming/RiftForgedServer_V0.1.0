@@ -1,3 +1,4 @@
+// File: include/RiftAbilities/AbilityCatalog.hpp
 #pragma once
 #include <cstdint>
 #include <optional>

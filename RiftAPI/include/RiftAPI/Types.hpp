@@ -1,23 +1,22 @@
+// File: RiftAPI/include/RiftAPI/Types.hpp
 #pragma once
 #include <cstdint>
-
-// Pull in canonical RF types (EntityID, Transform, ArchetypeID, MonsterCreateParams, etc.)
-#include "include/RiftState/RiftState.hpp"
-
+#include <string>
+#include "include/RiftShared/Ids.hpp"
+#include "include/RiftShared/Math.hpp"
 
 namespace RiftAPI {
 
-    struct Vec3 { float x{}, y{}, z{}; };
-
     struct Nearby {
-        RF::EntityID id{};   // uses the real engine type
-        float        distSq{};
+        RF::EntityID id;
+        float distSq;
     };
 
     struct SpawnParams {
-        RF::ArchetypeID archetype{};
-        RF::Transform   xform{};
-        const char* tag{ nullptr };  // optional labeling for ad-hoc groups
+        uint32_t archetype{ 0 };
+        RF::Transform xform{};
+        const char* tag{ nullptr }; // Optional tag for indexing
+        int32_t team{ 0 };
     };
 
 } // namespace RiftAPI

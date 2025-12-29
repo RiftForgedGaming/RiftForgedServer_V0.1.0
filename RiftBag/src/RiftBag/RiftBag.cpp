@@ -1,4 +1,4 @@
-﻿#include "pch.h"
+﻿
 #include "../../include/RiftBag/RiftBag.hpp"
 
 #include <algorithm>

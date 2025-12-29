@@ -6,29 +6,63 @@
 #include <cstring>
 #include <string>
 #include <array>
+#include <utility> 
 
 #include "include/c2s_messages/c2s_messages.hpp"
 #include "include/net/serialization/rfh_wire_endian_and_serializers.hpp"
 
 namespace RiftHandler::C2S {
+    namespace detail {
+        template<class T>
+        consteval size_t WireIdBytes() {
+            if constexpr (requires { std::declval<T&>().v; }) {
+                return sizeof(decltype(std::declval<T&>().v));
+            }
+            else {
+                return sizeof(T);
+            }
+        }
+    }
+    static_assert(std::is_same_v<std::underlying_type_t<C2S_RiftStepDirectionalIntent>, std::uint8_t>,
+        "Wire expects C2S_RiftStepDirectionalIntent to be u8.");
 
-    // NOTE:
-    // - Your bounded strings in the client pack shims are written via PackStringLE().
-    // - Your client S2C unpacks are clearly u16-length-prefixed (Str16).
-    // Deterministic choice: treat bounded strings as u16-length-prefixed here as well.
+    static_assert(std::is_same_v<std::underlying_type_t<Shared::ChatChannel>, std::uint8_t>,
+        "Wire expects Shared::ChatChannel to be u8.");
+
+    static_assert(sizeof(Shared::SessionGuid16) == 16,
+        "Wire expects SessionGuid16 to be exactly 16 bytes.");
+
+    // If your protocol design expects these fixed widths (your comments imply it does):
+    static_assert(sizeof(EntityID) == 4, "Wire expects EntityId to be exactly 32-bit.");
+
+    static_assert(
+        // Struct wrapper with .v (your RF::EntityID case)
+        (requires { std::declval<EntityID&>().v; } &&
+            sizeof(std::remove_reference_t<decltype(std::declval<EntityID&>().v)>) == 4) ||
+        // Or plain integral id
+        (std::is_integral_v<EntityID> && sizeof(EntityID) == 4),
+        "Wire expects EntityId to carry a 32-bit value (EntityId::v or integral)."
+        );
+
+    static_assert(sizeof(AbilityID) == 4, "Wire expects AbilityId to be 32-bit.");
+    // -------------------------------------------------------------------------
+    // Limits (must match client_c2s_pack_shims.hpp)
+    // -------------------------------------------------------------------------
+    static constexpr std::size_t kMaxEmailChars = 256;
+    static constexpr std::size_t kMaxPasswordChars = 512;
+    static constexpr std::size_t kMaxChannelChars = 64;
+    static constexpr std::size_t kMaxPlatformChars = 64;
+    static constexpr std::size_t kMaxClientVersionChars = 64;
+    static constexpr std::size_t kMaxRedeemCodeChars = 64;
+    static constexpr std::size_t kMaxChatTextChars = 256;
+    static constexpr std::size_t kMaxTargetNameChars = 64;
 
     static inline bool UnpackStringBounded(const uint8_t* d, size_t& off, size_t max,
-        std::string& s, size_t maxChars) {
-        using ::RiftHandler::Wire::UnpackScalarLE;
-
-        uint16_t n = 0;
-        if (!UnpackScalarLE(d, off, max, n)) return false;
-        if (n > maxChars) return false;
-        if (off + n > max) return false;
-
-        s.assign(reinterpret_cast<const char*>(d + off), static_cast<size_t>(n));
-        off += static_cast<size_t>(n);
-        return true;
+        std::string& s, size_t maxChars)
+    {
+        // Hard requirement: must match PackStringLE.
+        if (!::RiftHandler::Wire::UnpackStringLE(d, off, max, s)) return false;
+        return s.size() <= maxChars;
     }
 
     template<size_t N>
@@ -56,10 +90,10 @@ namespace RiftHandler::C2S {
             && UnpackScalarLE(d, off, max, m.input_sequence)
             && UnpackVec3LE(d, off, max, m.local_direction_intent)
             && UnpackVec3LE(d, off, max, m.aim_direction)
-            && UnpackScalarLE(d, off, max, m.is_sprinting)   // u8 on wire
-            && UnpackScalarLE(d, off, max, m.is_jumping)     // u8 on wire
-            && UnpackScalarLE(d, off, max, m.is_crouching)   // u8 on wire
-            && UnpackScalarLE(d, off, max, m.stance);        // u8 on wire
+            && UnpackScalarLE(d, off, max, m.is_sprinting)
+            && UnpackScalarLE(d, off, max, m.is_jumping)
+            && UnpackScalarLE(d, off, max, m.is_crouching)
+            && UnpackScalarLE(d, off, max, m.stance);
     }
 
     inline bool Unpack(const uint8_t* d, size_t& off, size_t max, C2S_TurnIntentMsg& m) {
@@ -76,8 +110,8 @@ namespace RiftHandler::C2S {
 
         m = {};
         if (!UnpackScalarLE(d, off, max, m.client_timestamp_ms)) return false;
-        if (!UnpackEnumLE(d, off, max, m.directional_intent)) return false; // u8
-        if (!UnpackScalarLE(d, off, max, m.flags)) return false;            // u16
+        if (!UnpackEnumLE(d, off, max, m.directional_intent)) return false;
+        if (!UnpackScalarLE(d, off, max, m.flags)) return false;
         if (m.flags & C2S_RiftStepActivationMsg::RSF_HAS_HINT_TARGET) {
             if (!UnpackVec3LE(d, off, max, m.client_hint_target)) return false;
         }
@@ -101,8 +135,8 @@ namespace RiftHandler::C2S {
 
         m = {};
         return UnpackScalarLE(d, off, max, m.client_timestamp_ms)
-            && UnpackScalarLE(d, off, max, m.ability_id)       // u32
-            && UnpackScalarLE(d, off, max, m.target_entity_id) // u64
+            && UnpackScalarLE(d, off, max, m.ability_id)
+            && UnpackScalarLE(d, off, max, m.target_entity_id)
             && UnpackVec3LE(d, off, max, m.target_position);
     }
 
@@ -152,23 +186,23 @@ namespace RiftHandler::C2S {
 
     inline bool Unpack(const uint8_t* d, size_t& off, size_t max, C2S_LoginCredentialsMsg& m) {
         m = {};
-        return UnpackStringBounded(d, off, max, m.email, 256)
-            && UnpackStringBounded(d, off, max, m.password, 512)
-            && UnpackStringBounded(d, off, max, m.channel, 64)
-            && UnpackStringBounded(d, off, max, m.platform, 64)
-            && UnpackStringBounded(d, off, max, m.clientVersion, 64);
+        return UnpackStringBounded(d, off, max, m.email, kMaxEmailChars)
+            && UnpackStringBounded(d, off, max, m.password, kMaxPasswordChars)
+            && UnpackStringBounded(d, off, max, m.channel, kMaxChannelChars)
+            && UnpackStringBounded(d, off, max, m.platform, kMaxPlatformChars)
+            && UnpackStringBounded(d, off, max, m.clientVersion, kMaxClientVersionChars);
     }
 
     inline bool Unpack(const uint8_t* d, size_t& off, size_t max, C2S_RedeemKeyMsg& m) {
         m = {};
-        return UnpackStringBounded(d, off, max, m.code, 64);
+        return UnpackStringBounded(d, off, max, m.code, kMaxRedeemCodeChars);
     }
 
     inline bool Unpack(const uint8_t* d, size_t& off, size_t max, C2S_SessionResumeMsg& m) {
         m = {};
         return UnpackFixedU8(d, off, max, m.sessionGuid)
-            && UnpackStringBounded(d, off, max, m.channel, 64)
-            && UnpackStringBounded(d, off, max, m.clientVersion, 64);
+            && UnpackStringBounded(d, off, max, m.channel, kMaxChannelChars)
+            && UnpackStringBounded(d, off, max, m.clientVersion, kMaxClientVersionChars);
     }
 
     inline bool Unpack(const uint8_t* d, size_t& off, size_t max, C2S_ChatSendMsg& m) {
@@ -177,9 +211,9 @@ namespace RiftHandler::C2S {
 
         m = {};
         return UnpackScalarLE(d, off, max, m.client_timestamp_ms)
-            && UnpackEnumLE(d, off, max, m.channel)                  // u8
-            && UnpackStringBounded(d, off, max, m.text, 256)
-            && UnpackStringBounded(d, off, max, m.targetName, 64);
+            && UnpackEnumLE(d, off, max, m.channel)
+            && UnpackStringBounded(d, off, max, m.text, kMaxChatTextChars)
+            && UnpackStringBounded(d, off, max, m.targetName, kMaxTargetNameChars);
     }
 
     inline bool Unpack(const uint8_t* d, size_t& off, size_t max, C2S_MoveGridMsg& m) {

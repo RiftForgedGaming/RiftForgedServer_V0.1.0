@@ -1,4 +1,4 @@
-// RiftAbilitiesGate/include/RiftAbilitiesGate/AbilityExec.hpp
+// File: include/RiftAbilitiesGate/AbilityExec.hpp
 #pragma once
 #include "include/RiftAbilitiesGate/Hooks.hpp"
 #include "include/RiftAbilitiesGate/NativeRegistry.hpp" // if you use native entrypoints

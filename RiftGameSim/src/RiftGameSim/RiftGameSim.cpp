@@ -1,4 +1,3 @@
-// RiftGameSim/src/RiftGameSim/RiftGameSim.cpp
 #include "include/RiftGameSim/RiftGameSim.hpp"
 
 namespace RF::GameSim {
@@ -15,6 +14,7 @@ namespace RF::GameSim {
         , cfg_(cfg)
         , hooks_(BuildAbilityHooks(state_, world_))
         , gameplay_(
+            state_, // FIX: Pass state reference as the first argument
             Gameplay::Content{
                 content_.abilities_user,
                 content_.find_ability,

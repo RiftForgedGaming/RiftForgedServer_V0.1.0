@@ -1,5 +1,5 @@
-﻿// File: rr_dx11.cpp — DX11 skinning renderer
-#define _CRT_SECURE_NO_WARNINGS
+﻿// File: rr_dx11.cpp — DX11 skinning renderer mirroring RiftAnimations_Bench
+#include "pch.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -10,225 +10,1363 @@
 #ifdef min
 #undef min
 #endif
-#include <shellapi.h>
-#include <objbase.h>
-#include <wincodec.h>
+
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <dxgi.h>
-#include <nlohmann/json.hpp>
+
+#include <shellapi.h>
+#include <objbase.h>
+#include <wincodec.h>
+
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cctype>
+#include <cmath>    
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <system_error>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+#include "spdlog/spdlog.h"
+#include "nlohmann/json.hpp"
+#include "include/RMath.hpp"
+#include "include/RiftRenderer/rr_dx11.hpp"
+
+// tinygltf for GLB inspection (same as RiftAnimations_Bench)
+#define TINYGLTF_IMPLEMENTATION
+#define TINYGLTF_NO_STB_IMAGE
+#define TINYGLTF_NO_STB_IMAGE_WRITE
+#define TINYGLTF_NO_EXTERNAL_IMAGE
+#include "tiny_gltf.h"
+
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "d3dcompiler.lib")
+#pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "Shell32.lib")
 #pragma comment(lib, "Ole32.lib")
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "User32.lib")
 #pragma comment(lib, "Gdi32.lib")
-#pragma comment(lib, "d3d11.lib")
-#pragma comment(lib, "d3dcompiler.lib")
-#pragma comment(lib, "dxgi.lib")
-#include <fstream>        // for std::ifstream
-#include <system_error>   // for std::error_code
-
-#include "spdlog/spdlog.h"
-#include "include/RiftRenderer/rr_dx11.hpp"
-#include <sstream>
-#include <cstdio>
-#include <cstring>
-#include <filesystem>
-#include <cmath>
-#include <cassert>
-static inline void OzzToF16(const ozz::math::Float4x4& M, float out[16]) {
-    out[0] = ozz::math::GetX(M.cols[0]); out[1] = ozz::math::GetY(M.cols[0]); out[2] = ozz::math::GetZ(M.cols[0]); out[3] = ozz::math::GetW(M.cols[0]);
-    out[4] = ozz::math::GetX(M.cols[1]); out[5] = ozz::math::GetY(M.cols[1]); out[6] = ozz::math::GetZ(M.cols[1]); out[7] = ozz::math::GetW(M.cols[1]);
-    out[8] = ozz::math::GetX(M.cols[2]); out[9] = ozz::math::GetY(M.cols[2]); out[10] = ozz::math::GetZ(M.cols[2]); out[11] = ozz::math::GetW(M.cols[2]);
-    out[12] = ozz::math::GetX(M.cols[3]); out[13] = ozz::math::GetY(M.cols[3]); out[14] = ozz::math::GetZ(M.cols[3]); out[15] = ozz::math::GetW(M.cols[3]);
-};
-
-
-static bool LoadRemapJSON(const std::wstring& pathW, std::vector<int>& out) {
-    out.clear();
-
-    // Log existence/size up front
-    std::error_code ec;
-    bool exists = std::filesystem::exists(pathW, ec);
-    auto fsz = exists ? (long long)std::filesystem::file_size(pathW, ec) : -1;
-    spdlog::info("[remap/fs] exists={} size={} path='{}'",
-        exists, fsz,
-        std::string(pathW.begin(), pathW.end()));
-
-    if (!exists || fsz <= 0) return false;
-
-    // Read file binary and strip UTF-8 BOM if present
-    std::ifstream f(pathW, std::ios::binary);
-    if (!f) return false;
-    std::string s;
-    s.resize((size_t)fsz);
-    f.read(s.data(), (std::streamsize)s.size());
-    if (!f) return false;
-
-    // UTF-8 BOM?
-    if (s.size() >= 3 &&
-        (unsigned char)s[0] == 0xEF &&
-        (unsigned char)s[1] == 0xBB &&
-        (unsigned char)s[2] == 0xBF) {
-        s.erase(0, 3);
-    }
-
-    nlohmann::json j = nlohmann::json::parse(s, nullptr, /*allow_exceptions=*/false);
-    if (j.is_discarded() || !j.is_array()) {
-        spdlog::warn("[remap/json] parse failed or not array");
-        return false;
-    }
-
-    out.reserve(j.size());
-    for (auto& v : j) {
-        if (!v.is_number_integer()) {
-            spdlog::warn("[remap/json] non-integer entry encountered");
-            return false;
-        }
-        out.push_back(v.get<int>());
-    }
-    return !out.empty();
-}
-
 
 namespace rr {
-    // rr_dx11.cpp (top or in an anonymous namespace)
-    static std::string PathToUtf8(const std::filesystem::path& p) {
-#if defined(_WIN32)
-        // Use WinAPI for correct UTF-16 -> UTF-8 on Windows
-        std::wstring ws = p.wstring();
-        if (ws.empty()) return {};
-        int n = ::WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), (int)ws.size(), nullptr, 0, nullptr, nullptr);
-        std::string out(n, '\0');
-        if (n) ::WideCharToMultiByte(CP_UTF8, 0, ws.c_str(), (int)ws.size(), out.data(), n, nullptr, nullptr);
-        return out;
-#else
-        // C++20 returns std::u8string; copy to std::string
-        std::u8string u8 = p.u8string();
-        return std::string(u8.begin(), u8.end());
-#endif
+
+    // -----------------------------------------------------------------------------
+    // Small helpers
+    // -----------------------------------------------------------------------------
+
+    static inline void OzzToF16(const ozz::math::Float4x4& M, float out[16]) {
+        out[0] = ozz::math::GetX(M.cols[0]);
+        out[1] = ozz::math::GetY(M.cols[0]);
+        out[2] = ozz::math::GetZ(M.cols[0]);
+        out[3] = ozz::math::GetW(M.cols[0]);
+        out[4] = ozz::math::GetX(M.cols[1]);
+        out[5] = ozz::math::GetY(M.cols[1]);
+        out[6] = ozz::math::GetZ(M.cols[1]);
+        out[7] = ozz::math::GetW(M.cols[1]);
+        out[8] = ozz::math::GetX(M.cols[2]);
+        out[9] = ozz::math::GetY(M.cols[2]);
+        out[10] = ozz::math::GetZ(M.cols[2]);
+        out[11] = ozz::math::GetW(M.cols[2]);
+        out[12] = ozz::math::GetX(M.cols[3]);
+        out[13] = ozz::math::GetY(M.cols[3]);
+        out[14] = ozz::math::GetZ(M.cols[3]);
+        out[15] = ozz::math::GetW(M.cols[3]);
     }
 
-    // ===== tiny utils =====
-    static inline void SafeRelease(IUnknown* p) { if (p) p->Release(); }
+    static inline void Float4x4ToArray(const ozz::math::Float4x4& M,
+        std::array<float, 16>& out) {
+        OzzToF16(M, out.data());
+    }
 
-    // column-major mul: out = A * B (float[16])
+    // Release helper
+    template<typename T>
+    static inline void SafeRelease(T*& p) {
+        if (p) {
+            p->Release();
+            p = nullptr;
+        }
+    }
+
+    // Column-major matrix multiply: out = A * B
     static inline void mul_col(float out[16], const float A[16], const float B[16]) {
         for (int c = 0; c < 4; ++c)
             for (int r = 0; r < 4; ++r)
-                out[c * 4 + r] = A[0 * 4 + r] * B[c * 4 + 0] + A[1 * 4 + r] * B[c * 4 + 1] + A[2 * 4 + r] * B[c * 4 + 2] + A[3 * 4 + r] * B[c * 4 + 3];
+                out[c * 4 + r] =
+                A[0 * 4 + r] * B[c * 4 + 0] +
+                A[1 * 4 + r] * B[c * 4 + 1] +
+                A[2 * 4 + r] * B[c * 4 + 2] +
+                A[3 * 4 + r] * B[c * 4 + 3];
     }
-    template<typename T>
-    static inline void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
 
-    // ===== lifetime =====
+    // -----------------------------------------------------------------------------
+    // Bench-style GLB → CpuModel mapping (tinygltf + CSV + heuristics)
+    // -----------------------------------------------------------------------------
+
+    // Vertex format used while building the CPU model.
+    // Note: normals/UVs are included so you can wire them into the GPU VB later.
+    // For now we only set position + joints + weights (normals/UV are left as 0).
+    struct BindVertex {
+        float px, py, pz;
+        float nx, ny, nz;
+        float u, v;
+        uint16_t j0, j1, j2, j3;
+        float w0, w1, w2, w3;
+    };
+
+    struct CpuPart {
+        std::vector<BindVertex>        verts;
+        std::vector<uint32_t>          idx;
+        ozz::math::Float4x4            nodeWorld = ozz::math::Float4x4::identity();
+        int                            skinSlot = -1;  // index into CpuModel.invBindGLB_slots
+    };
+
+    struct RendererDX11::CpuModel {
+        std::vector<CpuPart>                               parts;
+        std::vector<std::vector<ozz::math::Float4x4>>      invBindGLB_slots; // [skinSlot][joint]
+        int                                                jointCount = 0;
+        bool                                               loaded = false;
+    };
+
+    // --- CSV remap ---
+
+    static std::string trim(std::string s) {
+        auto sp = [](unsigned char c) {
+            return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+            };
+        while (!s.empty() && sp((unsigned char)s.back())) s.pop_back();
+        size_t i = 0;
+        while (i < s.size() && sp((unsigned char)s[i])) ++i;
+        if (i) s.erase(0, i);
+        if (!s.empty() && (s.front() == '"' || s.front() == '\'')) s.erase(0, 1);
+        if (!s.empty() && (s.back() == '"' || s.back() == '\'')) s.pop_back();
+        return s;
+    }
+
+    static bool LoadRemapCSV(
+        const std::filesystem::path& p,
+        std::unordered_map<std::string, std::string>& out)
+    {
+        out.clear();
+        if (!std::filesystem::exists(p)) {
+            spdlog::info("[csv] no remap.csv at '{}' (heuristics only)", p.string());
+            return false;
+        }
+
+        std::ifstream f(p, std::ios::binary);
+        if (!f) {
+            spdlog::error("[csv] open failed '{}'", p.string());
+            return false;
+        }
+
+        char bom[3];
+        f.read(bom, 3);
+        if (!(bom[0] == (char)0xEF && bom[1] == (char)0xBB && bom[2] == (char)0xBF))
+            f.seekg(0);
+
+        std::string line;
+        size_t put = 0, ln = 0;
+        while (std::getline(f, line)) {
+            ++ln;
+            if (line.empty()) continue;
+            size_t c = line.find(',');
+            if (c == std::string::npos) continue;
+
+            std::string a = trim(line.substr(0, c));
+            std::string b = trim(line.substr(c + 1));
+            if (a.empty()) continue;
+
+            std::string low = a;
+            std::transform(low.begin(), low.end(), low.begin(),
+                [](unsigned char ch) { return (char)std::tolower(ch); });
+
+            if (ln == 1 && (low == "glb" || low == "glbname" ||
+                low == "source" || low == "src"))
+                continue;
+
+            out[a] = b;
+            ++put;
+        }
+
+        spdlog::info("[csv] loaded {} row(s) from '{}'", put, p.string());
+        return put > 0;
+    }
+
+    // --- tinygltf accessors ---
+
+    static bool ReadAccessorFloats(
+        const tinygltf::Model& m,
+        const tinygltf::Accessor& acc,
+        std::vector<float>& out)
+    {
+        if (acc.bufferView < 0 ||
+            acc.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT)
+            return false;
+
+        const auto& bv = m.bufferViews[acc.bufferView];
+        const auto& buf = m.buffers[bv.buffer];
+
+        int comps =
+            acc.type == TINYGLTF_TYPE_SCALAR ? 1 :
+            acc.type == TINYGLTF_TYPE_VEC2 ? 2 :
+            acc.type == TINYGLTF_TYPE_VEC3 ? 3 :
+            acc.type == TINYGLTF_TYPE_VEC4 ? 4 :
+            acc.type == TINYGLTF_TYPE_MAT4 ? 16 : 0;
+
+        if (!comps) return false;
+
+        size_t stride = acc.ByteStride(bv) ? acc.ByteStride(bv)
+            : comps * sizeof(float);
+        size_t base =
+            (size_t)bv.byteOffset + (size_t)acc.byteOffset;
+        size_t need = base + stride * (size_t)acc.count;
+        if (need > buf.data.size()) return false;
+
+        out.resize((size_t)acc.count * comps);
+        for (size_t i = 0; i < (size_t)acc.count; ++i) {
+            std::memcpy(&out[i * comps],
+                buf.data.data() + base + i * stride,
+                comps * sizeof(float));
+        }
+        return true;
+    }
+
+    template<typename T>
+    static bool ReadAccessorVec(
+        const tinygltf::Model& m,
+        const tinygltf::Accessor& acc,
+        std::vector<T>& out,
+        int comps,
+        int ct)
+    {
+        if (acc.bufferView < 0 || acc.componentType != ct)
+            return false;
+
+        const auto& bv = m.bufferViews[acc.bufferView];
+        const auto& buf = m.buffers[bv.buffer];
+
+        size_t el = tinygltf::GetComponentSizeInBytes(acc.componentType);
+        size_t stride = acc.ByteStride(bv) ? acc.ByteStride(bv)
+            : (size_t)comps * el;
+
+        size_t base =
+            (size_t)bv.byteOffset + (size_t)acc.byteOffset;
+        size_t need = base + stride * (size_t)acc.count;
+        if (need > buf.data.size()) return false;
+
+        out.resize((size_t)acc.count * (size_t)comps);
+        for (size_t i = 0; i < (size_t)acc.count; ++i) {
+            std::memcpy(&out[i * comps],
+                buf.data.data() + base + i * stride,
+                (size_t)comps * el);
+        }
+        return true;
+    }
+
+    static bool ReadIndices(
+        const tinygltf::Model& m,
+        const tinygltf::Accessor& acc,
+        std::vector<uint32_t>& out)
+    {
+        if (acc.bufferView < 0) return false;
+
+        const auto& bv = m.bufferViews[acc.bufferView];
+        const auto& buf = m.buffers[bv.buffer];
+
+        const uint8_t* src =
+            buf.data.data() + (size_t)bv.byteOffset + (size_t)acc.byteOffset;
+
+        out.resize((size_t)acc.count);
+
+        switch (acc.componentType) {
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE:
+            for (size_t i = 0; i < (size_t)acc.count; ++i)
+                out[i] = ((const uint8_t*)src)[i];
+            return true;
+
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: {
+            const uint16_t* p = (const uint16_t*)src;
+            for (size_t i = 0; i < (size_t)acc.count; ++i)
+                out[i] = p[i];
+            return true;
+        }
+
+        case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT:
+            std::memcpy(out.data(),
+                src,
+                (size_t)acc.count * sizeof(uint32_t));
+            return true;
+
+        default:
+            return false;
+        }
+    }
+
+    // --- name canonicalization / scoring (same as bench) ---
+
+    static std::string Canon(std::string s) {
+        for (auto& c : s) c = (char)std::tolower((unsigned char)c);
+
+        static const char* pre[] = {
+            "mixamorig:","mixamo:","armature/","armature|","armature_",
+            "rig:","rig/","skeleton/","skeleton|","skeleton_",
+            "root/","root|","root_","def-","def_"
+        };
+
+        for (const char* p : pre) {
+            size_t L = std::strlen(p);
+            if (s.rfind(p, 0) == 0) {
+                s.erase(0, L);
+                break;
+            }
+        }
+
+        std::string t;
+        t.reserve(s.size());
+        for (char c : s) {
+            if ((c >= 'a' && c <= 'z') ||
+                (c >= '0' && c <= '9'))
+                t.push_back(c);
+        }
+        return t;
+    }
+
+    struct ParsedName {
+        std::string base;
+        std::string side;
+        int         ordinal = -1;
+    };
+
+    static ParsedName ParseCanon(const std::string& c) {
+        ParsedName o;
+        std::string s = c;
+
+        if (!s.empty() && (s.back() == 'l' || s.back() == 'r')) {
+            o.side = s.substr(s.size() - 1);
+            s.pop_back();
+        }
+
+        size_t pos = s.size();
+        while (pos > 0 && std::isdigit((unsigned char)s[pos - 1]))
+            --pos;
+
+        if (pos < s.size()) {
+            o.ordinal = std::stoi(s.substr(pos));
+            s.erase(pos);
+        }
+
+        o.base = s;
+
+        if (o.base == "pelvis")      o.base = "hips";
+        else if (o.base == "clavicle") o.base = "shoulder";
+        else if (o.base == "upperarm") o.base = "arm";
+        else if (o.base == "lowerarm") o.base = "forearm";
+        else if (o.base == "calf")     o.base = "shin";
+        else if (o.base == "ball" ||
+            o.base == "ballleaf") o.base = "toe";
+        else if (o.base == "neck01")   o.base = "neck";
+
+        return o;
+    }
+
+    static bool BaseOrSyn(const std::string& ozz, const std::string& b) {
+        if (ozz.find(b) != std::string::npos) return true;
+        if (b == "hips")
+            return ozz.find("pelvis") != std::string::npos ||
+            ozz.find("hip") != std::string::npos;
+        if (b == "shoulder")
+            return ozz.find("clavicle") != std::string::npos ||
+            ozz.find("shoulder") != std::string::npos;
+        if (b == "arm")
+            return ozz.find("upperarm") != std::string::npos ||
+            ozz.find("arm") != std::string::npos;
+        if (b == "forearm")
+            return ozz.find("lowerarm") != std::string::npos ||
+            ozz.find("forearm") != std::string::npos;
+        if (b == "shin")
+            return ozz.find("calf") != std::string::npos ||
+            ozz.find("shin") != std::string::npos ||
+            ozz.find("leg") != std::string::npos;
+        if (b == "toe")
+            return ozz.find("toe") != std::string::npos ||
+            ozz.find("ball") != std::string::npos;
+        if (b == "thigh")
+            return ozz.find("thigh") != std::string::npos ||
+            ozz.find("upperleg") != std::string::npos ||
+            ozz.find("upleg") != std::string::npos;
+        return false;
+    }
+
+    static char SideTag(const std::string& s_canon) {
+        if (!s_canon.empty()) {
+            char last = s_canon.back();
+            if (last == 'l' || last == 'r') return last;
+        }
+        if (s_canon.find("left") != std::string::npos) return 'l';
+        if (s_canon.find("right") != std::string::npos) return 'r';
+        return 0;
+    }
+
+    static int ScoreMatch(const std::string& ozzCanon, const ParsedName& q) {
+        int s = 0;
+
+        if (!q.side.empty()) {
+            char oz = SideTag(ozzCanon);
+            if (oz && oz != q.side[0]) return -999;
+            s += (oz == q.side[0]) ? 8 : 1;
+        }
+        else {
+            s += 1;
+        }
+
+        if (BaseOrSyn(ozzCanon, q.base)) s += 6;
+
+        if (q.ordinal > 0) {
+            std::string n = std::to_string(q.ordinal);
+            if (ozzCanon.find(n) != std::string::npos) s += 2;
+        }
+        else {
+            s += 1;
+        }
+
+        if (ozzCanon == q.base) s += 2;
+
+        return s;
+    }
+    static inline RMath::RMat4 RMatFromArrayCM(const float* a16) {
+        RMath::RMat4 M = RMath::RMat4::Identity();
+        std::memcpy(M.m, a16, 16 * sizeof(float));   // RMat4 is column-major
+        return M;
+    }
+
+    static inline RMath::RMat4 RMatFromArrayCM(const std::array<float, 16>& a) {
+        return RMatFromArrayCM(a.data());
+    }
+
+    static inline RMath::RMat4 RMatFromOzz(const ozz::math::Float4x4& oz) {
+        float tmp[16];
+        OzzToF16(oz, tmp);                           // column-major flatten
+        return RMatFromArrayCM(tmp);
+    }
+
+    static inline void RMatToArray(const RMath::RMat4& M, float* out16) {
+        std::memcpy(out16, M.m, 16 * sizeof(float));
+    }
+
+    // --- node/world helpers ---
+
+    static ozz::math::Float4x4 MatFrom(const float* m16) {
+        ozz::math::Float4x4 M;
+        std::memcpy(&M, m16, sizeof(float) * 16);
+        return M;
+    }
+
+    static void NodeLocalMatrix(const tinygltf::Node& nd, float M[16]) {
+        if (!nd.matrix.empty() && nd.matrix.size() == 16) {
+            for (int i = 0; i < 16; ++i) M[i] = (float)nd.matrix[i];
+            return;
+        }
+
+        float T[16] = {
+            1,0,0,0,
+            0,1,0,0,
+            0,0,1,0,
+            0,0,0,1
+        };
+        float R[16] = {
+            1,0,0,0,
+            0,1,0,0,
+            0,0,1,0,
+            0,0,0,1
+        };
+        float S[16] = {
+            1,0,0,0,
+            0,1,0,0,
+            0,0,1,0,
+            0,0,0,1
+        };
+
+        if (nd.translation.size() == 3) {
+            T[12] = (float)nd.translation[0];
+            T[13] = (float)nd.translation[1];
+            T[14] = (float)nd.translation[2];
+        }
+
+        if (nd.rotation.size() == 4) {
+            float x = (float)nd.rotation[0];
+            float y = (float)nd.rotation[1];
+            float z = (float)nd.rotation[2];
+            float w = (float)nd.rotation[3];
+
+            float xx = x * x, yy = y * y, zz = z * z;
+            float xy = x * y, xz = x * z, yz = y * z;
+            float wx = w * x, wy = w * y, wz = w * z;
+
+            R[0] = 1 - 2 * (yy + zz);
+            R[4] = 2 * (xy - wz);
+            R[8] = 2 * (xz + wy);
+
+            R[1] = 2 * (xy + wz);
+            R[5] = 1 - 2 * (xx + zz);
+            R[9] = 2 * (yz - wx);
+
+            R[2] = 2 * (xz - wy);
+            R[6] = 2 * (yz + wx);
+            R[10] = 1 - 2 * (xx + yy);
+        }
+
+        if (nd.scale.size() == 3) {
+            S[0] = (float)nd.scale[0];
+            S[5] = (float)nd.scale[1];
+            S[10] = (float)nd.scale[2];
+        }
+
+        float TR[16];
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r)
+                TR[c * 4 + r] =
+                T[0 * 4 + r] * R[c * 4 + 0] +
+                T[1 * 4 + r] * R[c * 4 + 1] +
+                T[2 * 4 + r] * R[c * 4 + 2] +
+                T[3 * 4 + r] * R[c * 4 + 3];
+
+        float TRS[16];
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r)
+                TRS[c * 4 + r] =
+                TR[0 * 4 + r] * S[c * 4 + 0] +
+                TR[1 * 4 + r] * S[c * 4 + 1] +
+                TR[2 * 4 + r] * S[c * 4 + 2] +
+                TR[3 * 4 + r] * S[c * 4 + 3];
+
+        std::memcpy(M, TRS, sizeof(TRS));
+    }
+
+    static void BuildWorldMatrices(
+        const tinygltf::Model& model,
+        std::vector<ozz::math::Float4x4>& worldOut)
+    {
+        size_t N = model.nodes.size();
+        worldOut.resize(N);
+
+        std::vector<int> parent(N, -1);
+        for (size_t i = 0; i < N; ++i) {
+            for (int ch : model.nodes[i].children) {
+                if ((size_t)ch < N) parent[ch] = (int)i;
+            }
+        }
+
+        std::vector<float> local(16 * N), world(16 * N);
+
+        for (size_t i = 0; i < N; ++i)
+            NodeLocalMatrix(model.nodes[i], &local[16 * i]);
+
+        auto MulCM = [&](const float* A, const float* B, float* R) {
+            for (int c = 0; c < 4; ++c)
+                for (int r = 0; r < 4; ++r)
+                    R[c * 4 + r] =
+                    A[0 * 4 + r] * B[c * 4 + 0] +
+                    A[1 * 4 + r] * B[c * 4 + 1] +
+                    A[2 * 4 + r] * B[c * 4 + 2] +
+                    A[3 * 4 + r] * B[c * 4 + 3];
+            };
+
+        for (size_t i = 0; i < N; ++i) {
+            if (parent[i] < 0) {
+                std::memcpy(&world[16 * i],
+                    &local[16 * i],
+                    sizeof(float) * 16);
+            }
+            else {
+                float tmp[16];
+                MulCM(&world[16 * (size_t)parent[i]],
+                    &local[16 * i],
+                    tmp);
+                std::memcpy(&world[16 * i], tmp, sizeof(tmp));
+            }
+            worldOut[i] = MatFrom(&world[16 * i]);
+        }
+    }
+
+    static std::string RedirectLeafCanon(std::string c) {
+        auto rep = [&](const char* suf, const char* to) {
+            size_t L = std::strlen(suf);
+            if (c.size() >= L &&
+                c.compare(c.size() - L, L, suf) == 0) {
+                c.replace(c.size() - L, L, to);
+                return true;
+            }
+            return false;
+            };
+
+        if (rep("04leafl", "03l") ||
+            rep("04leafr", "03r")) return c;
+        if (rep("ballleafl", "balll") ||
+            rep("ballleafr", "ballr")) return c;
+        return c;
+    }
+
+    // --- main CPU loader (identical logic to RiftAnimations_Bench) ---
+
+    static bool LoadGLBToCpuModel(
+        const std::filesystem::path& glbPath,
+        const ozz::animation::Skeleton& ozzSkel,
+        const std::unordered_map<std::string, std::string>& csvRawMap,
+        RendererDX11::CpuModel& out)
+    {
+        tinygltf::TinyGLTF loader;
+        tinygltf::Model    model;
+        std::string        err, wrn;
+
+        if (!loader.LoadBinaryFromFile(&model, &err, &wrn, glbPath.string())) {
+            spdlog::error("tinygltf failed: {}  warn: {}", err, wrn);
+            return false;
+        }
+        if (model.nodes.empty()) {
+            spdlog::error("GLB has no nodes");
+            return false;
+        }
+
+        // Node world matrices
+        std::vector<ozz::math::Float4x4> nodeWorld;
+        BuildWorldMatrices(model, nodeWorld);
+
+        // Ozz canon + map
+        const int ozzJ = ozzSkel.num_joints();
+        std::vector<std::string> ozzCanonByIndex(ozzJ);
+        std::unordered_map<std::string, int> ozzMap;
+
+        {
+            auto names = ozzSkel.joint_names();
+            for (int i = 0; i < ozzJ; ++i) {
+                std::string c = Canon(names[i]);
+                ozzCanonByIndex[i] = c;
+                ozzMap.emplace(c, i);
+            }
+        }
+
+        int hipsIndex = 0;
+        if (auto it = ozzMap.find("hips"); it != ozzMap.end())
+            hipsIndex = it->second;
+        else if (auto it = ozzMap.find("pelvis"); it != ozzMap.end())
+            hipsIndex = it->second;
+
+        // CSV canonical map: GLBjointNameCanon -> Ozz joint index
+        std::unordered_map<std::string, int> csvCanon2Ozz;
+        if (!csvRawMap.empty()) {
+            for (auto& kv : csvRawMap) {
+                std::string g = Canon(kv.first);
+                std::string o = Canon(kv.second);
+                if (o == "na" || o == "n/a" || o == "none" ||
+                    o == "null" || o.empty())
+                {
+                    csvCanon2Ozz[g] = -1;
+                    continue;
+                }
+                auto it = ozzMap.find(o);
+                if (it != ozzMap.end()) {
+                    csvCanon2Ozz[g] = it->second;
+                }
+                else {
+                    ParsedName q = ParseCanon(o);
+                    int best = -1, scb = -100000;
+                    for (int oi = 0; oi < ozzJ; ++oi) {
+                        int sc = ScoreMatch(ozzCanonByIndex[oi], q);
+                        if (sc > scb) { scb = sc; best = oi; }
+                    }
+                    if (best >= 0 && scb >= 6)
+                        csvCanon2Ozz[g] = best;
+                }
+            }
+        }
+
+        out.parts.clear();
+        out.invBindGLB_slots.clear();
+        out.jointCount = ozzJ;
+
+        // Map skin index → out.invBindGLB_slots slot
+        std::unordered_map<int, int> skinToSlot;
+
+        // Pre-scan which skins are referenced by skinned nodes
+        std::unordered_set<int> usedSkins;
+        for (size_t ni = 0; ni < model.nodes.size(); ++ni) {
+            const auto& nd = model.nodes[ni];
+            if (nd.mesh < 0 || nd.skin < 0) continue;
+            const auto& me = model.meshes[nd.mesh];
+
+            for (const auto& p : me.primitives) {
+                if (p.attributes.count("JOINTS_0") &&
+                    p.attributes.count("WEIGHTS_0"))
+                {
+                    usedSkins.insert(nd.skin);
+                    break;
+                }
+            }
+        }
+
+        if (usedSkins.empty()) {
+            spdlog::warn("[mesh] no skinned primitives in GLB.");
+            out.loaded = false;
+            return true;
+        }
+
+        for (int skinIndex : usedSkins) {
+            const auto& skin = model.skins[skinIndex];
+            if (skin.inverseBindMatrices < 0) {
+                spdlog::warn("[skin {}] missing inverseBindMatrices, skipping", skinIndex);
+                continue;
+            }
+
+            const auto& accIBM = model.accessors[skin.inverseBindMatrices];
+            if (accIBM.type != TINYGLTF_TYPE_MAT4 ||
+                accIBM.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT)
+            {
+                spdlog::warn("[skin {}] inverseBindMatrices not mat4 float",
+                    skinIndex);
+                continue;
+            }
+
+            std::vector<float> ibm;
+            if (!ReadAccessorFloats(model, accIBM, ibm)) {
+                spdlog::warn("[skin {}] IBM read failed", skinIndex);
+                continue;
+            }
+
+            const int glbJointCount = (int)accIBM.count;
+
+            // node → skinJointIndex
+            std::unordered_map<int, int> nodeToSkinIndex;
+            nodeToSkinIndex.reserve(glbJointCount);
+            for (int t = 0; t < glbJointCount; ++t)
+                nodeToSkinIndex[skin.joints[t]] = t;
+
+            // Build node → parentNode
+            std::vector<int> nodeParent(model.nodes.size(), -1);
+            for (size_t ni = 0; ni < model.nodes.size(); ++ni) {
+                for (int ch : model.nodes[ni].children)
+                    if ((size_t)ch < model.nodes.size())
+                        nodeParent[ch] = (int)ni;
+            }
+
+            // skin joint parent within same skin
+            std::vector<int> skinParent(glbJointCount, -1);
+            for (int t = 0; t < glbJointCount; ++t) {
+                int node = skin.joints[t];
+                int pNode = nodeParent[node];
+                auto it = nodeToSkinIndex.find(pNode);
+                if (it != nodeToSkinIndex.end())
+                    skinParent[t] = it->second;
+            }
+
+            // GLB → Ozz joint map
+            std::vector<int> glbToOzz(glbJointCount, -1);
+            int mapped = 0;
+            std::vector<std::string> sampleUn;
+
+            for (int gj = 0; gj < glbJointCount; ++gj) {
+                int nodeJ = skin.joints[gj];
+                std::string raw =
+                    (nodeJ >= 0 && nodeJ < (int)model.nodes.size())
+                    ? model.nodes[nodeJ].name
+                    : std::string();
+                std::string cg = Canon(raw);
+                int target = -1;
+
+                // CSV explicit
+                if (auto it = csvCanon2Ozz.find(cg);
+                    it != csvCanon2Ozz.end())
+                {
+                    target = it->second;
+                }
+
+                // leaf redirect
+                if (target < 0) {
+                    std::string red = RedirectLeafCanon(cg);
+                    if (red != cg) {
+                        if (auto it2 = csvCanon2Ozz.find(red);
+                            it2 != csvCanon2Ozz.end())
+                        {
+                            target = it2->second;
+                        }
+                        if (target < 0) {
+                            ParsedName q = ParseCanon(red);
+                            int best = -1, scb = -100000;
+                            for (int oi = 0; oi < ozzJ; ++oi) {
+                                int sc = ScoreMatch(ozzCanonByIndex[oi], q);
+                                if (sc > scb) { scb = sc; best = oi; }
+                            }
+                            if (best >= 0 && scb >= 6) target = best;
+                        }
+                    }
+                }
+
+                // heuristic direct / best-match
+                if (target < 0) {
+                    if (auto ex = ozzMap.find(cg); ex != ozzMap.end())
+                        target = ex->second;
+                }
+                if (target < 0) {
+                    ParsedName q = ParseCanon(cg);
+                    int best = -1, scb = -100000;
+                    for (int oi = 0; oi < ozzJ; ++oi) {
+                        int sc = ScoreMatch(ozzCanonByIndex[oi], q);
+                        if (sc > scb) { scb = sc; best = oi; }
+                    }
+                    if (best >= 0 && scb >= 7) target = best;
+                }
+
+                glbToOzz[gj] = target;
+                if (target >= 0) ++mapped;
+                else if ((int)sampleUn.size() < 24)
+                    sampleUn.push_back(raw);
+            }
+
+            spdlog::info("[skin {}] mapped {} / {} joints",
+                skinIndex, mapped, glbJointCount);
+            if (!sampleUn.empty()) {
+                spdlog::info("  sample unmapped:");
+                for (auto& s : sampleUn)
+                    spdlog::info("    - '{}'", s);
+            }
+
+            // Weighted-but-unmapped joints → nearest mapped ancestor
+            std::vector<uint32_t> usedByJoint(glbJointCount, 0);
+
+            for (size_t ni = 0; ni < model.nodes.size(); ++ni) {
+                const auto& nd = model.nodes[ni];
+                if (nd.skin != skinIndex || nd.mesh < 0) continue;
+                const auto& me = model.meshes[nd.mesh];
+
+                for (const auto& prim : me.primitives) {
+                    auto itJ = prim.attributes.find("JOINTS_0");
+                    auto itW = prim.attributes.find("WEIGHTS_0");
+                    if (itJ == prim.attributes.end() ||
+                        itW == prim.attributes.end())
+                        continue;
+
+                    const auto& accJ = model.accessors[itJ->second];
+                    const auto& accW = model.accessors[itW->second];
+
+                    std::vector<uint16_t> j16;
+                    if (accJ.componentType ==
+                        TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT)
+                    {
+                        if (!ReadAccessorVec<uint16_t>(
+                            model, accJ, j16, 4,
+                            TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT))
+                            continue;
+                    }
+                    else if (accJ.componentType ==
+                        TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE)
+                    {
+                        std::vector<uint8_t> j8;
+                        if (!ReadAccessorVec<uint8_t>(
+                            model, accJ, j8, 4,
+                            TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE))
+                            continue;
+                        j16.resize(j8.size());
+                        for (size_t i = 0; i < j8.size(); ++i)
+                            j16[i] = j8[i];
+                    }
+                    else {
+                        continue;
+                    }
+
+                    std::vector<float> wts;
+                    if (!ReadAccessorFloats(model, accW, wts) ||
+                        accW.type != TINYGLTF_TYPE_VEC4)
+                        continue;
+
+                    const size_t vcount = (j16.size() / 4);
+                    for (size_t i = 0; i < vcount; ++i) {
+                        uint16_t gj0 = j16[i * 4 + 0];
+                        uint16_t gj1 = j16[i * 4 + 1];
+                        uint16_t gj2 = j16[i * 4 + 2];
+                        uint16_t gj3 = j16[i * 4 + 3];
+                        float    w0 = wts[i * 4 + 0];
+                        float    w1 = wts[i * 4 + 1];
+                        float    w2 = wts[i * 4 + 2];
+                        float    w3 = wts[i * 4 + 3];
+
+                        if (gj0 < glbJointCount && w0 > 0) ++usedByJoint[gj0];
+                        if (gj1 < glbJointCount && w1 > 0) ++usedByJoint[gj1];
+                        if (gj2 < glbJointCount && w2 > 0) ++usedByJoint[gj2];
+                        if (gj3 < glbJointCount && w3 > 0) ++usedByJoint[gj3];
+                    }
+                }
+            }
+
+            for (int gj = 0; gj < glbJointCount; ++gj) {
+                if (usedByJoint[gj] && glbToOzz[gj] < 0) {
+                    int a = skinParent[gj];
+                    while (a >= 0 && glbToOzz[a] < 0)
+                        a = skinParent[a];
+                    if (a >= 0) {
+                        glbToOzz[gj] = glbToOzz[a];
+                        const int nodeJ = skin.joints[gj];
+                        const int nodeA = skin.joints[a];
+                        spdlog::info("[remap] fallback '{}' -> ancestor '{}'",
+                            model.nodes[nodeJ].name,
+                            model.nodes[nodeA].name);
+                    }
+                }
+            }
+
+            for (int gj = 0; gj < glbJointCount; ++gj) {
+                if (usedByJoint[gj] && glbToOzz[gj] < 0) {
+                    const int node = skin.joints[gj];
+                    const std::string& nm = model.nodes[node].name;
+                    spdlog::warn(
+                        "[warn] joint '{}' has {} weighted verts but is unmapped; "
+                        "will fall back to hips.",
+                        nm, usedByJoint[gj]);
+                }
+            }
+
+            // Build Ozz-ordered invBind for this skin
+            std::vector<ozz::math::Float4x4> invBindGLB(
+                (size_t)ozzJ, ozz::math::Float4x4::identity());
+
+            for (int gj = 0; gj < glbJointCount; ++gj) {
+                int oi = glbToOzz[gj];
+                if (oi >= 0) {
+                    invBindGLB[(size_t)oi] =
+                        MatFrom(&ibm[gj * 16]);
+                }
+            }
+
+            int slot = (int)out.invBindGLB_slots.size();
+            out.invBindGLB_slots.push_back(std::move(invBindGLB));
+            skinToSlot.emplace(skinIndex, slot);
+
+            // Add all nodes that reference this skin
+            for (size_t ni = 0; ni < model.nodes.size(); ++ni) {
+                const auto& nd = model.nodes[ni];
+                if (nd.skin != skinIndex || nd.mesh < 0) continue;
+                const auto& me = model.meshes[nd.mesh];
+
+                CpuPart part;
+                part.nodeWorld = nodeWorld[ni];
+                part.skinSlot = slot;
+
+                for (const auto& prim : me.primitives) {
+                    auto itPos = prim.attributes.find("POSITION");
+                    auto itJ = prim.attributes.find("JOINTS_0");
+                    auto itW = prim.attributes.find("WEIGHTS_0");
+                    auto itN = prim.attributes.find("NORMAL");
+                    auto itUV = prim.attributes.find("TEXCOORD_0");
+
+                    if (itPos == prim.attributes.end() ||
+                        itJ == prim.attributes.end() ||
+                        itW == prim.attributes.end())
+                        continue;
+
+                    const auto& accPos = model.accessors[itPos->second];
+                    const auto& accJ = model.accessors[itJ->second];
+                    const auto& accW = model.accessors[itW->second];
+
+                    std::vector<float> pos;
+                    if (!ReadAccessorFloats(model, accPos, pos) ||
+                        accPos.type != TINYGLTF_TYPE_VEC3)
+                        continue;
+
+                    // Optional normals
+                    std::vector<float> nrm;
+                    bool hasNrm = false;
+                    if (itN != prim.attributes.end()) {
+                        const auto& accN = model.accessors[itN->second];
+                        if (accN.type == TINYGLTF_TYPE_VEC3 &&
+                            ReadAccessorFloats(model, accN, nrm) &&
+                            nrm.size() >= accPos.count * 3)
+                        {
+                            hasNrm = true;
+                        }
+                    }
+
+                    // Optional UVs
+                    std::vector<float> uvs;
+                    bool hasUV = false;
+                    if (itUV != prim.attributes.end()) {
+                        const auto& accUV = model.accessors[itUV->second];
+                        if (accUV.type == TINYGLTF_TYPE_VEC2 &&
+                            ReadAccessorFloats(model, accUV, uvs) &&
+                            uvs.size() >= accPos.count * 2)
+                        {
+                            hasUV = true;
+                        }
+                    }
+
+
+                    // (Normals/UVs could also be pulled here if desired.)
+
+                    std::vector<uint16_t> j16;
+                    if (accJ.componentType ==
+                        TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT)
+                    {
+                        if (!ReadAccessorVec<uint16_t>(
+                            model, accJ, j16, 4,
+                            TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT))
+                            continue;
+                    }
+                    else if (accJ.componentType ==
+                        TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE)
+                    {
+                        std::vector<uint8_t> j8;
+                        if (!ReadAccessorVec<uint8_t>(
+                            model, accJ, j8, 4,
+                            TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE))
+                            continue;
+                        j16.resize(j8.size());
+                        for (size_t i = 0; i < j8.size(); ++i)
+                            j16[i] = j8[i];
+                    }
+                    else {
+                        continue;
+                    }
+
+                    std::vector<float> wts;
+                    if (!ReadAccessorFloats(model, accW, wts) ||
+                        accW.type != TINYGLTF_TYPE_VEC4)
+                        continue;
+
+                    if (prim.indices < 0) continue;
+                    const auto& accIdx = model.accessors[prim.indices];
+
+                    std::vector<uint32_t> idx;
+                    if (!ReadIndices(model, accIdx, idx))
+                        continue;
+
+                    size_t base = part.verts.size();
+                    part.verts.resize(base + accPos.count);
+
+                    for (size_t i = 0; i < accPos.count; ++i) {
+                        BindVertex v{};
+                        v.px = pos[i * 3 + 0];
+                        v.py = pos[i * 3 + 1];
+                        v.pz = pos[i * 3 + 2];
+
+                        // Normals (if present)
+                        if (hasNrm) {
+                            v.nx = nrm[i * 3 + 0];
+                            v.ny = nrm[i * 3 + 1];
+                            v.nz = nrm[i * 3 + 2];
+                        }
+                        else {
+                            // Fallback: up
+                            v.nx = 0.0f;
+                            v.ny = 1.0f;
+                            v.nz = 0.0f;
+                        }
+
+                        // UVs (if present)
+                        if (hasUV) {
+                            v.u = uvs[i * 2 + 0];
+                            // If this comes in flipped you can try 1.0f - uvs[i*2+1]
+                            v.v = uvs[i * 2 + 1];
+                        }
+                        else {
+                            v.u = 0.0f;
+                            v.v = 0.0f;
+                        }
+
+
+                        uint16_t gj[4] = {
+                            j16[i * 4 + 0],
+                            j16[i * 4 + 1],
+                            j16[i * 4 + 2],
+                            j16[i * 4 + 3]
+                        };
+                        float wt[4] = {
+                            wts[i * 4 + 0],
+                            wts[i * 4 + 1],
+                            wts[i * 4 + 2],
+                            wts[i * 4 + 3]
+                        };
+
+                        int  oj[4] = { -1,-1,-1,-1 };
+                        bool any = false;
+
+                        for (int k = 0; k < 4; ++k) {
+                            int m = (gj[k] < glbJointCount)
+                                ? glbToOzz[gj[k]]
+                                : -1;
+                            oj[k] = m;
+                            if (m < 0 || wt[k] <= 0.f) {
+                                wt[k] = 0.f;
+                            }
+                            else {
+                                any = true;
+                            }
+                        }
+
+                        if (!any) {
+                            oj[0] = hipsIndex;
+                            wt[0] = 1.f;
+                            oj[1] = oj[2] = oj[3] = hipsIndex;
+                            wt[1] = wt[2] = wt[3] = 0.f;
+                        }
+
+                        float s = wt[0] + wt[1] + wt[2] + wt[3];
+                        if (s <= 0.f) s = 1.f;
+                        wt[0] /= s; wt[1] /= s; wt[2] /= s; wt[3] /= s;
+
+                        v.j0 = (uint16_t)std::max(0, oj[0]); v.w0 = wt[0];
+                        v.j1 = (uint16_t)std::max(0, oj[1]); v.w1 = wt[1];
+                        v.j2 = (uint16_t)std::max(0, oj[2]); v.w2 = wt[2];
+                        v.j3 = (uint16_t)std::max(0, oj[3]); v.w3 = wt[3];
+
+                        part.verts[base + i] = v;
+                    }
+
+                    size_t old = part.idx.size();
+                    part.idx.resize(old + idx.size());
+                    for (size_t i = 0; i < idx.size(); ++i)
+                        part.idx[old + i] =
+                        (uint32_t)base + idx[i];
+                }
+
+                if (!part.verts.empty() && !part.idx.empty())
+                    out.parts.push_back(std::move(part));
+            }
+        }
+
+        if (out.parts.empty()) {
+            spdlog::warn("[mesh] no skinned parts across all skins; mesh disabled.");
+            out.loaded = false;
+            return true;
+        }
+
+        out.loaded = true;
+        spdlog::info(
+            "[ok] GLB aggregated: skins={} parts={} joints(ozz)={}",
+            out.invBindGLB_slots.size(),
+            out.parts.size(),
+            out.jointCount);
+
+        return true;
+    }
+
+    // -----------------------------------------------------------------------------
+    // RendererDX11 core
+    // -----------------------------------------------------------------------------
+
+    RendererDX11::RendererDX11() = default;
+
     RendererDX11::~RendererDX11() {
         SafeRelease(bonesSRV_);
         SafeRelease(bonesBuf_);
         SafeRelease(cbFrame_);
-        SafeRelease(il_);    SafeRelease(vs_);    SafeRelease(ps_);
-        SafeRelease(sampLinear_); SafeRelease(sampAniso_);
-        SafeRelease(VB_);    SafeRelease(IB_);
-        SafeRelease(rs_cullCW_);  SafeRelease(rs_flip_);
-        SafeRelease(dsv_);   SafeRelease(ds_);    SafeRelease(rtv_);
-        SafeRelease(sc_);    SafeRelease(ctx_);   SafeRelease(dev_);
 
+        SafeRelease(il_);
+        SafeRelease(vs_);
+        SafeRelease(ps_);
+
+        SafeRelease(sampLinear_);
+        SafeRelease(sampAniso_);
+
+        SafeRelease(VB_);
+        SafeRelease(IB_);
+
+        SafeRelease(rs_cullCW_);
+        SafeRelease(rs_flip_);
+        SafeRelease(dss_default_);
+        SafeRelease(dsv_);
+        SafeRelease(ds_);
+        SafeRelease(rtv_);
+
+        SafeRelease(sc_);
+        SafeRelease(ctx_);
+        SafeRelease(dev_);
     }
 
-    // ===== file load =====
-    bool RendererDX11::readFile(const std::wstring& path, std::vector<uint8_t>& out) {
-        FILE* f = nullptr; _wfopen_s(&f, path.c_str(), L"rb"); if (!f) return false;
-        fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
-        if (n <= 0) { fclose(f); return false; }
+    bool RendererDX11::readFile(
+        const std::wstring& path,
+        std::vector<uint8_t>& out)
+    {
+        FILE* f = nullptr;
+        _wfopen_s(&f, path.c_str(), L"rb");
+        if (!f) return false;
+
+        fseek(f, 0, SEEK_END);
+        long n = ftell(f);
+        fseek(f, 0, SEEK_SET);
+
+        if (n <= 0) {
+            fclose(f);
+            return false;
+        }
+
         out.resize((size_t)n);
-        fread(out.data(), 1, (size_t)n, f); fclose(f); return true;
+        fread(out.data(), 1, (size_t)n, f);
+        fclose(f);
+        return true;
     }
 
-    // ===== DX init =====
-    bool RendererDX11::init(const InitDX11& init) {
-        HWND hwnd = (HWND)init.nativeWindow;
-        W_ = init.width;
-        H_ = init.height;
-        vsync_ = init.vsync;
-
-        if (!hwnd || W_ <= 0 || H_ <= 0) return false;
+    bool RendererDX11::init(const InitDX11& initDX) {
+        W_ = initDX.width;
+        H_ = initDX.height;
 
         DXGI_SWAP_CHAIN_DESC sd{};
         sd.BufferCount = 2;
         sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        sd.BufferDesc = { (UINT)W_, (UINT)H_, {0,1}, DXGI_FORMAT_R8G8B8A8_UNORM };
-        sd.SampleDesc = { 1,0 };
-        sd.OutputWindow = hwnd;                  // <-- FIX: use nativeWindow
+        sd.BufferDesc.Width = (UINT)W_;
+        sd.BufferDesc.Height = (UINT)H_;
+        sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        sd.BufferDesc.RefreshRate.Numerator = 0;
+        sd.BufferDesc.RefreshRate.Denominator = 1;
+        sd.SampleDesc.Count = 1;
+        sd.SampleDesc.Quality = 0;
+        sd.OutputWindow = initDX.hwnd;
         sd.Windowed = TRUE;
         sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 
         D3D_FEATURE_LEVEL fl{};
         if (FAILED(D3D11CreateDeviceAndSwapChain(
-            nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
-            nullptr, 0, D3D11_SDK_VERSION,
-            &sd, &sc_, &dev_, &fl, &ctx_)))
+            nullptr,
+            D3D_DRIVER_TYPE_HARDWARE,
+            nullptr,
+            0,
+            nullptr,
+            0,
+            D3D11_SDK_VERSION,
+            &sd,
+            &sc_,
+            &dev_,
+            &fl,
+            &ctx_)))
+        {
             return false;
+        }
 
         if (!sc_) return false;
+
         resize(W_, H_);
 
-
-        // rasterizers
+        // Rasterizer states
         {
             D3D11_RASTERIZER_DESC rd{};
             rd.FillMode = D3D11_FILL_SOLID;
             rd.CullMode = D3D11_CULL_BACK;
             rd.DepthClipEnable = TRUE;
 
-            // CCW is front (standard, matches original bench)
+            // CW front
             rd.FrontCounterClockwise = TRUE;
-            dev_->CreateRasterizerState(&rd, &rs_cullCW_);
+            HRESULT hr = dev_->CreateRasterizerState(&rd, &rs_cullCW_);
+            assert(SUCCEEDED(hr) && rs_cullCW_);
 
-            // Flipped front for reflected meshes
-            rd.FrontCounterClockwise = FALSE;
-            dev_->CreateRasterizerState(&rd, &rs_flip_);
+            // CCW front (actual flip)
+            rd.FrontCounterClockwise = FALSE; // <-- FIX
+            hr = dev_->CreateRasterizerState(&rd, &rs_flip_);
+            assert(SUCCEEDED(hr) && rs_flip_);
+
+        }
+        {
+            D3D11_DEPTH_STENCIL_DESC dsd{};
+            dsd.DepthEnable = TRUE;
+            dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+            dsd.DepthFunc = D3D11_COMPARISON_LESS;
+
+            HRESULT hr = dev_->CreateDepthStencilState(&dsd, &dss_default_);
+            assert(SUCCEEDED(hr) && dss_default_);
         }
 
-        // shaders (compiled CSO — SAME FILENAMES as bench)
-        std::wstring exe = std::filesystem::current_path().wstring();
-        std::wstring vsPath = exe + L"\\data\\shaders\\hlsl\\RRF_CompatVS.cso";
-        std::wstring psPath = exe + L"\\data\\shaders\\hlsl\\RRF_CompatPS.cso";
-        if (!createShadersFromCSO(vsPath, psPath)) return false;
+        // Shaders (compiled CSO)
+        {
+            std::wstring exe = std::filesystem::current_path().wstring();
+            std::wstring vsPath =
+                exe + L"\\data\\shaders\\hlsl\\RRF_CompatVS.cso";
+            std::wstring psPath =
+                exe + L"\\data\\shaders\\hlsl\\RRF_CompatPS.cso";
 
-        // constant buffer b0
+            std::vector<uint8_t> vsb, psb;
+            if (!readFile(vsPath, vsb) ||
+                !readFile(psPath, psb))
+                return false;
+
+            if (FAILED(dev_->CreateVertexShader(
+                vsb.data(), vsb.size(), nullptr, &vs_)))
+                return false;
+            if (FAILED(dev_->CreatePixelShader(
+                psb.data(), psb.size(), nullptr, &ps_)))
+                return false;
+
+            D3D11_INPUT_ELEMENT_DESC ild[] = {
+                { "POSITION",    0, DXGI_FORMAT_R32G32B32_FLOAT,
+                  0,  0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                { "NORMAL",      0, DXGI_FORMAT_R32G32B32_FLOAT,
+                  0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                { "TEXCOORD",    0, DXGI_FORMAT_R32G32_FLOAT,
+                  0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                { "BLENDINDICES",0, DXGI_FORMAT_R32G32B32A32_UINT,
+                  0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                { "BLENDWEIGHT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT,
+                  0, 48, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+            };
+
+            if (FAILED(dev_->CreateInputLayout(
+                ild, _countof(ild),
+                vsb.data(), vsb.size(),
+                &il_)))
+                return false;
+        }
+
+        // Constant buffer b0
         {
             D3D11_BUFFER_DESC cbd{};
             cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-            cbd.ByteWidth = 192;  // matches bench CBFrame size (48 floats)
-            cbd.Usage = D3D11_USAGE_DYNAMIC; cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            dev_->CreateBuffer(&cbd, nullptr, &cbFrame_);
+            cbd.ByteWidth = 192; // 48 floats
+            cbd.Usage = D3D11_USAGE_DYNAMIC;
+            cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            if (FAILED(dev_->CreateBuffer(&cbd, nullptr, &cbFrame_)))
+                return false;
         }
 
-        // bones buffer t0 structured(64B) — allocate for up to 64+root
+        // Bones buffer (we'll dynamically resize in setSkinnedPaletteCM)
         {
             D3D11_BUFFER_DESC bd{};
             bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            bd.Usage = D3D11_USAGE_DYNAMIC; bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            bd.Usage = D3D11_USAGE_DYNAMIC;
+            bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
             bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
             bd.StructureByteStride = 64;
-            bd.ByteWidth = 64 * 65; // 64 entries + root
+            bd.ByteWidth = 64 * 64; // initial capacity
             dev_->CreateBuffer(&bd, nullptr, &bonesBuf_);
 
-            D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
-            sd.Format = DXGI_FORMAT_UNKNOWN; sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
-            sd.BufferEx.FirstElement = 0; sd.BufferEx.NumElements = 65;
-            dev_->CreateShaderResourceView(bonesBuf_, &sd, &bonesSRV_);
+            if (bonesBuf_) {
+                D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
+                sd.Format = DXGI_FORMAT_UNKNOWN;
+                sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
+                sd.BufferEx.FirstElement = 0;
+                sd.BufferEx.NumElements = 64;
+                dev_->CreateShaderResourceView(
+                    bonesBuf_, &sd, &bonesSRV_);
+            }
         }
 
-        // samplers
+        // Samplers
         {
-            D3D11_SAMPLER_DESC sl{}; sl.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-            sl.AddressU = sl.AddressV = sl.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-            sl.MaxLOD = D3D11_FLOAT32_MAX; dev_->CreateSamplerState(&sl, &sampLinear_);
+            D3D11_SAMPLER_DESC sl{};
+            sl.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+            sl.AddressU = sl.AddressV = sl.AddressW =
+                D3D11_TEXTURE_ADDRESS_WRAP;
+            sl.MaxLOD = D3D11_FLOAT32_MAX;
+            dev_->CreateSamplerState(&sl, &sampLinear_);
 
-            D3D11_SAMPLER_DESC sa{}; sa.Filter = D3D11_FILTER_ANISOTROPIC; sa.MaxAnisotropy = 8;
-            sa.AddressU = sa.AddressV = sa.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-            sa.MaxLOD = D3D11_FLOAT32_MAX; dev_->CreateSamplerState(&sa, &sampAniso_);
+            D3D11_SAMPLER_DESC sa{};
+            sa.Filter = D3D11_FILTER_ANISOTROPIC;
+            sa.MaxAnisotropy = 8;
+            sa.AddressU = sa.AddressV = sa.AddressW =
+                D3D11_TEXTURE_ADDRESS_WRAP;
+            sa.MaxLOD = D3D11_FLOAT32_MAX;
+            dev_->CreateSamplerState(&sa, &sampAniso_);
         }
 
         return true;
@@ -236,17 +1374,38 @@ namespace rr {
 
     void RendererDX11::resize(int w, int h) {
         if (!dev_ || !ctx_ || !sc_) return;
-        W_ = w; H_ = h;
-        SafeRelease(rtv_); SafeRelease(ds_); SafeRelease(dsv_);
-        sc_->ResizeBuffers(0, (UINT)W_, (UINT)H_, DXGI_FORMAT_UNKNOWN, 0);
 
-        ID3D11Texture2D* back = nullptr; sc_->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&back);
-        if (back) { dev_->CreateRenderTargetView(back, nullptr, &rtv_); back->Release(); }
+        W_ = w;
+        H_ = h;
+
+        SafeRelease(rtv_);
+        SafeRelease(ds_);
+        SafeRelease(dsv_);
+
+        sc_->ResizeBuffers(
+            0,
+            (UINT)W_,
+            (UINT)H_,
+            DXGI_FORMAT_UNKNOWN,
+            0);
+
+        ID3D11Texture2D* back = nullptr;
+        sc_->GetBuffer(0, __uuidof(ID3D11Texture2D),
+            (void**)&back);
+        if (back) {
+            dev_->CreateRenderTargetView(back, nullptr, &rtv_);
+            back->Release();
+        }
 
         D3D11_TEXTURE2D_DESC td{};
-        td.Width = (UINT)W_; td.Height = (UINT)H_;
-        td.MipLevels = 1; td.ArraySize = 1; td.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-        td.SampleDesc.Count = 1; td.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+        td.Width = (UINT)W_;
+        td.Height = (UINT)H_;
+        td.MipLevels = 1;
+        td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+        td.SampleDesc = { 1,0 };
+        td.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+
         dev_->CreateTexture2D(&td, nullptr, &ds_);
         dev_->CreateDepthStencilView(ds_, nullptr, &dsv_);
     }
@@ -254,72 +1413,40 @@ namespace rr {
     void RendererDX11::beginFrame(const float clear[4]) {
         ctx_->OMSetRenderTargets(1, &rtv_, dsv_);
         ctx_->ClearRenderTargetView(rtv_, clear);
-        ctx_->ClearDepthStencilView(dsv_, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
-        D3D11_VIEWPORT vp{ 0.f,0.f,(float)W_,(float)H_,0.f,1.f }; ctx_->RSSetViewports(1, &vp);
-    }
-    void RendererDX11::endFrame() { sc_->Present(1, 0); }
+        ctx_->ClearDepthStencilView(
+            dsv_,
+            D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
+            1.0f,
+            0);
 
-    // ===== shaders =====
-    bool RendererDX11::createShadersFromCSO(const std::wstring& vsPath, const std::wstring& psPath) {
-        std::vector<uint8_t> vsb, psb;
-        if (!readFile(vsPath, vsb) || !readFile(psPath, psb)) return false;
-
-        if (FAILED(dev_->CreateVertexShader(vsb.data(), vsb.size(), nullptr, &vs_))) return false;
-        if (FAILED(dev_->CreatePixelShader(psb.data(), psb.size(), nullptr, &ps_))) return false;
-
-        D3D11_INPUT_ELEMENT_DESC ild[] = {
-          {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,     0,  0, D3D11_INPUT_PER_VERTEX_DATA,0},
-          {"NORMAL",  0,DXGI_FORMAT_R32G32B32_FLOAT,     0, 12, D3D11_INPUT_PER_VERTEX_DATA,0},
-          {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,        0, 24, D3D11_INPUT_PER_VERTEX_DATA,0},
-          {"BLENDINDICES",0,DXGI_FORMAT_R32G32B32A32_UINT,0, 32, D3D11_INPUT_PER_VERTEX_DATA,0},
-          {"BLENDWEIGHT", 0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,48, D3D11_INPUT_PER_VERTEX_DATA,0},
+        D3D11_VIEWPORT vp{
+            0.f, 0.f,
+            (float)W_, (float)H_,
+            0.f, 1.f
         };
-        if (FAILED(dev_->CreateInputLayout(ild, _countof(ild), vsb.data(), vsb.size(), &il_))) return false;
+        ctx_->RSSetViewports(1, &vp);
+    }
+
+    void RendererDX11::endFrame() {
+        sc_->Present(1, 0);
+    }
+
+    // -----------------------------------------------------------------------------
+    // GLB / Ozz loading
+    // -----------------------------------------------------------------------------
+
+    bool RendererDX11::loadGLB(const std::filesystem::path& path) {
+        if (!std::filesystem::exists(path)) {
+            spdlog::error("[rr_dx11] loadGLB: file not found '{}'",
+                path.string());
+            return false;
+        }
+        glbPath_ = path;
+        spdlog::info("[rr_dx11] remember GLB '{}'", path.string());
         return true;
     }
 
-    // ===== textures (WIC) =====
-    ID3D11ShaderResourceView* RendererDX11::LoadSRV_WIC(ID3D11Device* dev, const std::wstring& file) {
-        IWICImagingFactory* f = nullptr; IWICBitmapDecoder* dec = nullptr; IWICBitmapFrameDecode* fr = nullptr;
-        IWICFormatConverter* cvt = nullptr; ID3D11ShaderResourceView* out = nullptr;
-
-        auto cleanup = [&]() { if (cvt)cvt->Release(); if (fr)fr->Release(); if (dec)dec->Release(); if (f)f->Release(); };
-
-        if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) { cleanup(); return nullptr; }
-        if (FAILED(f->CreateDecoderFromFilename(file.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnLoad, &dec))) { cleanup(); return nullptr; }
-        if (FAILED(dec->GetFrame(0, &fr))) { cleanup(); return nullptr; }
-        if (FAILED(f->CreateFormatConverter(&cvt))) { cleanup(); return nullptr; }
-        if (FAILED(cvt->Initialize(fr, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) { cleanup(); return nullptr; }
-
-        UINT w = 0, h = 0; fr->GetSize(&w, &h); if (!w || !h) { cleanup(); return nullptr; }
-        std::vector<uint8_t> rgba((size_t)w * h * 4); if (FAILED(cvt->CopyPixels(nullptr, w * 4, (UINT)rgba.size(), rgba.data()))) { cleanup(); return nullptr; }
-
-        D3D11_TEXTURE2D_DESC td{}; td.Width = w; td.Height = h; td.MipLevels = 1; td.ArraySize = 1; td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        td.SampleDesc.Count = 1; td.BindFlags = D3D11_BIND_SHADER_RESOURCE; td.Usage = D3D11_USAGE_IMMUTABLE;
-        D3D11_SUBRESOURCE_DATA srd{ rgba.data(), w * 4, 0 };
-        ID3D11Texture2D* tex = nullptr; if (FAILED(dev->CreateTexture2D(&td, &srd, &tex))) { cleanup(); return nullptr; }
-        dev->CreateShaderResourceView(tex, nullptr, &out); tex->Release(); cleanup(); return out;
-    }
-
-    bool RendererDX11::loadGLB(const std::filesystem::path& path)
-    {
-        if (!std::filesystem::exists(path)) return false;
-        const std::wstring wpath = path.wstring();
-
-        gltfRig_ = rr::GLTFScene{};
-        std::string err;
-        if (!rr::LoadGLB(wpath, gltfRig_, &err)) return false;
-
-        gltfBind_ = rr::Pose{};
-        rr::BuildBindPose(gltfRig_, gltfBind_);
-        rr::ComputeGlobals(gltfRig_.skin, gltfBind_);
-
-        // IMPORTANT: don't build VB yet; we need gltfToOzz_ first.
-        return true;
-    }
-
-
-    bool rr::RendererDX11::getDxHandles(rr::DxHandles& out) const {
+    bool RendererDX11::getDxHandles(DxHandles& out) const {
         out.dev = dev_;
         out.ctx = ctx_;
         out.swap = sc_;
@@ -328,15 +1455,13 @@ namespace rr {
         return out.dev && out.ctx;
     }
 
-
-
     bool RendererDX11::loadOzzRig(
         const std::string& root,
         const std::vector<std::pair<std::string, std::string>>& nameToRelClip)
     {
-        // 1) Load rig + clips into ozzPkg_
         if (!ozzPkg_.load(root, nameToRelClip)) {
-            spdlog::error("[ozz] RigPackage::load failed (root='{}')", root);
+            spdlog::error("[ozz] RigPackage::load failed (root='{}')",
+                root);
             return false;
         }
 
@@ -346,59 +1471,72 @@ namespace rr {
             return false;
         }
 
-        // 2) Build a list of valid clips (tracks == joints)
+        // Valid clips
         std::vector<std::string> clipNames;
         clipNames.reserve(nameToRelClip.size());
         for (const auto& p : nameToRelClip) {
             if (const auto* c = ozzPkg_.bank.get(p.first.c_str())) {
-                if (c->num_tracks() == ozzJ) {
+                if (c->num_tracks() == ozzJ)
                     clipNames.push_back(p.first);
-                }
             }
         }
         if (clipNames.empty()) {
-            spdlog::error("[ozz] no bindable clips (tracks != joints)");
+            spdlog::error(
+                "[ozz] no bindable clips (tracks != joints)");
             return false;
         }
 
         int startIdx = 0;
         {
-            const char* prefer[] = { "Walk_Loop","Idle_Loop","Jog_Fwd_Loop","Sprint_Loop" };
+            const char* prefer[] = {
+                "Idle_Loop","Walk_Loop",
+                "Jog_Fwd_Loop","Sprint_Loop"
+            };
             for (const char* n : prefer) {
                 auto it = std::find_if(
                     clipNames.begin(), clipNames.end(),
-                    [&](const std::string& s) { return _stricmp(s.c_str(), n) == 0; }
-                );
+                    [&](const std::string& s) {
+                        return _stricmp(s.c_str(), n) == 0;
+                    });
                 if (it != clipNames.end()) {
                     startIdx = int(it - clipNames.begin());
                     break;
                 }
             }
         }
-        const char* clipName = clipNames[(size_t)startIdx].c_str();
-        const ozz::animation::Animation* clip = ozzPkg_.bank.get(clipName);
 
-        // 4) Bind clip to internal player and seek to t=0
+        const char* clipName =
+            clipNames[(size_t)startIdx].c_str();
+        const ozz::animation::Animation* clip =
+            ozzPkg_.bank.get(clipName);
+
         if (!ozzPlayer_.bind(&ozzPkg_.rig, clip)) {
-            spdlog::error("[ozz] Player::bind failed for clip '{}'", clipName);
+            spdlog::error("[ozz] Player::bind failed for clip '{}'",
+                clipName);
             return false;
         }
-        ozzPlayer_.setLoop(true);      // make sure it loops
-        ozzPlayer_.setSpeed(1.0f);     // normal speed
+
+        ozzPlayer_.setLoop(true);
+        ozzPlayer_.setSpeed(1.0f);
         ozzPlayer_.seekNormalized(0.0f);
 
-        spdlog::info("[ozz] bound start clip='{}' tracks={} dur={:.3f}s",
+        spdlog::info(
+            "[ozz] bound start clip='{}' tracks={} dur={:.3f}s",
             clipName, clip->num_tracks(), clip->duration());
 
-        // 5) Hips index discovery (same as bench)
+        // Discover hips index
         hipsIndex_ = 0;
         {
             auto names = ozzPkg_.rig.skeleton.joint_names();
             for (int i = 0; i < ozzJ; ++i) {
                 std::string n = names[i];
                 std::transform(n.begin(), n.end(), n.begin(),
-                    [](unsigned char c) { return (char)std::tolower(c); });
-                if (n == "hips" || n == "pelvis" || n == "def-hips") {
+                    [](unsigned char c) {
+                        return (char)std::tolower(c);
+                    });
+                if (n == "hips" || n == "pelvis" ||
+                    n == "def-hips")
+                {
                     hipsIndex_ = i;
                     break;
                 }
@@ -406,80 +1544,283 @@ namespace rr {
             spdlog::info("[ozz] hipsIndex_={}", hipsIndex_);
         }
 
-        // 6) Build remap + invBind + VB/IB now that rig & palette exist
-        if (!buildRemapAndInvBind(gltfRig_, gltfBind_, nameToRelClip)) {
-            spdlog::error("[remap] buildRemapAndInvBind failed");
+        if (glbPath_.empty()) {
+            spdlog::error(
+                "[rr_dx11] loadOzzRig called before loadGLB");
             return false;
         }
 
-        if (!buildGLBVertexBuffers(gltfRig_)) {
-            spdlog::error("[vb] buildGLBVertexBuffers failed");
+        CpuModel model{};
+        if (!buildCpuModelFromGLB(glbPath_, ozzPkg_.rig, model)) {
+            spdlog::error(
+                "[rr_dx11] buildCpuModelFromGLB failed");
+            return false;
+        }
+
+        if (!buildGLBVertexBuffersFromCpuModel(model)) {
+            spdlog::error(
+                "[rr_dx11] buildGLBVertexBuffersFromCpuModel failed");
+            return false;
+        }
+
+        jointCount_ = model.jointCount;
+
+        // Convert invBind to float[16]
+        invBindSlots_.clear();
+        invBindSlots_.resize(model.invBindGLB_slots.size());
+        for (size_t s = 0; s < model.invBindGLB_slots.size(); ++s) {
+            const auto& src = model.invBindGLB_slots[s];
+            auto& dst = invBindSlots_[s];
+            dst.resize(src.size());
+            for (size_t j = 0; j < src.size(); ++j)
+                Float4x4ToArray(src[j], dst[j]);
+        }
+        // For now: single‑skin path → flatten skin 0 into invBindGLB_OZZ_
+        invBindGLB_OZZ_.clear();
+        if (!invBindSlots_.empty()) {
+            invBindGLB_OZZ_ = invBindSlots_[0];   // skin 0
+        }
+
+        return true;
+    }
+
+    // Build CpuModel from GLB + skeleton, using bench logic
+    bool RendererDX11::buildCpuModelFromGLB(
+        const std::filesystem::path& glbPath,
+        const RF::Rig& rig,
+        CpuModel& outModel)
+    {
+        std::unordered_map<std::string, std::string> csvMap;
+        std::filesystem::path root = std::filesystem::current_path();
+        std::filesystem::path csvP = root / "remap.csv";
+        LoadRemapCSV(csvP, csvMap); // fine if this fails – heuristics still run
+
+        if (!LoadGLBToCpuModel(glbPath, rig.skeleton, csvMap, outModel))
+            return false;
+
+        if (!outModel.loaded || outModel.parts.empty()) {
+            spdlog::error(
+                "[rr_dx11] CpuModel loaded=false or no parts");
             return false;
         }
 
         return true;
     }
 
+    // Turn CpuModel (bench) into VB/IB + draw list
+    bool RendererDX11::buildGLBVertexBuffersFromCpuModel(
+        const CpuModel& model)
+    {
+        struct VSkinned {
+            float    px, py, pz;
+            float    nx, ny, nz;
+            float    u, v;
+            uint32_t j0, j1, j2, j3;
+            float    w0, w1, w2, w3;
+        };
+        static_assert(sizeof(VSkinned) == 64,
+            "VSkinned must be 64 bytes");
 
+        gpuParts_.clear();
+        SafeRelease(VB_);
+        SafeRelease(IB_);
+        indexCount_ = 0;
 
-    bool RendererDX11::loadMaterialsV1(const std::wstring& jsonPath,
+        if (!dev_ || model.parts.empty() || model.jointCount <= 0)
+            return false;
+
+        std::vector<VSkinned> vb;
+        std::vector<uint32_t> ib;
+
+        size_t estVerts = 0, estIdx = 0;
+        for (const auto& p : model.parts) {
+            estVerts += p.verts.size();
+            estIdx += p.idx.size();
+        }
+        vb.reserve(estVerts);
+        ib.reserve(estIdx);
+
+        for (const auto& part : model.parts) {
+            if (part.verts.empty() || part.idx.empty())
+                continue;
+
+            uint32_t partVertexBase = (uint32_t)vb.size();
+            uint32_t partIndexBase = (uint32_t)ib.size();
+
+            for (const auto& s : part.verts) {
+                VSkinned v{};
+                v.px = s.px; v.py = s.py; v.pz = s.pz;
+                v.nx = s.nx; v.ny = s.ny; v.nz = s.nz;
+                v.u = s.u;  v.v = s.v;
+                v.j0 = (uint32_t)s.j0;
+                v.j1 = (uint32_t)s.j1;
+                v.j2 = (uint32_t)s.j2;
+                v.j3 = (uint32_t)s.j3;
+                v.w0 = s.w0; v.w1 = s.w1; v.w2 = s.w2; v.w3 = s.w3;
+                vb.push_back(v);
+            }
+
+            for (uint32_t idx : part.idx)
+                ib.push_back(partVertexBase + idx);
+
+            GpuPartDraw draw{};
+            draw.startIndex = partIndexBase;
+            draw.indexCount = (uint32_t)part.idx.size();
+            draw.skinSlot = part.skinSlot;
+            Float4x4ToArray(part.nodeWorld, draw.nodeWorld);
+
+            gpuParts_.push_back(draw);
+        }
+
+        if (vb.empty() || ib.empty() || gpuParts_.empty()) {
+            spdlog::error(
+                "[rr_dx11] CpuModel produced no VB/IB or no parts");
+            return false;
+        }
+
+        // VB
+        {
+            D3D11_BUFFER_DESC bd{};
+            bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+            bd.ByteWidth = (UINT)(vb.size() * sizeof(VSkinned));
+            bd.Usage = D3D11_USAGE_DEFAULT;
+
+            D3D11_SUBRESOURCE_DATA sd{};
+            sd.pSysMem = vb.data();
+
+            if (FAILED(dev_->CreateBuffer(&bd, &sd, &VB_))) {
+                spdlog::error("[vb] CreateBuffer(VB_) failed");
+                return false;
+            }
+        }
+
+        // IB
+        {
+            D3D11_BUFFER_DESC bd{};
+            bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
+            bd.ByteWidth = (UINT)(ib.size() * sizeof(uint32_t));
+            bd.Usage = D3D11_USAGE_DEFAULT;
+
+            D3D11_SUBRESOURCE_DATA sd{};
+            sd.pSysMem = ib.data();
+
+            if (FAILED(dev_->CreateBuffer(&bd, &sd, &IB_))) {
+                spdlog::error("[vb] CreateBuffer(IB_) failed");
+                SafeRelease(VB_);
+                return false;
+            }
+        }
+
+        indexCount_ = (uint32_t)ib.size();
+        spdlog::info(
+            "[vb] built vtx={} idx={} parts={}",
+            (uint32_t)vb.size(),
+            indexCount_,
+            (uint32_t)gpuParts_.size());
+
+        return true;
+    }
+
+    // -----------------------------------------------------------------------------
+    // Materials / textures
+    // -----------------------------------------------------------------------------
+
+    bool RendererDX11::loadMaterialsV1(
+        const std::wstring& jsonPath,
         std::unordered_map<std::string, MaterialCPU>& out)
     {
         out.clear();
 
-        // read the file
         std::vector<uint8_t> bytes;
-        if (!readFile(jsonPath, bytes)) return false;
-        std::string s(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        if (!readFile(jsonPath, bytes))
+            return false;
 
-        nlohmann::json j = nlohmann::json::parse(s, nullptr, /*allow_exceptions=*/false);
-        if (j.is_discarded() || !j.contains("materials")) return false;
+        std::string s(reinterpret_cast<const char*>(bytes.data()),
+            bytes.size());
 
-        const nlohmann::json meta = j.contains("meta") ? j["meta"] : nlohmann::json::object();
+        nlohmann::json j = nlohmann::json::parse(
+            s, nullptr, /*allow_exceptions=*/false);
+        if (j.is_discarded() || !j.contains("materials"))
+            return false;
+
+        const nlohmann::json meta =
+            j.contains("meta") ? j["meta"]
+            : nlohmann::json::object();
 
         auto srgbToLinear = [](float c)->float {
-            return (c <= 0.04045f) ? (c / 12.92f) : std::pow((c + 0.055f) / 1.055f, 2.4f);
+            return (c <= 0.04045f)
+                ? (c / 12.92f)
+                : std::pow((c + 0.055f) / 1.055f, 2.4f);
             };
 
-        auto hexSRGBtoLinearRGBA = [&](const std::string& hex, float out4[4], float alpha = 1.0f) {
-            std::string h = hex;
-            if (!h.empty() && h[0] == '#') h.erase(h.begin());
-            unsigned v = 0;
-            if (h.size() >= 6) { std::stringstream ss; ss << std::hex << h.substr(0, 6); ss >> v; }
-            float r = ((v >> 16) & 0xFF) / 255.f;
-            float g = ((v >> 8) & 0xFF) / 255.f;
-            float b = ((v) & 0xFF) / 255.f;
-            out4[0] = srgbToLinear(r);
-            out4[1] = srgbToLinear(g);
-            out4[2] = srgbToLinear(b);
-            out4[3] = alpha;
+        auto hexSRGBtoLinearRGBA =
+            [&](const std::string& hex,
+                float out4[4],
+                float alpha = 1.0f)
+            {
+                std::string h = hex;
+                if (!h.empty() && h[0] == '#') h.erase(h.begin());
+                unsigned v = 0;
+                if (h.size() >= 6) {
+                    std::stringstream ss;
+                    ss << std::hex << h.substr(0, 6);
+                    ss >> v;
+                }
+                float r = ((v >> 16) & 0xFF) / 255.f;
+                float g = ((v >> 8) & 0xFF) / 255.f;
+                float b = ((v) & 0xFF) / 255.f;
+
+                out4[0] = srgbToLinear(r);
+                out4[1] = srgbToLinear(g);
+                out4[2] = srgbToLinear(b);
+                out4[3] = alpha;
             };
 
-        auto flagsFromJson = [&](const nlohmann::json& jMeta, const nlohmann::json& arr)->uint32_t {
-            uint32_t m = 0;
-            if (!jMeta.contains("flag_bits") || !arr.is_array()) return 0;
-            const auto& fb = jMeta["flag_bits"];
-            for (const auto& s : arr) {
-                if (!s.is_string()) continue;
-                auto it = fb.find(s.get<std::string>());
-                if (it != fb.end() && it->is_number_integer())
-                    m |= (uint32_t)it->get<int>();
-            }
-            return m;
+        auto flagsFromJson =
+            [&](const nlohmann::json& jMeta,
+                const nlohmann::json& arr)->uint32_t
+            {
+                uint32_t m = 0;
+                if (!jMeta.contains("flag_bits") ||
+                    !arr.is_array())
+                    return 0;
+                const auto& fb = jMeta["flag_bits"];
+                for (const auto& s : arr) {
+                    if (!s.is_string()) continue;
+                    auto it = fb.find(s.get<std::string>());
+                    if (it != fb.end() && it->is_number_integer())
+                        m |= (uint32_t)it->get<int>();
+                }
+                return m;
             };
 
         for (const auto& mj : j["materials"]) {
-            if (!mj.contains("id") || !mj["id"].is_string()) continue;
+            if (!mj.contains("id") || !mj["id"].is_string())
+                continue;
 
             MaterialCPU M{};
-            if (mj.contains("baseColor_srgb") && mj["baseColor_srgb"].is_string())
-                hexSRGBtoLinearRGBA(mj["baseColor_srgb"].get<std::string>(), M.baseColor, 1.0f);
-            else
-                M.baseColor[0] = M.baseColor[1] = M.baseColor[2] = 1.0f, M.baseColor[3] = 1.0f;
+
+            if (mj.contains("baseColor_srgb") &&
+                mj["baseColor_srgb"].is_string())
+            {
+                hexSRGBtoLinearRGBA(
+                    mj["baseColor_srgb"].get<std::string>(),
+                    M.baseColor,
+                    1.0f);
+            }
+            else {
+                M.baseColor[0] = M.baseColor[1] =
+                    M.baseColor[2] = M.baseColor[3] = 1.0f;
+            }
 
             float emi[4]{ 1,1,1,0 };
-            if (mj.contains("emissive_color") && mj["emissive_color"].is_string())
-                hexSRGBtoLinearRGBA(mj["emissive_color"].get<std::string>(), emi, 1.0f);
+            if (mj.contains("emissive_color") &&
+                mj["emissive_color"].is_string())
+            {
+                hexSRGBtoLinearRGBA(
+                    mj["emissive_color"].get<std::string>(),
+                    emi, 1.0f);
+            }
             M.emissive[0] = emi[0];
             M.emissive[1] = emi[1];
             M.emissive[2] = emi[2];
@@ -492,22 +1833,32 @@ namespace rr {
             M.ior = mj.value("ior", 1.5f);
             M.sss = mj.value("sss", 0.0f);
             M.clearcoat = mj.value("clearcoat", 0.0f);
-            M.clearcoatRough = mj.value("clearcoatRough", 0.0f);
+            M.clearcoatRough =
+                mj.value("clearcoatRough", 0.0f);
             M.anisotropy = mj.value("anisotropy", 0.0f);
             M.rimPower = mj.value("rim_power", 2.0f);
             M.rimGain = mj.value("rim_gain", 1.0f);
 
-            if (mj.contains("absorption") && mj["absorption"].is_array() && mj["absorption"].size() >= 3) {
-                M.absorption[0] = mj["absorption"][0].get<float>();
-                M.absorption[1] = mj["absorption"][1].get<float>();
-                M.absorption[2] = mj["absorption"][2].get<float>();
+            if (mj.contains("absorption") &&
+                mj["absorption"].is_array() &&
+                mj["absorption"].size() >= 3)
+            {
+                M.absorption[0] =
+                    mj["absorption"][0].get<float>();
+                M.absorption[1] =
+                    mj["absorption"][1].get<float>();
+                M.absorption[2] =
+                    mj["absorption"][2].get<float>();
                 M.absorption[3] = 0.0f;
             }
             else {
-                M.absorption[0] = M.absorption[1] = M.absorption[2] = 0.0f; M.absorption[3] = 0.0f;
+                M.absorption[0] = M.absorption[1] =
+                    M.absorption[2] = M.absorption[3] = 0.0f;
             }
 
-            M.flags = flagsFromJson(meta, mj.value("flags", nlohmann::json::array()));
+            M.flags = flagsFromJson(
+                meta,
+                mj.value("flags", nlohmann::json::array()));
 
             out.emplace(mj["id"].get<std::string>(), M);
         }
@@ -515,425 +1866,169 @@ namespace rr {
         return true;
     }
 
+    ID3D11ShaderResourceView* RendererDX11::LoadSRV_WIC(
+        ID3D11Device* dev,
+        const std::wstring& file)
+    {
+        IWICImagingFactory* f = nullptr;
+        IWICBitmapDecoder* dec = nullptr;
+        IWICBitmapFrameDecode* fr = nullptr;
+        IWICFormatConverter* cvt = nullptr;
+        ID3D11ShaderResourceView* out = nullptr;
 
-    TexSet RendererDX11::loadSuperhumanTextures(const std::wstring& exeRoot) {
+        auto cleanup = [&]() {
+            if (cvt) cvt->Release();
+            if (fr)  fr->Release();
+            if (dec) dec->Release();
+            if (f)   f->Release();
+            };
+
+        if (FAILED(CoCreateInstance(
+            CLSID_WICImagingFactory,
+            nullptr, CLSCTX_INPROC_SERVER,
+            IID_PPV_ARGS(&f))))
+        {
+            cleanup();
+            return nullptr;
+        }
+
+        if (FAILED(f->CreateDecoderFromFilename(
+            file.c_str(), nullptr, GENERIC_READ,
+            WICDecodeMetadataCacheOnLoad, &dec)))
+        {
+            cleanup();
+            return nullptr;
+        }
+
+        if (FAILED(dec->GetFrame(0, &fr))) {
+            cleanup();
+            return nullptr;
+        }
+
+        if (FAILED(f->CreateFormatConverter(&cvt))) {
+            cleanup();
+            return nullptr;
+        }
+
+        if (FAILED(cvt->Initialize(
+            fr, GUID_WICPixelFormat32bppRGBA,
+            WICBitmapDitherTypeNone,
+            nullptr, 0.0,
+            WICBitmapPaletteTypeCustom)))
+        {
+            cleanup();
+            return nullptr;
+        }
+
+        UINT w = 0, h = 0;
+        fr->GetSize(&w, &h);
+        if (!w || !h) {
+            cleanup();
+            return nullptr;
+        }
+
+        std::vector<uint8_t> rgba((size_t)w * h * 4);
+        if (FAILED(cvt->CopyPixels(
+            nullptr, w * 4,
+            (UINT)rgba.size(), rgba.data())))
+        {
+            cleanup();
+            return nullptr;
+        }
+
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = w;
+        td.Height = h;
+        td.MipLevels = 1;
+        td.ArraySize = 1;
+        td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.SampleDesc.Count = 1;
+        td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        td.Usage = D3D11_USAGE_IMMUTABLE;
+
+        D3D11_SUBRESOURCE_DATA srd{ rgba.data(), w * 4, 0 };
+
+        ID3D11Texture2D* tex = nullptr;
+        if (FAILED(dev->CreateTexture2D(&td, &srd, &tex))) {
+            cleanup();
+            return nullptr;
+        }
+
+        dev->CreateShaderResourceView(tex, nullptr, &out);
+        tex->Release();
+        cleanup();
+        return out;
+    }
+
+    TexSet RendererDX11::loadSuperhumanTextures(const std::wstring& exeRoot)
+    {
         TexSet ts{};
-        auto P = [&](const wchar_t* rel)->std::wstring { return exeRoot + L"\\data\\textures\\superhuman_man\\" + rel; };
-        ts.base = LoadSRV_WIC(dev_, P(L"T_Superhero_Male_Ligh.png"));            // or Dark.png
+        auto P = [&](const wchar_t* rel)->std::wstring {
+            auto path = exeRoot + L"\\data\\textures\\superhuman_man\\" + rel;
+            spdlog::info("[tex] trying '{}'", std::string(path.begin(), path.end()));
+            return path;
+            };
+        ts.base = LoadSRV_WIC(dev_, P(L"T_Superhero_Male_Ligh.png"));
         ts.norm = LoadSRV_WIC(dev_, P(L"T_Superhero_Male_Normal.png"));
-        ts.rma = LoadSRV_WIC(dev_, P(L"T_Superhero_Male_Roughness.png"));       // bind as rough-only (R channel)
+        ts.rma = LoadSRV_WIC(dev_, P(L"T_Superhero_Male_Roughness.png"));
+        spdlog::info("[tex] base={} norm={} rma={}",
+            (void*)ts.base, (void*)ts.norm, (void*)ts.rma);
         return ts;
     }
 
-    // ===== camera + anim =====
+    static inline float Det3_CM(const float m[16])
+    {
+        // basis vectors are the first 3 columns (x,y,z)
+        const float x0 = m[0], x1 = m[1], x2 = m[2];
+        const float y0 = m[4], y1 = m[5], y2 = m[6];
+        const float z0 = m[8], z1 = m[9], z2 = m[10];
+
+        // det = dot(cross(x,y), z)
+        const float cx = x1 * y2 - x2 * y1;
+        const float cy = x2 * y0 - x0 * y2;
+        const float cz = x0 * y1 - x1 * y0;
+        return cx * z0 + cy * z1 + cz * z2;
+    }
+
+    static inline bool IsMirrored_CM(const float m[16])
+    {
+        return Det3_CM(m) < 0.0f;
+    }
+
+    // -----------------------------------------------------------------------------
+    // ViewProj, animation, palette upload
+    // -----------------------------------------------------------------------------
+
     void RendererDX11::setViewProjCM(const float* vp16_cm) {
         std::memcpy(VPcm_.data(), vp16_cm, 16 * sizeof(float));
     }
-    void RendererDX11::setViewProjCM(const std::array<float, 16>& vp_cm) {
-        std::memcpy(VPcm_.data(), vp_cm.data(), 16 * sizeof(float));
+
+    void RendererDX11::setViewProjCM(
+        const std::array<float, 16>& vp_cm)
+    {
+        std::memcpy(VPcm_.data(),
+            vp_cm.data(),
+            16 * sizeof(float));
     }
+
     void RendererDX11::tickAnimation(float dt) {
-        if (!ozzPlayer_.valid())
-            return;
+        if (!ozzPlayer_.valid()) return;
 
         ozzPlayer_.setLoop(true);
         ozzPlayer_.setSpeed(1.0f);
-        float before = ozzPlayer_.time();
         ozzPlayer_.tick(dt);
-        float after = ozzPlayer_.time();
-
-        const ozz::math::Float4x4* pal = ozzPlayer_.palette();
-        if (pal && hipsIndex_ >= 0) {
-            const ozz::math::Float4x4& H = pal[hipsIndex_];
-            float tx = ozz::math::GetX(H.cols[3]);
-            float ty = ozz::math::GetY(H.cols[3]);
-            float tz = ozz::math::GetZ(H.cols[3]);
-            static int frame = 0;
-            spdlog::info("[rr/hip] frame={} t=({:.4f},{:.4f},{:.4f})  time={:.4f}->{:.4f}",
-                frame++, tx, ty, tz, before, after);
-        }
     }
 
-    // ===== compute mesh world (de-reflect) =====
-    std::array<float, 16> RendererDX11::computeMeshWorld_NoReflect(
-        const rr::GLTFScene& rig, const rr::Pose& bind, bool identityGm, bool* outReflected) const
+    void RendererDX11::setSkinnedPaletteCM(
+        const float* m16,
+        int count)
     {
-        if (outReflected) *outReflected = false;
-        if (identityGm || rig.skin.joints.empty())
-            return { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
-
-        int rootJoint = rig.skin.joints[0];
-        int meshNode = (rootJoint >= 0 && (size_t)rootJoint < rig.skin.nodeParent.size()) ?
-            rig.skin.nodeParent[(size_t)rootJoint] : -1;
-        if (meshNode < 0 || (size_t)meshNode >= bind.global.size())
-            return { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
-
-        std::array<float, 16> M = bind.global[(size_t)meshNode];
-
-        // Compute determinant of the 3x3 (rotation/scale) part (column-major)
-        const float m00 = M[0], m01 = M[4], m02 = M[8];
-        const float m10 = M[1], m11 = M[5], m12 = M[9];
-        const float m20 = M[2], m21 = M[6], m22 = M[10];
-
-        float det = m00 * (m11 * m22 - m12 * m21)
-            - m01 * (m10 * m22 - m12 * m20)
-            + m02 * (m10 * m21 - m11 * m20);
-
-        // If mirrored, flip X basis
-     // If mirrored, just flag it; let the rasterizer handle cull winding
-        if (det < 0.0f) {
-            if (outReflected) *outReflected = true;
-        }
-
-
-        // *** IMPORTANT: zero out translation so worldCM owns position ***
-        M[12] = 0.0f;
-        M[13] = 0.0f;
-        M[14] = 0.0f;
-
-        return M;
-    }
-
-
-    void RendererDX11::drawSkinnedAtWorld(const std::array<float, 16>& worldCM,
-        const MaterialCPU& mat,
-        const TexSet& tex,
-        bool identityGm)
-    {
-        const int ozzJ = ozzPkg_.rig.numJoints();
-        const ozz::math::Float4x4* ozzM = ozzPlayer_.palette();
-        const int palN = ozzPlayer_.paletteSize();
-
-        if (ozzJ <= 0 || !VB_ || !IB_ || !ozzM || palN < ozzJ)
+        if (!dev_ || !ctx_ || !m16 || count <= 0)
             return;
 
-        // --- mesh base / reflection as before ---
-        bool reflected = false;
-        auto meshBase = computeMeshWorld_NoReflect(gltfRig_, gltfBind_, identityGm, &reflected);
-
-        // instanceBase = worldCM * meshBase (column-major)
-        float instanceBase[16];
-        mul_col(instanceBase, worldCM.data(), meshBase.data());
-
-        // Debug: these are expected to be (0,0,0) in the bench because worldCM is identity
-        spdlog::info("[rr/draw] worldCM T = ({:.2f},{:.2f},{:.2f})",
-            worldCM[12], worldCM[13], worldCM[14]);
-        spdlog::info("[rr/draw] meshBase T = ({:.2f},{:.2f},{:.2f})",
-            meshBase[12], meshBase[13], meshBase[14]);
-        spdlog::info("[rr/draw] instanceBase T = ({:.2f},{:.2f},{:.2f})",
-            instanceBase[12], instanceBase[13], instanceBase[14]);
-
-        // --- build GPU palette: worldCM * meshBase * Wj * invBindGLB_OZZ_[j] ---
-
-        const int boneCount = ozzJ + 1;               // extra root slot for unmapped weights
-        std::vector<float> palette(boneCount * 16);   // flat float[16] per joint
-
-        for (int j = 0; j < ozzJ; ++j) {
-            // Ozz -> float[16] column-major
-            float Wj[16];
-            OzzToF16(ozzM[j], Wj);
-
-            // Wj * invBind (glTF inverse bind mapped to this Ozz joint)
-            float jointPose[16];
-            if ((size_t)j < invBindGLB_OZZ_.size()) {
-                const float* inv = invBindGLB_OZZ_[(size_t)j].data();
-                mul_col(jointPose, Wj, inv);          // jointPose = Wj * invBind
-            }
-            else {
-                // Safety: no invBind for this joint, just use Wj
-                std::memcpy(jointPose, Wj, sizeof(jointPose));
-            }
-
-            // Final: instanceBase * jointPose
-            float final[16];
-            mul_col(final, instanceBase, jointPose);  // final = worldCM * meshBase * Wj * invBind
-
-            std::memcpy(&palette[(size_t)j * 16], final, sizeof(final));
-        }
-
-        // ROOT slot for unmapped / -1 weights: just instanceBase (world transform)
-        std::memcpy(&palette[(size_t)ozzJ * 16], instanceBase, 16 * sizeof(float));
-
-        // Optional debug: see what the hip bone actually looks like on the GPU side
-        if (hipsIndex_ >= 0 && hipsIndex_ < ozzJ) {
-            const float* H = &palette[(size_t)hipsIndex_ * 16];
-            static int dbgFrames = 0;
-            if (dbgFrames < 120) {
-                spdlog::info("[rr/draw] hipBone[{}] T=({:.4f},{:.4f},{:.4f})",
-                    hipsIndex_, H[12], H[13], H[14]);
-                ++dbgFrames;
-            }
-        }
-
-        // Upload palette via the existing helper (keeps buffer/SRV logic in one place)
-        setSkinnedPaletteCM(palette.data(), boneCount);
-
-        // --- CBFrame / material (unchanged except we keep M = identity) ---
-        struct CBFrame {
-            float VP[16];
-            float M[16];
-            float mat0[4];
-            float mat1[4];
-            float dbg[4];
-        } cb{};
-
-        std::memcpy(cb.VP, VPcm_.data(), 64);
-
-        static const float I4[16] = {
-            1,0,0,0,
-            0,1,0,0,
-            0,0,1,0,
-            0,0,0,1
-        };
-        std::memcpy(cb.M, I4, sizeof(I4));
-
-        cb.mat0[0] = mat.baseColor[0];
-        cb.mat0[1] = mat.baseColor[1];
-        cb.mat0[2] = mat.baseColor[2];
-        cb.mat0[3] = 1.0f;
-
-        cb.mat1[0] = (tex.base ? 1.f : 0.f);
-        cb.mat1[1] = 0.f;
-
-        cb.dbg[0] = 2.f;
-        cb.dbg[1] = 0.f;
-        cb.dbg[2] = 0.f;
-        cb.dbg[3] = 0.f;
-
-        D3D11_MAPPED_SUBRESOURCE m{};
-        if (SUCCEEDED(ctx_->Map(cbFrame_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
-            std::memcpy(m.pData, &cb, sizeof(cb));
-            ctx_->Unmap(cbFrame_, 0);
-        }
-
-        // --- bind pipeline & draw as before ---
-        UINT stride = 64, offs = 0;
-        ctx_->IASetVertexBuffers(0, 1, &VB_, &stride, &offs);
-        ctx_->IASetIndexBuffer(IB_, DXGI_FORMAT_R32_UINT, 0);
-        ctx_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        ctx_->IASetInputLayout(il_);
-        ctx_->VSSetShader(vs_, nullptr, 0);
-        ctx_->PSSetShader(ps_, nullptr, 0);
-        ctx_->VSSetConstantBuffers(0, 1, &cbFrame_);
-
-        // bones SRV is already bound by setSkinnedPaletteCM
-
-        ID3D11ShaderResourceView* albedo = tex.base;
-        ctx_->PSSetShaderResources(0, 1, &albedo);
-
-        ID3D11ShaderResourceView* t1 = tex.norm;
-        ID3D11ShaderResourceView* t2 = tex.rma;
-        ctx_->PSSetShaderResources(1, 1, &t1);
-        ctx_->PSSetShaderResources(2, 1, &t2);
-
-        ID3D11SamplerState* sams[2] = { sampLinear_, sampAniso_ };
-        ctx_->PSSetSamplers(0, 2, sams);
-
-        ctx_->RSSetState(rs_flip_);
-        ctx_->DrawIndexed(indexCount_, 0, 0);
-    }
-
-
-
-
-    // ===== GLB → VB/IB =====
-    bool RendererDX11::buildGLBVertexBuffers(const rr::GLTFScene& rig) {
-        struct VSkinned {
-            float px, py, pz;        //  0
-            float nx, ny, nz;        // 12
-            float u, v;              // 24
-            uint32_t j0, j1, j2, j3; // 32
-            float w0, w1, w2, w3;    // 48
-        };
-        static_assert(sizeof(VSkinned) == 64, "VSkinned must be 64B");
-
-        const uint32_t stride = rig.mesh.stride;
-        if (stride < 64) return false;
-
-        const size_t vcount = rig.mesh.vertices.size() / stride;
-        const uint32_t indexCount = (uint32_t)rig.mesh.indices.size();
-
-        const int glbJ = (int)gltfToOzz_.size();
-        const int ozzJ = ozzPkg_.rig.numJoints();
-        const uint32_t ROOT_IDX = (uint32_t)ozzJ;
-
-        auto mapClamp = [&](int gltfJoint)->uint32_t {
-            int oi = (gltfJoint >= 0 && gltfJoint < glbJ) ? gltfToOzz_[(size_t)gltfJoint] : -1;
-            if (oi < 0) return ROOT_IDX;           // route -1/unmapped to ROOT slot
-            if (oi >= ozzJ) oi = ozzJ - 1;         // hard clamp
-            return (uint32_t)oi;
-            };
-
-        std::vector<VSkinned> vb(vcount);
-        const uint8_t* srcVB = rig.mesh.vertices.data();
-
-        size_t zeroW = 0;
-        for (size_t i = 0; i < vcount; ++i) {
-            const uint8_t* s = srcVB + i * stride;
-            VSkinned v{};
-
-            std::memcpy(&v.px, s + 0, 12);
-            std::memcpy(&v.nx, s + 12, 12);
-            std::memcpy(&v.u, s + 24, 8);
-
-            const uint32_t* j = reinterpret_cast<const uint32_t*>(s + 32);
-            const float* w = reinterpret_cast<const float*>(s + 48);
-
-            // Normalize defensively
-            float w0 = w[0], w1 = w[1], w2 = w[2], w3 = w[3];
-            float sum = w0 + w1 + w2 + w3;
-            if (sum > 1e-8f) { float inv = 1.f / sum; w0 *= inv; w1 *= inv; w2 *= inv; w3 *= inv; }
-            else { w0 = 1.f; w1 = w2 = w3 = 0.f; ++zeroW; }
-
-            // REMAP joint indices GLTF->OZZ (bench parity)
-            v.j0 = mapClamp((int)j[0]);
-            v.j1 = mapClamp((int)j[1]);
-            v.j2 = mapClamp((int)j[2]);
-            v.j3 = mapClamp((int)j[3]);
-
-            v.w0 = w0; v.w1 = w1; v.w2 = w2; v.w3 = w3;
-            vb[i] = v;
-        }
-
-        const uint32_t* idx32 = reinterpret_cast<const uint32_t*>(rig.mesh.indices.data());
-        std::vector<uint32_t> ib(indexCount);
-        std::memcpy(ib.data(), idx32, indexCount * sizeof(uint32_t));
-
-        // Create buffers
-        {
-            D3D11_BUFFER_DESC bd{}; bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-            bd.ByteWidth = (UINT)(vb.size() * sizeof(VSkinned));
-            D3D11_SUBRESOURCE_DATA sd{ vb.data(), 0, 0 };
-            dev_->CreateBuffer(&bd, &sd, &VB_);
-        }
-        {
-            D3D11_BUFFER_DESC bd{}; bd.BindFlags = D3D11_BIND_INDEX_BUFFER;
-            bd.ByteWidth = (UINT)(ib.size() * sizeof(uint32_t));
-            D3D11_SUBRESOURCE_DATA sd{ ib.data(), 0, 0 };
-            dev_->CreateBuffer(&bd, &sd, &IB_);
-        }
-
-        indexCount_ = indexCount;
-        spdlog::info("[vb] built vtx={} idx={} (zeroW={})", (uint32_t)vcount, indexCount_, (uint32_t)zeroW);
-        return VB_ && IB_;
-    }
-
-
-    // ===== Remap & InvBind =====
-    bool RendererDX11::buildRemapAndInvBind(
-        const rr::GLTFScene& rig, const rr::Pose& bind,
-        const std::vector<std::pair<std::string, std::string>>& nameToFile)
-    {
-        // build a simple best-pose remap (bench heuristic). If you already load remap.json, you can replace this with that path.
-        const int glbJ = (int)rig.skin.joints.size();
-        const int ozzJ = ozzPkg_.rig.numJoints();
-        if (glbJ <= 0 || ozzJ <= 0) return false;
-
-        gltfToOzz_.assign(glbJ, -1);
-        {
-            auto exeDirW = []() -> std::wstring {
-                wchar_t buf[MAX_PATH]; DWORD n = ::GetModuleFileNameW(nullptr, buf, MAX_PATH);
-                if (n == 0 || n == MAX_PATH) return std::filesystem::current_path().wstring();
-                std::wstring p(buf, buf + n);
-                size_t slash = p.find_last_of(L"\\/");
-                return (slash == std::wstring::npos) ? L"." : p.substr(0, slash);
-                }();
-
-            std::wstring remapPath = exeDirW + L"\\remap.json";
-            std::vector<int> fromJson;
-
-            bool loaded = LoadRemapJSON(remapPath, fromJson);
-            spdlog::info("[remap] exeDir='{}'  file='{}'  ozzJ={} gltfJ={}",
-                std::string(exeDirW.begin(), exeDirW.end()),
-                std::string(remapPath.begin(), remapPath.end()),
-                ozzJ, glbJ);
-
-            if (loaded && (int)fromJson.size() == glbJ) {
-                gltfToOzz_ = std::move(fromJson);
-                spdlog::info("[remap] using remap.json ({} entries)", glbJ);
-            }
-            else {
-                spdlog::warn("[remap] remap.json NOT FOUND (size {}) or count != gltfJ (expected {}), using heuristic",
-                    loaded ? (int)fromJson.size() : -1, glbJ);
-            }
-        }
-        // TPose/Idle reference palette from OZZ
-        std::vector<ozz::math::Float4x4> ozzRef;
-        {
-            int tpose = -1;
-            const char* prefer[] = { "A_TPose","TPose","Idle","Idle_Loop" };
-            for (int p = 0; p < 4; ++p) {
-                for (size_t i = 0; i < nameToFile.size(); ++i)
-                    if (_stricmp(nameToFile[i].first.c_str(), prefer[p]) == 0) { tpose = (int)i; break; }
-                if (tpose >= 0) break;
-            }
-            RF::Player bak = ozzPlayer_;
-            if (tpose >= 0) {
-                if (const auto* ref = ozzPkg_.bank.get(nameToFile[(size_t)tpose].first.c_str())) {
-                    ozzPlayer_.bind(&ozzPkg_.rig, ref);
-                    ozzPlayer_.tick(0.0f);
-                }
-            }
-            const ozz::math::Float4x4* P = ozzPlayer_.palette();
-            int N = ozzPlayer_.paletteSize();
-            if (P && N > 0) ozzRef.assign(P, P + N);
-            ozzPlayer_ = bak;
-        }
-
-        // brute-map by minimal squared error of global mats at bind pose
-        for (int gj = 0; gj < glbJ; ++gj) {
-            int node = rig.skin.joints[(size_t)gj];
-            if (node < 0 || (size_t)node >= bind.global.size()) continue;
-            const float* Gm = bind.global[(size_t)node].data();
-
-            float best = 1e30f; int bestK = -1;
-            for (int k = 0; k < (int)ozzRef.size(); ++k) {
-                alignas(16) float b[16]; std::memcpy(b, &ozzRef[(size_t)k], 64);
-                float d = 0.f;
-                for (int r = 0; r < 3; ++r) { int base = r * 4; for (int c = 0; c < 4; ++c) { float e = Gm[base + c] - b[base + c]; d += e * e; } }
-                if (d < best) { best = d; bestK = k; }
-            }
-            if (bestK >= 0 && best < 1e-1f) gltfToOzz_[(size_t)gj] = bestK;
-            else gltfToOzz_[(size_t)gj] = (gj < ozzJ ? gj : ozzJ - 1);
-        }
-
-        // choose invBind per OZZ joint from GLTF invBind that is used most by vertices (simple bestCount like bench)
-        std::vector<uint32_t> used((size_t)glbJ, 0);
-        const uint8_t* srcVB = rig.mesh.vertices.data();
-        const uint32_t stride = rig.mesh.stride;
-        const size_t vcount = rig.mesh.vertices.size() / stride;
-        for (size_t i = 0; i < vcount; ++i) {
-            const uint8_t* s = srcVB + i * stride;
-            const uint32_t* j = reinterpret_cast<const uint32_t*>(s + 32);
-            const float* w = reinterpret_cast<const float*>(s + 48);
-            if (w[0] > 0 && j[0] < (uint32_t)glbJ) ++used[j[0]];
-            if (w[1] > 0 && j[1] < (uint32_t)glbJ) ++used[j[1]];
-            if (w[2] > 0 && j[2] < (uint32_t)glbJ) ++used[j[2]];
-            if (w[3] > 0 && j[3] < (uint32_t)glbJ) ++used[j[3]];
-        }
-
-        invBindGLB_OZZ_.assign((size_t)ozzJ, { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 });
-        std::vector<uint32_t> bestCount((size_t)ozzJ, 0);
-        for (int gj = 0; gj < glbJ; ++gj) {
-            int oi = gltfToOzz_[(size_t)gj]; if (oi < 0 || oi >= ozzJ) continue;
-            const uint32_t cnt = used[(size_t)gj];
-            if (cnt >= bestCount[(size_t)oi]) {
-                invBindGLB_OZZ_[(size_t)oi] = rig.skin.invBind[(size_t)gj];
-                bestCount[(size_t)oi] = cnt;
-            }
-        }
-
-        return true;
-    }
-    void rr::RendererDX11::setSkinnedPaletteCM(const float* m16, int count)
-    {
-        if (!dev_ || !ctx_ || !m16 || count <= 0) return;
-
-        // keep a small per-process cap so we can grow once and reuse
         static UINT sBoneCapacity = 0;
         const UINT needed = (UINT)count;
 
-        // (Re)allocate if buffer missing or too small
         if (!bonesBuf_ || needed > sBoneCapacity) {
             SafeRelease(bonesSRV_);
             SafeRelease(bonesBuf_);
@@ -943,37 +2038,221 @@ namespace rr {
             bd.Usage = D3D11_USAGE_DYNAMIC;
             bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
             bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-            bd.StructureByteStride = 64;               // 16 floats per matrix
-            bd.ByteWidth = needed * 64;      // count * 64 bytes
+            bd.StructureByteStride = 64;
+            bd.ByteWidth = needed * 64;
 
-            if (FAILED(dev_->CreateBuffer(&bd, nullptr, &bonesBuf_))) {
+            if (FAILED(dev_->CreateBuffer(&bd, nullptr, &bonesBuf_)))
                 return;
-            }
 
             D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
-            sd.Format = DXGI_FORMAT_UNKNOWN;          // structured buffer
+            sd.Format = DXGI_FORMAT_UNKNOWN;
             sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
             sd.BufferEx.FirstElement = 0;
             sd.BufferEx.NumElements = needed;
 
-            if (FAILED(dev_->CreateShaderResourceView(bonesBuf_, &sd, &bonesSRV_))) {
+            if (FAILED(dev_->CreateShaderResourceView(
+                bonesBuf_, &sd, &bonesSRV_)))
+            {
                 SafeRelease(bonesBuf_);
                 return;
             }
+
             sBoneCapacity = needed;
         }
 
-        // Upload palette (contiguous float[16] per joint)
         D3D11_MAPPED_SUBRESOURCE map{};
-        if (SUCCEEDED(ctx_->Map(bonesBuf_, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
-            std::memcpy(map.pData, m16, size_t(count) * 64u);
+        if (SUCCEEDED(ctx_->Map(
+            bonesBuf_, 0,
+            D3D11_MAP_WRITE_DISCARD, 0, &map)))
+        {
+            std::memcpy(
+                map.pData, m16,
+                (size_t)count * 64u);
             ctx_->Unmap(bonesBuf_, 0);
         }
 
-        // Bind to vertex shader slot t0 (your skinned VS reads StructuredBuffer<float4x4> at t0)
         ID3D11ShaderResourceView* srv = bonesSRV_;
         ctx_->VSSetShaderResources(0, 1, &srv);
     }
 
+    // -----------------------------------------------------------------------------
+    // Drawing
+    // -----------------------------------------------------------------------------
+
+    void rr::RendererDX11::drawSkinnedAtWorld(
+        const std::array<float, 16>& worldCM,
+        const MaterialCPU& mat,
+        const TexSet& tex,
+        bool identityGm)
+    {
+        if (!dev_ || !ctx_ || !VB_ || !IB_ || !vs_ || !ps_ || !il_ || !cbFrame_)
+            return;
+
+        if (!ozzPlayer_.valid())
+            return;
+
+        const int ozzJ = ozzPkg_.rig.numJoints();
+        const auto* ozzM = ozzPlayer_.palette();
+        const int palN = ozzPlayer_.paletteSize();
+        if (ozzJ <= 0 || !ozzM || palN < ozzJ)
+            return;
+
+        // -------------------------------------------------------------------------
+        // Pipeline state (do this once)
+        // -------------------------------------------------------------------------
+        UINT stride = 64, offs = 0;
+        ctx_->IASetVertexBuffers(0, 1, &VB_, &stride, &offs);
+        ctx_->IASetIndexBuffer(IB_, DXGI_FORMAT_R32_UINT, 0);
+        ctx_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx_->IASetInputLayout(il_);
+
+        ctx_->VSSetShader(vs_, nullptr, 0);
+        ctx_->PSSetShader(ps_, nullptr, 0);
+
+        // IMPORTANT: glTF is CCW front. Use the CCW-front rasterizer.
+        // If you still see nothing, you can temporarily try rs_flip_ to test winding.
+        ctx_->RSSetState(rs_cullCW_ ? rs_cullCW_ : nullptr);
+
+        ctx_->OMSetDepthStencilState(dss_default_, 0);
+
+        ID3D11ShaderResourceView* srv0 = tex.base;
+        ID3D11ShaderResourceView* srv1 = tex.norm;
+        ID3D11ShaderResourceView* srv2 = tex.rma;
+        ctx_->PSSetShaderResources(0, 1, &srv0);
+        ctx_->PSSetShaderResources(1, 1, &srv1);
+        ctx_->PSSetShaderResources(2, 1, &srv2);
+
+        ID3D11SamplerState* sams[2] = { sampLinear_, sampAniso_ };
+        ctx_->PSSetSamplers(0, 2, sams);
+
+        // -------------------------------------------------------------------------
+        // Resolve invBind source (per-skin slot preferred; fallback to legacy skin0)
+        // -------------------------------------------------------------------------
+        auto pickInvBindVec = [&](int skinSlot) -> const std::vector<std::array<float, 16>>*{
+            if (!invBindSlots_.empty()) {
+                if (skinSlot < 0 || (size_t)skinSlot >= invBindSlots_.size())
+                    skinSlot = 0;
+                if ((int)invBindSlots_[(size_t)skinSlot].size() >= ozzJ)
+                    return &invBindSlots_[(size_t)skinSlot];
+                if ((int)invBindSlots_[0].size() >= ozzJ)
+                    return &invBindSlots_[0];
+            }
+            if (!invBindGLB_OZZ_.empty() && (int)invBindGLB_OZZ_.size() >= ozzJ)
+                return &invBindGLB_OZZ_;
+            return nullptr;
+            };
+
+        // -------------------------------------------------------------------------
+        // Constant buffer layout (matches your b0 = 48 floats allocation)
+        // -------------------------------------------------------------------------
+        struct CBFrame {
+            float VP[16];
+            float M[16];
+            float mat0[4];
+            float mat1[4];
+            float dbg[4];
+        };
+
+        // -------------------------------------------------------------------------
+        // Build once: world matrix (column-major)
+        // -------------------------------------------------------------------------
+        const RMath::RMat4 worldM =
+            identityGm ? RMath::RMat4::Identity() : RMatFromArrayCM(worldCM);
+
+        // Bone palette is (ozzJ + 1) matrices:
+        // [0..ozzJ-1] = joint skin matrices (model-space)
+        // [ozzJ]      = GM (instance) matrix (so VS can use it if it wants)
+        const int boneCount = ozzJ + 1;
+        std::vector<float> bonePalette((size_t)boneCount * 16u);
+
+        // Helper: upload CB + bones then draw a single part
+        auto drawOne = [&](uint32_t startIndex, uint32_t indexCount,
+            int skinSlot, const std::array<float, 16>& nodeWorldCM)
+            {
+                if (indexCount == 0)
+                    return;
+
+                const auto* invBind = pickInvBindVec(skinSlot);
+                if (!invBind)
+                    return;
+
+                const RMath::RMat4 nodeW = RMatFromArrayCM(nodeWorldCM);
+                const RMath::RMat4 gm = identityGm ? RMath::RMat4::Identity() : (worldM * nodeW);
+
+                // --- Fill bones (model space) ---
+                for (int j = 0; j < ozzJ; ++j) {
+                    const RMath::RMat4 Wj = RMatFromOzz(ozzM[j]);
+                    const RMath::RMat4 invM = RMatFromArrayCM((*invBind)[(size_t)j]);
+
+                    // Standard skinning: jointMatrix = Wj * invBind
+                    // GM applied separately (cb.M and/or bonePalette[root])
+                    const RMath::RMat4 skinM = (Wj * invM);
+                    RMatToArray(skinM, &bonePalette[(size_t)j * 16u]);
+                }
+                RMatToArray(gm, &bonePalette[(size_t)ozzJ * 16u]); // root slot = GM
+
+                setSkinnedPaletteCM(bonePalette.data(), boneCount);
+
+                // --- Fill CB (VP + GM + material/debug) ---
+                CBFrame cb{};
+                std::memcpy(cb.VP, VPcm_.data(), 16 * sizeof(float));
+                RMatToArray(gm, cb.M);
+                float gmA[16];
+                RMatToArray(gm, gmA);
+
+                //float mvpA[16];
+                const bool flip = IsMirrored_CM(gmA);          // NOT MVP
+                ctx_->RSSetState(flip ? rs_cullCW_ : rs_flip_);
+
+
+                cb.mat0[0] = mat.baseColor[0];
+                cb.mat0[1] = mat.baseColor[1];
+                cb.mat0[2] = mat.baseColor[2];
+                cb.mat0[3] = 1.0f;
+
+                cb.mat1[0] = (tex.base ? 1.f : 0.f);
+                cb.mat1[1] = 0.f;
+                cb.mat1[2] = 0.f;
+                cb.mat1[3] = 0.f;
+
+                cb.dbg[0] = 2.f; // your debug mode selector
+                cb.dbg[1] = 0.f;
+                cb.dbg[2] = 0.f;
+                cb.dbg[3] = 0.f;
+
+                D3D11_MAPPED_SUBRESOURCE mapped{};
+                if (SUCCEEDED(ctx_->Map(cbFrame_, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+                    std::memcpy(mapped.pData, &cb, sizeof(cb));
+                    ctx_->Unmap(cbFrame_, 0);
+                }
+
+                // Bind CB to BOTH VS and PS (you were only binding VS).
+                ctx_->VSSetConstantBuffers(0, 1, &cbFrame_);
+                ctx_->PSSetConstantBuffers(0, 1, &cbFrame_);
+
+                ctx_->DrawIndexed(indexCount, startIndex, 0);
+            };
+
+        // -------------------------------------------------------------------------
+        // Draw: parts if present, otherwise fallback to whole buffer
+        // -------------------------------------------------------------------------
+        if (!gpuParts_.empty()) {
+            // Draw each part exactly once, using that part's nodeWorld + skinSlot.
+            for (const auto& p : gpuParts_) {
+                drawOne(p.startIndex, p.indexCount, p.skinSlot, p.nodeWorld);
+            }
+        }
+        else {
+            // Legacy fallback: whole mesh, identity node world.
+            std::array<float, 16> I = {
+                1,0,0,0,
+                0,1,0,0,
+                0,0,1,0,
+                0,0,0,1
+            };
+            drawOne(0u, indexCount_, 0, I);
+        }
+    }
+
+
 } // namespace rr
-    

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "include/RiftShared/Ids.hpp"
+#include "include/RiftShared/Math.hpp"
 #include <vector>
 #include <cstdint>
 #include <optional>
@@ -9,9 +10,9 @@
 
 // Forward declarations of the data types we expect to receive from RiftSyncServer
 namespace RF {
-    using EntityID = EntityID;
-    using Vec3 = std::tuple<float, float, float>;
-    using Quaternion = std::tuple<float, float, float, float>;
+    using EntityID = RF::EntityID;
+    using Vec3 = RF::Vec3;
+    using Quaternion = RF::Quaternion;
 
     struct EntitySnapshot {
         EntityID id;

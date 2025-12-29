@@ -56,7 +56,7 @@ int main(int /*argc*/, char** /*argv*/) {
     std::cout << "[sanity] T4 bond -> " << (int)st << " out=" << out << "\n";
 
     // benchmark T3 crafts
-    int iters = 2000000;
+    int iters = 20000000;
     uint64_t crc = 1469598103934665603ULL;
     auto t0 = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < iters; i++) {

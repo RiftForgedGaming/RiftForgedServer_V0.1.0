@@ -25,7 +25,7 @@ namespace RiftClientDispatch {
         virtual void On(const RiftHandler::S2C::S2C_ActionAccepted&) = 0;
         virtual void On(const RiftHandler::S2C::S2C_ActionFailed&) = 0;
 
-        virtual void On(const RiftHandler::S2C::SnapshotMsg&) = 0;
+        virtual void On(const RiftHandler::S2C::S2C_Snapshot&) = 0;
         virtual void On(const RiftHandler::S2C::S2C_RiftStep&) = 0;
         virtual void On(const RiftHandler::S2C::S2C_SpawnEffect&) = 0;
 
@@ -125,7 +125,7 @@ namespace RiftClientDispatch {
         } break;
 
         case Kind::S2C_Snapshot: {
-            RiftHandler::S2C::SnapshotMsg m{};
+            RiftHandler::S2C::S2C_Snapshot m{};
             if (!RiftHandler::Wire::UnpackBody(body, bodyLen, m)) { h.OnBadPacket(hdr.kind); return false; }
             h.On(m);
         } break;

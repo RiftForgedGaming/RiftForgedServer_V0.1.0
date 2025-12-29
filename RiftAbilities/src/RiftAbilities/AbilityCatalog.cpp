@@ -1,3 +1,4 @@
+// File: src/RiftAbilities/AbilityCatalog.cpp
 #include "pch.h"
 #include "include/RiftAbilities/AbilityCatalog.hpp"
 
@@ -88,8 +89,8 @@ namespace RiftAbilities {
             allIds_.push_back(id);
 
             // You set both class_name and className in the loader; use one canonical.
-            if (!a.class_name.empty()) {
-                idsByClass_[a.class_name].push_back(id);
+            if (!a.className.empty()) {
+                idsByClass_[a.className].push_back(id);
             }
         }
 

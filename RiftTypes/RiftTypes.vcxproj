@@ -165,6 +165,7 @@
     <ClInclude Include="include\RiftShared\Physics\PhysicsWorld.hpp" />
     <ClInclude Include="include\RiftShared\Physics\RiftMaterials.hpp" />
     <ClInclude Include="include\RiftShared\Physics\RiftPhysMaterialBridge.hpp" />
+    <ClInclude Include="include\RiftShared\Physics\WorldCoords.hpp" />
     <ClInclude Include="include\RiftShared\Saves\Crafting\ParticlesAward.hpp" />
     <ClInclude Include="include\RiftShared\Saves\Crafting\ParticlesSave.hpp" />
     <ClInclude Include="include\RiftShared\Saves\Crafting\ParticleWallet.hpp" />

@@ -21,10 +21,16 @@
     <ClInclude Include="include\RiftForged_Alpha\RiftForged_Alpha.hpp">
       <Filter>include\RiftForged_Alpha</Filter>
     </ClInclude>
+    <ClInclude Include="include\RiftForged_Alpha\ClientTransport.hpp">
+      <Filter>include\RiftForged_Alpha</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="entry\RiftForged_Alpha.cpp">
       <Filter>entry</Filter>
+    </ClCompile>
+    <ClCompile Include="src\ClientTransport.cpp">
+      <Filter>src</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

@@ -19,10 +19,12 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="include\RiftForged_Alpha\ClientTransport.hpp" />
     <ClInclude Include="include\RiftForged_Alpha\RiftForged_Alpha.hpp" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="entry\RiftForged_Alpha.cpp" />
+    <ClCompile Include="src\ClientTransport.cpp" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
@@ -122,11 +124,12 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\rifthandler;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include;C:\users\brinn\riftforged\riftanimations;C:\users\brinn\Source Builds\ozz-animation\include;C:\users\brinn\riftforged\RiftRenderer\;c:\users\brinn\riftforged\rmath;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\thirdparty\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\rifthandler;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include;C:\users\brinn\riftforged\riftanimations;C:\users\brinn\Source Builds\ozz-animation\include;C:\users\brinn\riftforged\RiftRenderer\;c:\users\brinn\riftforged\rmath;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\thirdparty\include;c:\users\brinn\riftforged\RiftForged_Alpha;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <ShowIncludes>false</ShowIncludes>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>

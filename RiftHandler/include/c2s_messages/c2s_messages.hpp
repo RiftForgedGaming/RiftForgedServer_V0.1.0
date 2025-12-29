@@ -6,12 +6,12 @@
 #include <array>
 
 #include "include/RiftShared/Math.hpp"
-#include "../common_types/common_types.hpp"
+#include "include/common_types/common_types.hpp"
 
 namespace RiftHandler::C2S {
 
-    using Shared::EntityId;
-    using Shared::AbilityId;
+    using RF::EntityID;
+    using RF::AbilityID;
 
     // =================== Movement (realtime lane) ===================
     struct C2S_MovementInputMsg {
@@ -56,20 +56,20 @@ namespace RiftHandler::C2S {
     struct C2S_BasicAttackIntentMsg {
         std::uint64_t client_timestamp_ms{ 0 };
         RF::Vec3 aim_direction{ 0.f, 0.f, 1.f };
-        EntityId source_entity_id{ 0 };
-        EntityId target_entity_id{ 0 };
+        EntityID source_entity_id{ 0 };
+        EntityID target_entity_id{ 0 };
     };
 
     struct C2S_UseAbilityMsg {
         std::uint64_t client_timestamp_ms{ 0 };
-        AbilityId ability_id{ 0 };
-        EntityId  target_entity_id{ 0 };
+        AbilityID ability_id{ 0 };
+        EntityID  target_entity_id{ 0 };
         RF::Vec3  target_position{ 0.f, 0.f, 0.f };
     };
 
     struct C2S_InteractMsg {
         std::uint64_t client_timestamp_ms{ 0 };
-        EntityId target_entity_id{ 0 };
+        EntityID target_entity_id{ 0 };
         RF::Vec3 target_position{ 0.f, 0.f, 0.f };
     };
 

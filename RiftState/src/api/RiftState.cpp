@@ -55,17 +55,24 @@ namespace RF {
         const uint32_t flags = params.flags ? params.flags : (RF::EntFlag_Player);
         const ArchetypeID arche = params.archetype_id;
 
+        // 1. Create unique ID in registry
         EntityID id = registry_.create(arche, params.owner_id, flags, params.team);
         if (!registry_.alive(id)) return {};
 
+        // 2. Identity & Spacial
         registry_.emplace<RF::ECS::TransformComponent>(id, RF::ECS::TransformComponent{ params.initial_transform });
 
-        // Player identity
+        // 3. Physics / Collision (Only do this ONCE)
+        // We emplace these as Kinematic because the Server-Authoritative loop 
+        // moves them via intents, but Bullet resolves the overlaps.
+        registry_.emplace<RF::ECS::PhysicsBodyComponent>(id, RF::ECS::PhysicsBodyComponent{ RF::ECS::BodyKind::Kinematic });
+        registry_.emplace<RF::ECS::ColliderComponent>(id, RF::ECS::ColliderComponent{ RF::ECS::ColliderKind::Capsule, 0.35f, 0.0f, 1.8f });
+
+        // 4. Player Data
         {
             RF::ECS::PlayerComponent pc{};
             std::memset(pc.name, 0, sizeof(pc.name));
             if (!params.name.empty()) {
-                // MSVC-safe
                 strncpy_s(pc.name, sizeof(pc.name), params.name.c_str(), _TRUNCATE);
             }
             pc.account_id = 0;
@@ -74,28 +81,21 @@ namespace RF {
             registry_.emplace<RF::ECS::PlayerComponent>(id, pc);
         }
 
-        // Progression baseline (canonical payload stored inside component)
-        {
-            RF::ECS::ProgressionComponent prog{};
-            prog.pr.resonanceLevel = 1;
-            prog.pr.classLevel = 0;
-            prog.pr.classId = 0;
-            registry_.emplace<RF::ECS::ProgressionComponent>(id, prog);
+        // 5. Progression & Combat
+        RF::ECS::ProgressionComponent prog{};
+        prog.pr.resonanceLevel = 1;
+        registry_.emplace<RF::ECS::ProgressionComponent>(id, prog);
 
-            RF::ECS::AscensionComponent asc{};
-            asc.resonanceLevel = 1;
-            registry_.emplace<RF::ECS::AscensionComponent>(id, asc);
-        }
-
+        registry_.emplace<RF::ECS::AscensionComponent>(id, RF::ECS::AscensionComponent{ 1 });
+        registry_.emplace<RF::ECS::CombatComponent>(id, RF::ECS::CombatComponent{});
         registry_.emplace<RF::ECS::StatsComponent>(id, RF::ECS::StatsComponent{});
 
+        // 6. Wallets & System
         registry_.emplace<RF::ECS::ShimmerWalletComponent>(id, RF::ECS::ShimmerWalletComponent{});
         registry_.emplace<RF::ECS::ParticleWalletComponent>(id, RF::ECS::ParticleWalletComponent{});
         registry_.emplace<RF::ECS::EventWalletComponent>(id, RF::ECS::EventWalletComponent{});
-
         registry_.emplace<RF::ECS::ReplicationComponent>(id, RF::ECS::ReplicationComponent{});
         registry_.emplace<RF::ECS::DirtyComponent>(id, RF::ECS::DirtyComponent{ 0xFFFFFFFFu });
-
         registry_.emplace<RF::ECS::StatusComponent>(id, RF::ECS::StatusComponent{});
 
         return id;
@@ -109,6 +109,8 @@ namespace RF {
         if (!registry_.alive(id)) return {};
 
         registry_.emplace<RF::ECS::TransformComponent>(id, RF::ECS::TransformComponent{ params.initial_transform });
+        registry_.emplace<RF::ECS::PhysicsBodyComponent>(id, RF::ECS::BodyKind::Dynamic);
+        registry_.emplace<RF::ECS::ColliderComponent>(id, RF::ECS::ColliderKind::Capsule, 0.35f, 0.0f, 1.8f);
 
         {
             RF::ECS::MonsterComponent mc{};
@@ -130,7 +132,41 @@ namespace RF {
 
         return id;
     }
+    bool RiftState::grant_shimmer(EntityID id, uint64_t amount) {
+        auto* wallet = registry_.get<RF::ECS::ShimmerWalletComponent>(id);
+        if (!wallet) return false;
 
+        wallet->shimmer += amount;
+        wallet->lifetimeEarned += amount;
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Stats;
+        return true;
+    }
+
+    bool RiftState::spend_shimmer(EntityID id, uint64_t amount) {
+        auto* wallet = registry_.get<RF::ECS::ShimmerWalletComponent>(id);
+        if (!wallet || wallet->shimmer < amount) return false;
+
+        wallet->shimmer -= amount;
+        wallet->lifetimeSpent += amount;
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Stats;
+        return true;
+    }
+
+    bool RiftState::modify_particles(EntityID id, int32_t delta_shards[RF::kParticleKindCount]) {
+        auto* wallet = registry_.get<RF::ECS::ParticleWalletComponent>(id);
+        if (!wallet) return false;
+
+        for (int i = 0; i < RF::kParticleKindCount; ++i) {
+            int64_t current = static_cast<int64_t>(wallet->shards[i]);
+            int64_t next = current + delta_shards[i];
+            wallet->shards[i] = static_cast<uint32_t>(std::max<int64_t>(0, next));
+        }
+
+        if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Stats;
+        return true;
+    }
     // -------------------------------------------------------------------------
     // Progression / ascension
     // -------------------------------------------------------------------------
@@ -197,7 +233,25 @@ namespace RF {
             leveledOut = true;
         }
     }
+    // --- Inventory Accessors ---
+    bool RiftState::get_inventory(EntityID id, RF::ECS::InventoryComponent& out) const {
+        const auto* ic = registry_.get<RF::ECS::InventoryComponent>(id);
+        if (!ic) return false;
+        out = *ic;
+        return true;
+    }
 
+    RF::ECS::InventoryComponent* RiftState::get_inventory_mut(EntityID id) {
+        return registry_.get<RF::ECS::InventoryComponent>(id);
+    }
+
+    // --- Ability Loadout ---
+    bool RiftState::get_ability_loadout(EntityID id, uint32_t& out_loadout_id) const {
+        const auto* lc = registry_.get<RF::ECS::AbilityLoadoutComponent>(id);
+        if (!lc) return false;
+        out_loadout_id = lc->loadout_id;
+        return true;
+    }
     bool RiftState::grant_class_xp(EntityID id, uint32_t amount, LevelUpResult* resultOut) {
         auto* pc = registry_.get<RF::ECS::ProgressionComponent>(id);
         if (!pc) return false;
@@ -236,7 +290,23 @@ namespace RF {
         if (auto* d = registry_.get<RF::ECS::DirtyComponent>(id)) d->bits |= RF::ECS::Rep_Progression;
         return true;
     }
+    bool RiftState::get_combat_component(EntityID id, RF::ECS::CombatComponent& out) const {
+        const auto* cc = registry_.get<RF::ECS::CombatComponent>(id);
+        if (!cc) return false;
+        out = *cc;
+        return true;
+    }
 
+    RF::ECS::CombatComponent* RiftState::get_combat_mut(EntityID id) {
+        return registry_.get<RF::ECS::CombatComponent>(id);
+    }
+
+    bool RiftState::set_safezone(EntityID id, bool inSafezone) {
+        auto* cc = registry_.get<RF::ECS::CombatComponent>(id);
+        if (!cc) return false;
+        cc->inSafezone = inSafezone;
+        return true;
+    }
     // -------------------------------------------------------------------------
     // Transform
     // -------------------------------------------------------------------------

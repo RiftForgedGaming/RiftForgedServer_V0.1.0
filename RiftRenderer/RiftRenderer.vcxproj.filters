@@ -57,7 +57,7 @@
     <ClInclude Include="include\RiftRenderer\rr_device.hpp">
       <Filter>include\RiftRenderer</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftRenderer\rr_framegraph.hpp">
+    <ClInclude Include="include\RiftRenderer\rr_world.hpp">
       <Filter>include\RiftRenderer</Filter>
     </ClInclude>
     <ClInclude Include="include\RiftRenderer\rr_pipeline.hpp">

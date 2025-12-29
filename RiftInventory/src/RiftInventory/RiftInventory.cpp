@@ -1,5 +1,5 @@
 // File: RiftInventory.cpp
-#include "pch.h"
+
 #include "../../include/RiftInventory/RiftInventory.hpp"
 
 #include "include/RiftComponents/RiftComponents.hpp"

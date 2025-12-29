@@ -9,6 +9,9 @@
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
     </Filter>
+    <Filter Include="include\RiftSyncServer">
+      <UniqueIdentifier>{fa73aaf8-6084-4058-9337-72e89fe52d40}</UniqueIdentifier>
+    </Filter>
     <Filter Include="src">
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
@@ -36,9 +39,6 @@
     </Filter>
     <Filter Include="src\core\Server\RFDataBridge">
       <UniqueIdentifier>{1850ec5e-9597-4fc3-b570-cc260b9a0f04}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="include\RiftSyncServer">
-      <UniqueIdentifier>{fa73aaf8-6084-4058-9337-72e89fe52d40}</UniqueIdentifier>
     </Filter>
     <Filter Include="src\core\Handlers">
       <UniqueIdentifier>{df09a14f-8ae2-4660-801d-56c3403c63f3}</UniqueIdentifier>

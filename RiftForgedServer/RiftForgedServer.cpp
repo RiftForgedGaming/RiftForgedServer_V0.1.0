@@ -47,7 +47,7 @@ int main(int argc, char** argv)
         };
 
     RF::RiftSyncServer server;
-    if (!server.init(cfg, sim_content, sim_cfg, world_init))
+    if (!server.init(cfg, sim_content, sim_cfg))
         return 1;
 
     // One stop source for the whole process.

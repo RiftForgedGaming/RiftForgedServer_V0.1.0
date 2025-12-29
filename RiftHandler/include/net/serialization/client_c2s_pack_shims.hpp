@@ -1,10 +1,11 @@
-﻿// RiftHandler/include/net/serialization/server_c2s_pack_shims.hpp
+﻿// File: RiftHandler/include/net/serialization/client_c2s_pack_shims.hpp
 #pragma once
 
 #include <vector>
 #include <cstdint>
 #include <string>
 #include <algorithm>
+#include <type_traits>
 
 #include "include/c2s_messages/c2s_messages.hpp"
 #include "include/net/rfh_wire_pack.hpp"
@@ -12,7 +13,7 @@
 
 namespace RiftHandler::Wire {
 
-    // These must stay aligned with the client C2S pack shims.
+    // These must stay aligned with the server C2S unpack shims.
     template<> struct ToKind<::RiftHandler::C2S::C2S_MovementInputMsg> { static constexpr Kind value = Kind::C2S_MovementInput; };
     template<> struct ToKind<::RiftHandler::C2S::C2S_TurnIntentMsg> { static constexpr Kind value = Kind::C2S_TurnIntent; };
     template<> struct ToKind<::RiftHandler::C2S::C2S_RiftStepActivationMsg> { static constexpr Kind value = Kind::C2S_RiftStepActivation; };
@@ -43,8 +44,20 @@ namespace RiftHandler::Wire {
 
 namespace RiftHandler::C2S {
 
+    static_assert(std::is_same_v<std::underlying_type_t<C2S_RiftStepDirectionalIntent>, std::uint8_t>,
+        "Wire expects C2S_RiftStepDirectionalIntent to be u8.");
+
+    static_assert(std::is_same_v<std::underlying_type_t<Shared::ChatChannel>, std::uint8_t>,
+        "Wire expects Shared::ChatChannel to be u8.");
+
+    static_assert(sizeof(Shared::SessionGuid16) == 16,
+        "Wire expects SessionGuid16 to be exactly 16 bytes.");
+
+    // If your protocol design expects these fixed widths (your comments imply it does):
+    static_assert(sizeof(EntityID) == 4, "Wire expects EntityId to be exactly 32-bit.");
+    static_assert(sizeof(AbilityID) == 4, "Wire expects AbilityId to be 32-bit.");
     // -------------------------------------------------------------------------
-    // Limits (must match client_c2s_pack_shims.hpp)
+    // Limits (must match server_c2s_unpack_shims.hpp)
     // -------------------------------------------------------------------------
     static constexpr std::size_t kMaxEmailChars = 256;
     static constexpr std::size_t kMaxPasswordChars = 512;
@@ -72,7 +85,7 @@ namespace RiftHandler::C2S {
         PackVec3LE(out, m.local_direction_intent);
         PackVec3LE(out, m.aim_direction);
 
-        // These are uint8_t in the schema. Pack them as uint8_t (not bool).
+        // These are uint8_t on-wire.
         PackScalarLE(out, m.is_sprinting);
         PackScalarLE(out, m.is_jumping);
         PackScalarLE(out, m.is_crouching);
@@ -117,8 +130,8 @@ namespace RiftHandler::C2S {
         using ::RiftHandler::Wire::PackVec3LE;
 
         PackScalarLE(out, m.client_timestamp_ms);
-        PackScalarLE(out, m.ability_id);       // u32
-        PackScalarLE(out, m.target_entity_id); // u64
+        PackScalarLE(out, m.ability_id);
+        PackScalarLE(out, m.target_entity_id);
         PackVec3LE(out, m.target_position);
     }
 
@@ -143,7 +156,7 @@ namespace RiftHandler::C2S {
 
         PackScalarLE(out, m.client_timestamp_ms);
 
-        // NOTE: This is fixed-size payload (no length prefixes). Must match server unpack.
+        // Fixed-size payload (no length prefixes). Must match server unpack.
         out.insert(out.end(),
             m.character_id_to_load.data(),
             m.character_id_to_load.data() + m.character_id_to_load.size());

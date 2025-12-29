@@ -242,6 +242,9 @@
     <ClCompile Include="include\RiftNet\RiftNet_Impl.cpp">
       <Filter>RiftNet\include\RiftNet</Filter>
     </ClCompile>
+    <ClCompile Include="src\api\RiftCommon.cpp">
+      <Filter>src\api</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md" />

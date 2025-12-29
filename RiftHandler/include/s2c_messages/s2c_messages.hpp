@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <vector>
 #include <string>
+#include <array>   // REQUIRED (S2C_UpdateDirective uses std::array)
 
 #include "include/RiftShared/Math.hpp"
 #include "include/RiftShared/Ids.hpp"
@@ -10,7 +11,9 @@
 
 namespace RiftHandler::S2C {
 
-    using Shared::EntityId;
+    using EntityID = RF::EntityID;
+    using RF::CharID;
+    using RF::UserID;
     using Shared::AnimState;
 
     // ---------- Quantized net types (boundary only) ----------
@@ -69,7 +72,7 @@ namespace RiftHandler::S2C {
     };
 
     struct S2C_JoinSuccess {
-        Shared::EntityId player_entity_id{ 0 }; // this is the only one you truly need
+        EntityID player_entity_id{ 0 }; // this is the only one you truly need
         std::uint16_t tick_hz{ 0 };
         std::uint16_t proto_version{ 0 };
         std::uint32_t motd_tag{ 0 };
@@ -93,7 +96,7 @@ namespace RiftHandler::S2C {
         std::uint32_t client_seq{ 0 };
         ActionKind kind{ ActionKind::BasicAttack };
         std::uint32_t action_id{ 0 };
-        EntityId projectile_entity_id{ 0 };
+        EntityID projectile_entity_id{ 0 };
     };
 
     struct S2C_ActionFailed {
@@ -119,7 +122,7 @@ namespace RiftHandler::S2C {
 
     // ---------- Snapshots ----------
     struct EntityState {
-        EntityId id{ 0 };
+        EntityID id{ 0 };
         QPos3 pos{};
         QQuat rot{};
 
@@ -137,7 +140,7 @@ namespace RiftHandler::S2C {
         std::uint8_t flags{ 0 };
     };
 
-    struct SnapshotMsg {
+    struct S2C_Snapshot {
         std::uint32_t server_tick{ 0 };
         std::vector<EntityState> entity_states;
     };
@@ -145,7 +148,7 @@ namespace RiftHandler::S2C {
     // ---------- RiftStep ----------
     struct S2C_RiftStep {
         std::uint32_t server_tick{ 0 };
-        EntityId instigator_entity_id{ 0 };
+        EntityID instigator_entity_id{ 0 };
 
         QPos3 actual_start_position{};
         QPos3 calculated_target_position{};
@@ -171,8 +174,8 @@ namespace RiftHandler::S2C {
 
     struct S2C_SpawnEffect {
         std::uint32_t server_tick{ 0 };
-        EntityId source_entity_id{ 0 };
-        EntityId target_entity_id{ 0 };
+        EntityID source_entity_id{ 0 };
+        EntityID target_entity_id{ 0 };
         QPos3 position{};
 
         std::int16_t dir_x{ 0 }, dir_y{ 0 }, dir_z{ 0 };
@@ -257,6 +260,17 @@ namespace RiftHandler::S2C {
         std::int32_t resonanceSpent{ 0 };
     };
 
+    // -------------------------------------------------------------------------
+    // MISSING TOP-LEVEL S2C WRAPPERS (required by server_s2c_pack_shims.hpp + Kind enum)
+    // -------------------------------------------------------------------------
+    struct S2C_AscensionTreeVM {
+        TreeVM tree;
+    };
+
+    struct S2C_RankResult {
+        RankResult result;
+    };
+
     // ---------- Auth / Versioning (meta lane) ----------
     enum class LoginFailReason : std::uint16_t {
         OK = 0,
@@ -271,8 +285,8 @@ namespace RiftHandler::S2C {
         std::uint8_t ok{ 0 };
         LoginFailReason reason{ LoginFailReason::OK };
         Shared::SessionGuid16 sessionGuid{};
-        Shared::UserId userId{ 0 };
-        Shared::CharId charId{ 0 };
+        UserID userId{ 0 };
+        CharID charId{ 0 };
         std::string username;
         std::uint8_t hasAlpha{ 0 };
     };
@@ -289,60 +303,60 @@ namespace RiftHandler::S2C {
         std::uint32_t server_tick{ 0 };
         Shared::ChatChannel channel{ Shared::ChatChannel::Local };
 
-        Shared::UserId from_user{ 0 };
-        Shared::CharId from_char{ 0 };
-        Shared::EntityId from_entity{ 0 };
+        Shared::UserID from_user{ 0 };
+        Shared::CharID from_char{ 0 };
+        Shared::EntityID from_entity{ 0 };
 
-        Shared::UserId to_user{ 0 };
-        Shared::CharId to_char{ 0 };
+        Shared::UserID to_user{ 0 };
+        Shared::CharID to_char{ 0 };
 
         std::string text;
         std::uint8_t flags{ 0 };
     };
 
     struct S2C_NameplateUpdate {
-        EntityId entity_id{ 0 };
+        EntityID entity_id{ 0 };
         std::string name;
         std::uint8_t flags{ 0 };
     };
 
     // ---------- World interactions (meta lane) ----------
     struct S2C_NPCQuestGiver {
-        Shared::EntityId player_entity_id{ 0 };
+        Shared::EntityID player_entity_id{ 0 };
         std::uint32_t character_level{ 0 };
-        Shared::EntityId npc_entity_id{ 0 };
+        Shared::EntityID npc_entity_id{ 0 };
         std::uint8_t prerequisites_met{ 0 };
     };
 
     struct S2C_NPCInteract {
-        Shared::EntityId player_entity_id{ 0 };
-        Shared::EntityId npc_entity_id{ 0 };
+        Shared::EntityID player_entity_id{ 0 };
+        Shared::EntityID npc_entity_id{ 0 };
         std::uint8_t interact_failed{ 0 };
         std::uint32_t dialog_tag{ 0 };
     };
 
     struct S2C_EnvironmentInteract {
-        Shared::EntityId player_entity_id{ 0 };
-        Shared::EntityId object_entity_id{ 0 };
+        Shared::EntityID player_entity_id{ 0 };
+        Shared::EntityID object_entity_id{ 0 };
         std::uint8_t interact_failed{ 0 };
     };
 
     struct S2C_LootUpdate {
-        Shared::EntityId player_entity_id{ 0 };
-        Shared::EntityId loot_entity_id{ 0 };
+        Shared::EntityID player_entity_id{ 0 };
+        Shared::EntityID loot_entity_id{ 0 };
         std::uint8_t is_rare{ 0 };
         std::uint8_t is_vaelith_drop{ 0 };
     };
 
     struct S2C_TradeUpdate {
-        Shared::EntityId player_entity_id{ 0 };
-        Shared::EntityId trade_partner_entity_id{ 0 };
+        Shared::EntityID player_entity_id{ 0 };
+        Shared::EntityID trade_partner_entity_id{ 0 };
         std::uint8_t trade_successful{ 0 };
         std::uint32_t trade_update_tag{ 0 };
     };
 
     struct S2C_QuestUpdate {
-        Shared::EntityId player_entity_id{ 0 };
+        Shared::EntityID player_entity_id{ 0 };
         std::uint32_t quest_id{ 0 };
         std::uint8_t quest_completed{ 0 };
         std::uint32_t quest_update_tag{ 0 };

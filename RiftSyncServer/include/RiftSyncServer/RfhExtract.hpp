@@ -4,18 +4,28 @@
 #include <string_view>
 #include <type_traits>
 #include <cmath>
+#include <cstdint>
+#include <algorithm>
+
+// Canonical message layouts live in RiftHandler. Include them so we bind explicitly.
+#include "include/c2s_messages/c2s_messages.hpp"
 
 namespace RF::RfhExtract {
 
-    template <class T>
-    static std::string_view as_sv_(const T& v) {
-        if constexpr (std::is_same_v<T, std::string>) {
-            return std::string_view(v);
-        }
-        else if constexpr (std::is_same_v<T, std::string_view>) {
-            return v;
-        }
-        else if constexpr (requires { v.data(); v.size(); }) {
+    // ----------------- fixed buffer string helpers -----------------
+    template<size_t N>
+    static inline std::string_view sv_trim_nul_(const std::array<char, N>& a) {
+        size_t len = 0;
+        while (len < N && a[len] != '\0') ++len;
+        return std::string_view(a.data(), len);
+    }
+
+    static inline std::string_view as_sv_(const std::string& s) { return std::string_view(s); }
+    static inline std::string_view as_sv_(std::string_view s) { return s; }
+
+    template<class T>
+    static inline std::string_view as_sv_(const T& v) {
+        if constexpr (requires { v.data(); v.size(); }) {
             return std::string_view(v.data(), v.size());
         }
         else {
@@ -23,51 +33,54 @@ namespace RF::RfhExtract {
         }
     }
 
-    template <class M>
-    static std::string_view join_name(const M& m) {
-        if constexpr (requires { m.player_name; }) return as_sv_(m.player_name);
-        else if constexpr (requires { m.playerName; }) return as_sv_(m.playerName);
-        else if constexpr (requires { m.name; }) return as_sv_(m.name);
-        else if constexpr (requires { m.username; }) return as_sv_(m.username);
-        else return {};
+    // ----------------- JOIN NAME (canonical for your JoinRequestMsg) -----------------
+    static inline std::string_view join_name(const ::RiftHandler::C2S::C2S_JoinRequestMsg& m) {
+        // Your struct has: std::array<char,32> username
+        return sv_trim_nul_(m.username);
+    }
+    static inline std::string_view join_name(const ::RiftHandler::C2S::C2S_JoinRequestMsg* m) {
+        return m ? join_name(*m) : std::string_view{};
     }
 
-    template <class M>
-    static void movement_xy_mag(const M& m, float& x, float& y, float& mag) {
-        x = 0.0f; y = 0.0f; mag = 0.0f;
+    // ----------------- MOVEMENT (canonical) -----------------
+    static inline void movement_xy_mag(const ::RiftHandler::C2S::C2S_MovementInputMsg& m,
+        float& x, float& y, float& mag)
+    {
+        // Canon: ground plane is XZ, Y is up. Preserve old callsite meaning: (x,y) where y maps to Z.
+        x = (float)m.local_direction_intent.x;
+        y = (float)m.local_direction_intent.z;
+        mag = std::sqrt(x * x + y * y);
 
-        if constexpr (requires { m.move_x; m.move_y; }) { x = (float)m.move_x; y = (float)m.move_y; }
-        else if constexpr (requires { m.x; m.y; }) { x = (float)m.x;      y = (float)m.y; }
-        else if constexpr (requires { m.move.x; m.move.y; }) { x = (float)m.move.x; y = (float)m.move.y; }
-        else if constexpr (requires { m.dir.x; m.dir.y; }) { x = (float)m.dir.x;  y = (float)m.dir.y; }
-
-        if constexpr (requires { m.mag; }) mag = (float)m.mag;
-        else if constexpr (requires { m.move_mag; }) mag = (float)m.move_mag;
-        else mag = std::sqrt(x * x + y * y);
+        // Optional: clamp if you want deterministic bounds even if client sends garbage.
+        // mag = std::clamp(mag, 0.0f, 1.0f);
     }
 
-    template <class M>
-    static float yaw_delta(const M& m) {
-        if constexpr (requires { m.yaw_delta; }) return (float)m.yaw_delta;
-        else if constexpr (requires { m.dyaw; }) return (float)m.dyaw;
-        else if constexpr (requires { m.yaw; }) return (float)m.yaw;
-        else return 0.0f;
+    static inline void movement_xy_mag(const ::RiftHandler::C2S::C2S_MovementInputMsg* m,
+        float& x, float& y, float& mag)
+    {
+        if (!m) { x = 0.f; y = 0.f; mag = 0.f; return; }
+        movement_xy_mag(*m, x, y, mag);
     }
 
-    template <class M, class AbilityID>
-    static AbilityID ability_id(const M& m) {
-        if constexpr (requires { m.ability; }) return (AbilityID)m.ability;
-        else if constexpr (requires { m.abilityId; }) return (AbilityID)m.abilityId;
-        else if constexpr (requires { m.ability_id; }) return (AbilityID)m.ability_id;
-        else return (AbilityID)0;
+    // ----------------- TURN (canonical) -----------------
+    static inline float yaw_delta(const ::RiftHandler::C2S::C2S_TurnIntentMsg& m) {
+        // Your message calls it "turn_delta_degrees". Your server Transform yaw is used as radians.
+        constexpr float kDeg2Rad = 3.14159265358979323846f / 180.0f;
+        return (float)m.turn_delta_degrees * kDeg2Rad;
     }
 
-    template <class M>
-    static std::string weapon_class(const M& m) {
-        if constexpr (requires { m.weaponClass; }) return std::string(as_sv_(m.weaponClass));
-        else if constexpr (requires { m.weapon_class; }) return std::string(as_sv_(m.weapon_class));
-        else if constexpr (requires { m.weapon; }) return std::string(as_sv_(m.weapon));
-        else return "All";
+    static inline float yaw_delta(const ::RiftHandler::C2S::C2S_TurnIntentMsg* m) {
+        return m ? yaw_delta(*m) : 0.0f;
     }
+
+    // ----------------- BAN ALL OTHER LAYOUTS -----------------
+    template<class M>
+    static void movement_xy_mag(const M&, float&, float&, float&) = delete;
+
+    template<class M>
+    static float yaw_delta(const M&) = delete;
+
+    template<class M>
+    static std::string_view join_name(const M&) = delete;
 
 } // namespace RF::RfhExtract

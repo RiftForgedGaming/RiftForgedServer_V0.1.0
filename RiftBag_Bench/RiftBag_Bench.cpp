@@ -69,10 +69,10 @@ int main() {
     Bag bag(/*initial*/{}, &val);
 
     // For readability in output
-    const auto DEF_SWORD = StableId("WEAPON:SWORD_OF_WILL");
-    const auto DEF_RIFLE = StableId("WEAPON:RIFLE_OF_WILL");
-    const auto DEF_BOW = StableId("WEAPON:BOW_OF_WILL");
-    const auto DEF_CHEST = StableId("ARMOR:CHEST_PLATE");
+    const auto DEF_SWORD = DefId("WEAPON:SWORD_OF_WILL");
+    const auto DEF_RIFLE = DefId("WEAPON:RIFLE_OF_WILL");
+    const auto DEF_BOW = DefId("WEAPON:BOW_OF_WILL");
+    const auto DEF_CHEST = DefId("ARMOR:CHEST_PLATE");
 
     printHead("Initial addToGrid (Sword/Rifle/Bow)");
     std::uint32_t sSlot = 0, rSlot = 0, bSlot = 0;
@@ -115,11 +115,11 @@ int main() {
     else         printDelta("resizeGrid(32)", shrink);
 
     // ---- micro-perf: 10k add/remove ----
-    printHead("micro-perf: 10k add/remove");
+    printHead("micro-perf: 1000000 add/remove");
     const auto start = std::chrono::steady_clock::now();
     std::vector<ItemId> iids;
-    iids.reserve(10000);
-    for (int i = 0; i < 10000; ++i) {
+    iids.reserve(1000000);
+    for (int i = 0; i < 1000000; ++i) {
         auto d = bag.addToGrid(DEF_SWORD);
         if (d && !d->rows.empty()) {
             // grab iid from the row we just placed

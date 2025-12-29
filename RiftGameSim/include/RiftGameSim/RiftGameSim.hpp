@@ -19,6 +19,7 @@ namespace RF::GameSim {
 
         const RiftAbilities::StatusResolver* statuses{ nullptr };
         const RiftAbilitiesRuntime::NativeRegistry* natives{ nullptr };
+        RiftAbilities::Hooks hooks{};
 
         const RiftBag::Bag* bag{ nullptr };
     };
@@ -42,9 +43,8 @@ namespace RF::GameSim {
         RF::RiftState& state_;
         RF::World::RiftWorld& world_;
 
-       
-
         RiftAbilities::Hooks hooks_;
+        RiftAbilitiesRuntime::NativeRegistry* native_registry = nullptr;
         Gameplay gameplay_;
 
         std::vector<std::pair<ClientID, Intent>> intents_;

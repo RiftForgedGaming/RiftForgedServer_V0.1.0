@@ -50,7 +50,7 @@ namespace RB = RiftBag;
 struct Args {
 	std::string partsPath = ".\\data\\components\\parts_catalog_v1.json";
 	std::string tripPath = ".\\data\\components\\equipment_triplets_v1.json";
-	int iters = 100000;
+	int iters = 2000000000;
 	int threads = 8;
 };
 

@@ -4,9 +4,9 @@
 
 #include <cstdint>
 
-#include "PhysicsWorld.hpp"        // RiftPhysRust::World, RPhys* types
-#include "../Math.hpp"             // RF::Vec3, RF::Quaternion, RF::Transform
-#include "RiftMaterials.hpp"       // MaterialId, MaterialDesc, MaterialTable (optional convenience)
+#include "include/RiftShared/Physics/PhysicsWorld.hpp"        // RiftPhysRust::World, RPhys* types
+#include "include/RiftShared/Math.hpp"             // RF::Vec3, RF::Quaternion, RF::Transform
+#include "include/RiftShared/Physics/RiftMaterials.hpp"       // MaterialId, MaterialDesc, MaterialTable (optional convenience)
 
 namespace RF::Physics {
 

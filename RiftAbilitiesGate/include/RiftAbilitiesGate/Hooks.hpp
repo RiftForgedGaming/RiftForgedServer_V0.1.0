@@ -1,4 +1,4 @@
-﻿// File: RiftAbilitiesGate/include/RiftAbilitiesGate/Hooks.hpp
+﻿// File: include/RiftAbilitiesGate/Hooks.hpp
 
 #pragma once
 
@@ -100,6 +100,7 @@ namespace RiftAbilities {
 
         std::function<void(const ProjectileSpawn&)> spawn_projectile;
 
+            std::function<void(EntityID, const RF::Transform&)> set_entity_transform;
         // NOW PARSES because AbilityDef is known from AbilityDef.hpp include above
         std::function<DamageSpec(
             const AbilityDef& A,

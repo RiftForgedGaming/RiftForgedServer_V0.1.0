@@ -4,6 +4,8 @@
 #include "Types.hpp"
 
 namespace RiftAPI {
+    using Vec3 = RF::Vec3;
+    using EntityID = RF::EntityID;
 
     // The server binds these to RiftState/RFPhys; AI/gameplay calls API -> Adapter.
     struct Adapter {

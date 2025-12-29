@@ -52,8 +52,6 @@
     #include "include/RiftNet/RiftClient.hpp"
     #include "../RiftNet/utilities/Logger/Logger.hpp"
     #include "../RiftNet/utilities/TimerResolution/TimerResolution.hpp"
-    #include "include/c2s_messages/c2s_messages.hpp"
-    #include "include/net/serialization/rfh_wire_core.hpp"
     #include "include/net/client_shims.hpp"
     #include "include/net/rfh_wire_pack.hpp"
 #include "include/net/Wire_Dispatch_Client.hpp" 
@@ -70,17 +68,10 @@
     namespace C2S = ::RiftHandler::C2S;
 
     // ---------- stb_image ----------
-    #define STB_IMAGE_IMPLEMENTATION
-    #define STBI_NO_LINEAR
-    #define STBI_NO_HDR
-    #define STBI_NO_FAILURE_STRINGS
     #include "stb_image.h"
 
     // --- RPAK + GLTF ---
     #include "include/rpak.hpp"
-    #define TINYGLTF_NO_STB_IMAGE
-    #define TINYGLTF_NO_STB_IMAGE_WRITE
-    #define TINYGLTF_IMPLEMENTATION
     #include "include/tiny_gltf.h"
 
     static HRESULT LoadCSO(const std::wstring& path, std::vector<uint8_t>& out) {
@@ -732,7 +723,7 @@
         if (blen && body) { const uint8_t* p = (const uint8_t*)body; out.insert(out.end(), p, p + blen); }
         g_tx.enqueue(std::move(out), kind, true);
     }
-    //static void SendSessionToken(const std::array<uint8_t, 16>& sid) { SendRawFrame(RWire::Kind::C2S_SessionToken, sid.data(), 16u); }
+    static void SendJoinToken(const std::array<uint8_t, 16>& sid) { SendRawFrame(RWire::Kind::C2S_JoinRequest, sid.data(), 16u); }
 
     static bool DecodeSnapshot(const uint8_t* body, size_t blen, std::unordered_map<uint32_t, MiniT>& out) {
         if (blen < 18) return false;
@@ -800,7 +791,7 @@
         if (std::fabs(deltaDeg) < 0.001f) return;
         if (!st.turnLimiter.consume()) return;
         C2S::C2S_TurnIntentMsg t{};
-        t.client_timestamp_ms = (uint64_t)SDL_GetTicks64();
+        t.client_timestamp_ms = (uint64_t)SDL_GetTicks64(); 
         t.turn_delta_degrees = deltaDeg;
         TxPackSend(t, false);
     }
@@ -1184,26 +1175,36 @@
 
         static void BuildStates(ID3D11Device* dev) {
             // CW = front (D3D default)
+       // Rasterizer states
             {
-                D3D11_RASTERIZER_DESC rs{};
-                rs.FillMode = D3D11_FILL_SOLID;
-                rs.FrontCounterClockwise = FALSE; // CW front
-                rs.CullMode = D3D11_CULL_NONE;   dev->CreateRasterizerState(&rs, g_rsCullNone.ReleaseAndGetAddressOf());
-                rs.CullMode = D3D11_CULL_FRONT;  dev->CreateRasterizerState(&rs, g_rsCullFront.ReleaseAndGetAddressOf());
-                rs.CullMode = D3D11_CULL_BACK;   dev->CreateRasterizerState(&rs, g_rsCullBack.ReleaseAndGetAddressOf());
+                D3D11_RASTERIZER_DESC rd{};
+                rd.FillMode = D3D11_FILL_SOLID;
+                rd.CullMode = D3D11_CULL_BACK;
+                rd.DepthClipEnable = TRUE;
+
+                // glTF is CCW front. Make that our default.
+                rd.FrontCounterClockwise = FALSE;
+                /*if (FAILED(dev_->CreateRasterizerState(&rd, &rs_cullCW_)))
+                    return false;*/
+
+                // Flipped front, for mirrored instances if ever needed (CW front).
+                rd.FrontCounterClockwise = FALSE;
+              /*  if (FAILED(dev_->CreateRasterizerState(&rd, &rs_flip_)))
+                    return false;*/
             }
+
             // CCW = front
-            {
-                D3D11_RASTERIZER_DESC rs{};
-                rs.FillMode = D3D11_FILL_SOLID;
-                rs.FrontCounterClockwise = TRUE; // CCW front
-                rs.CullMode = D3D11_CULL_NONE;   dev->CreateRasterizerState(&rs, g_rsCullNoneCCW.ReleaseAndGetAddressOf());
-                rs.CullMode = D3D11_CULL_FRONT;  dev->CreateRasterizerState(&rs, g_rsCullFrontCCW.ReleaseAndGetAddressOf());
-                rs.CullMode = D3D11_CULL_BACK;   dev->CreateRasterizerState(&rs, g_rsCullBackCCW.ReleaseAndGetAddressOf());
-                rs.FillMode = D3D11_FILL_WIREFRAME;
-                rs.CullMode = D3D11_CULL_NONE;
-                dev->CreateRasterizerState(&rs, g_rsWireNoneCCW.ReleaseAndGetAddressOf());
-            }
+            //{
+            //    D3D11_RASTERIZER_DESC rs{};
+            //    rs.FillMode = D3D11_FILL_SOLID;
+            //    rs.FrontCounterClockwise = TRUE; // CCW front
+            //    rs.CullMode = D3D11_CULL_NONE;   dev->CreateRasterizerState(&rs, g_rsCullNoneCCW.ReleaseAndGetAddressOf());
+            //    rs.CullMode = D3D11_CULL_FRONT;  dev->CreateRasterizerState(&rs, g_rsCullFrontCCW.ReleaseAndGetAddressOf());
+            //    rs.CullMode = D3D11_CULL_BACK;   dev->CreateRasterizerState(&rs, g_rsCullBackCCW.ReleaseAndGetAddressOf());
+            //    rs.FillMode = D3D11_FILL_WIREFRAME;
+            //    rs.CullMode = D3D11_CULL_NONE;
+            //    dev->CreateRasterizerState(&rs, g_rsWireNoneCCW.ReleaseAndGetAddressOf());
+            //}
 
             // depth states
             D3D11_DEPTH_STENCIL_DESC dss{};
@@ -1387,6 +1388,7 @@
         SendRawFrame(RWire::Kind::C2S_JoinRequest, &hello, sizeof(hello));
         net.hello_sent = true;
         //if (net.hasSessionSid) SendSessionToken(net.sessionSid);
+
         //else spdlog::warn("Session token missing; Join will be ignored by server.");
 
         // --- Window + DX11 renderer (your rr_dx11) ---
@@ -1929,6 +1931,7 @@
 
                 std::array<float, 16> worldCM{};
                 RM_ToF16(M, worldCM.data());
+
                 gRenderer.drawSkinnedAtWorld(worldCM, mat, heroTex, /*identityGm=*/false);
 
             }

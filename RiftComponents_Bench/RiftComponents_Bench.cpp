@@ -39,7 +39,7 @@ static bool eqi(const std::string& a, const std::string& b){
 int main(int argc, char** argv) {
     std::string tripPath  = ".\\data\\components\\equipment_triplets_v1.json";
     std::string partsPath = ".\\data\\components\\parts_catalog_v1.json";
-    int iters = 300000; if (argc > 1) iters = std::max(1, std::atoi(argv[1]));
+    int iters = 20000000; if (argc > 1) iters = std::max(1, std::atoi(argv[1]));
 
     // ---- load triplets
     TripMem trip;

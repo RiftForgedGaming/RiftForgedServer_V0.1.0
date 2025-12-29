@@ -1,3 +1,4 @@
+// File: RiftNet/src/api/RiftClient.cpp
 #include "pch.h"
 #include "../../include/RiftNet/RiftClient.hpp"
 #include "../core/riftnetio/RiftNetIO.hpp"

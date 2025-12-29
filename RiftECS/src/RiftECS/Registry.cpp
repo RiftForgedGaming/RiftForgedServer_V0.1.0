@@ -60,11 +60,12 @@ namespace RF::ECS {
         progression_.remove(id);
         players_.remove(id);
         ascension_.remove(id);
-
+        inventories_.remove(id);
+        abilityLoadouts_.remove(id);
         // Projectiles
         projBallistic_.remove(id);
         projHitscan_.remove(id);
-
+        combatants_.remove(id);
         // Wallets
         shimmerWallet_.remove(id);
         particleWallet_.remove(id);

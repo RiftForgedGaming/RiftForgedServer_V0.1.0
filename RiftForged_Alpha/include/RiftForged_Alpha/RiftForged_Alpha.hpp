@@ -284,9 +284,15 @@ namespace RiftForgedAlpha {
                 const ::RiftPacket& p = ev->data.packet;
                 if (!p.data || p.size == 0) break;
 
-                std::lock_guard<std::mutex> lk(inbox_mtx_);
-                inbox_.emplace_back(p.data, p.data + p.size);
+                {
+                    std::lock_guard<std::mutex> lk(inbox_mtx_);
+                    inbox_.emplace_back(p.data, p.data + p.size);
+                }
+
+                // critical: prevent per-packet heap leak
+                ::rift_packet_release(p.owned_handle);
             } break;
+
 
             default:
                 break;

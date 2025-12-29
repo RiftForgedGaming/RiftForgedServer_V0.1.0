@@ -1,4 +1,4 @@
-// File: RiftAbilities/src/core/AbilityLoader.cpp
+// File: src/core/AbilityLoader.cpp
 
 #include "pch.h"
 #include "../../include/RiftAbilities/AbilityLoader.hpp"
@@ -176,7 +176,48 @@ namespace RiftAbilities {
         if (!a.native.handler_name.empty())
             a.native.enabled = true;
     }
+    static void ParseVariants(const json& A, AbilityDef& a) {
+        if (!A.contains("variants") || !A["variants"].is_object()) {
+            return; // No variants defined, logic will fall back to "Default" or empty
+        }
 
+        const json& V_Map = A["variants"];
+
+        for (auto it = V_Map.begin(); it != V_Map.end(); ++it) {
+            const std::string weaponClass = it.key(); // "Melee", "Gun", "Bow", etc.
+            const json& variantData = it.value();
+
+            VariantDef v{};
+
+            // 1. Identify DeliveryKind by the Presence of Specific Keys
+            // This is the deterministic bridge between JSON and C++ Switch-Case
+            if (variantData.contains("MeleeHit")) {
+                v.kind = RiftAbilities::DeliveryKind::MeleeHit;
+                const json& data = variantData["MeleeHit"];
+                v.range_m = data.value("range_m", 2.5f);
+                v.radius_m = data.value("radius_m", 0.35f);
+            }
+            else if (variantData.contains("Projectile")) {
+                v.kind = RiftAbilities::DeliveryKind::Projectile;
+                const json& data = variantData["Projectile"];
+                v.speed_ms = data.value("speed_ms", 30.0f);
+                v.range_m = data.value("range_m", 30.0f);
+
+                // Handle projectile-specific flags
+                v.pierce_count = data.value("pierce_count", 0);
+                v.pierce_scale = data.value("pierce_scale", 1.0f);
+                v.sticky = data.value("sticky", false);
+            }
+            else if (variantData.contains("RayBox")) {
+                v.kind = RiftAbilities::DeliveryKind::RayBox;
+                const json& data = variantData["RayBox"];
+                v.range_m = data.value("range_m", 3.0f);
+            }
+
+            // 2. Store in the AbilityDef map for RiftAbilitiesRuntime::PickVariant
+            a.variants[weaponClass] = std::move(v);
+        }
+    }
     static void ParseRiftstep(const json& A, AbilityDef& a)
     {
         if (!A.contains("riftstep") || !A["riftstep"].is_object()) return;
@@ -241,7 +282,7 @@ namespace RiftAbilities {
 
             AbilityDef a{};
 
-            a.id_path = A.value("id_path", "");
+            a.id_path = A.value("ability_name", "");
             if (a.id_path.empty()) continue;
 
             a.id_hash = A.value("id_hash", 0u);
@@ -250,8 +291,7 @@ namespace RiftAbilities {
 
             a.name = A.value("name", a.id_path);
 
-            a.class_name = A.value("class", A.value("class_name", ""));
-            a.className = a.class_name;
+            a.className = A.value("class", A.value("class_name", ""));
 
             a.level = A.value("level", 0);
             a.will_cost = A.value("will_cost", 0.0f);
@@ -262,6 +302,7 @@ namespace RiftAbilities {
 
             ParseAoe(A, a);
             ParseChain(A, a);
+            ParseVariants(A, a);
             ParseTags(A, a);
             ParseLocus(A, a);
             ParseNative(A, a);
@@ -313,8 +354,8 @@ namespace RiftAbilities {
         const std::vector<std::string> files = {
             dir + "\\rift_universal_abilities_v1.json",
             dir + "\\rift_player_abilities_v1.json",
-            dir + "\\rift_monster_abilities_v1.json",
-            dir + "\\rift_vaelith_abilities_v1.json"
+            //dir + "\\rift_monster_abilities_v1.json",
+            //dir + "\\rift_vaelith_abilities_v1.json"
         };
 
         for (const auto& file : files) {

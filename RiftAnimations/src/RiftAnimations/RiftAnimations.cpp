@@ -1,5 +1,4 @@
-﻿#include "pch.h"
-#include "../../include/RiftAnimations/RiftAnimations.hpp"
+﻿#include "../../include/RiftAnimations/RiftAnimations.hpp"
 #include <cassert>
 #include <cmath>
 #include <algorithm>
@@ -178,30 +177,74 @@ namespace RF {
         (void)l2m.Run();
     }
 
-    // ---------------- RigPackage ----------------
+   // ---------------- RigPackage ----------------
 
-    static std::filesystem::path ResolveUnder(const std::filesystem::path& root, const std::string& relOrAbs) {
-        std::filesystem::path p(relOrAbs);
-        if (p.is_absolute()) return p;
-        return (root / p).lexically_normal();
-    }
+static std::filesystem::path ResolveUnder(const std::filesystem::path& root, const std::string& relOrAbs) {
+    std::filesystem::path p(relOrAbs);
+    if (p.is_absolute()) return p;
+    return (root / p).lexically_normal();
+}
 
-    bool RigPackage::load(const std::string& root,
-        const std::vector<std::pair<std::string, std::string>>& nameToFile,
-        const std::string& skeletonRel)
-    {
-        const std::filesystem::path rootPath = std::filesystem::path(root);
-        const std::filesystem::path skelPath = ResolveUnder(rootPath, skeletonRel);
+bool RigPackage::load(const std::string& root,
+    const std::vector<std::pair<std::string, std::string>>& nameToFile,
+    const std::string& skeletonRel)
+{
+    const std::filesystem::path rootPath = std::filesystem::path(root).lexically_normal();
+    const std::filesystem::path cwd = std::filesystem::current_path();
 
-        if (!rig.loadSkeleton(skelPath.string())) return false;
+    auto tryLoadSkeleton = [&](const std::filesystem::path& skelPath) -> bool {
+        const bool ex = std::filesystem::exists(skelPath);
+        std::fprintf(stderr, "[ozz] try skeleton: '%s' exists=%d (cwd='%s')\n",
+            skelPath.string().c_str(), ex ? 1 : 0, cwd.string().c_str());
+        if (!ex) return false;
+        return rig.loadSkeleton(skelPath.string());
+    };
 
-        for (const auto& nv : nameToFile) {
-            const std::filesystem::path p = ResolveUnder(rootPath, nv.second);
-            if (std::filesystem::exists(p)) {
-                (void)bank.loadClip(nv.first, p.string());
-            }
+    // 1) primary: root/skeletonRel
+    std::filesystem::path skel0 = ResolveUnder(rootPath, skeletonRel);
+
+    // 2) fallback: parent(root)/skeletonRel (covers root == ".../clips")
+    std::filesystem::path skel1 = ResolveUnder(rootPath.parent_path(), skeletonRel);
+
+    if (!tryLoadSkeleton(skel0)) {
+        if (!tryLoadSkeleton(skel1)) {
+            std::fprintf(stderr, "[ozz] FAILED skeleton load. root='%s' skeletonRel='%s'\n",
+                rootPath.string().c_str(), skeletonRel.c_str());
+            return false;
         }
-        return true;
     }
+
+    int loaded = 0, missing = 0, bad = 0;
+
+    for (const auto& nv : nameToFile) {
+        const std::filesystem::path p = ResolveUnder(rootPath, nv.second);
+        if (!std::filesystem::exists(p)) {
+            ++missing;
+            std::fprintf(stderr, "[ozz] missing clip '%s' -> '%s'\n",
+                nv.first.c_str(), p.string().c_str());
+            continue;
+        }
+
+        if (!bank.loadClip(nv.first, p.string())) {
+            ++bad;
+            std::fprintf(stderr, "[ozz] FAILED clip load '%s' -> '%s'\n",
+                nv.first.c_str(), p.string().c_str());
+            continue;
+        }
+
+        ++loaded;
+    }
+
+    std::fprintf(stderr, "[ozz] clips: loaded=%d missing=%d bad=%d\n", loaded, missing, bad);
+
+    if (loaded == 0) {
+        std::fprintf(stderr, "[ozz] FAILED: no clips loaded under root='%s'\n",
+            rootPath.string().c_str());
+        return false;
+    }
+
+    return true;
+}
+
 
 } // namespace RF

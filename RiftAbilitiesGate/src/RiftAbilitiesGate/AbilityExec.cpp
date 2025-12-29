@@ -51,6 +51,17 @@ namespace RiftAbilitiesRuntime {
         if (ctx.aimDir.has_value()) return *ctx.aimDir;
         return RiftAbilities::actor_forward_or_default(H, ctx.caster);
     }
+    bool Execute(const Ability& A, const ExecCtx& ctx, const Hooks& H, const StatusResolver& SR, const NativeRegistry& NR) {
+        // 1. Check for Native Handler (Special Logic like Riftstep)
+        if (A.native.enabled && !A.native.handler_name.empty()) {
+            if (auto fn = NR.find(A.native.handler_name)) {
+                return fn(A, ctx, H, SR); // Jumps to specialized code
+            }
+        }
+
+        // 2. Fallback to Data-Driven (Standard Logic like Basic Attack)
+        return ExecuteDataDriven(A, ctx, H, SR, nullptr);
+    }
 
     bool ExecuteDataDriven(
         const Ability& A,

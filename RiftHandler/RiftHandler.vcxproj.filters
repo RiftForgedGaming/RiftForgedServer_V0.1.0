@@ -8,9 +8,6 @@
     <Filter Include="include">
       <UniqueIdentifier>{3ed98f1e-3fa5-4f14-b4f4-b4792b598879}</UniqueIdentifier>
     </Filter>
-    <Filter Include="include\RiftHandler">
-      <UniqueIdentifier>{257d4386-d064-4f40-9e78-b6c9e43a2690}</UniqueIdentifier>
-    </Filter>
     <Filter Include="include\net">
       <UniqueIdentifier>{1fcf842c-1036-4660-bce0-f5f6da13ff77}</UniqueIdentifier>
     </Filter>

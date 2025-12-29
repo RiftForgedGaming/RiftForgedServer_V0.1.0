@@ -1,56 +1,43 @@
+// File: RiftCombat/include/RiftCombat/RiftCombat.hpp
 #pragma once
 #include <cstdint>
-#include <unordered_map>
-#include <vector>
-#include <iostream>
-#include "include/RiftShared/Ids.hpp"
-#include "include/RiftShared/Math.hpp"
-#include "include/RiftShared/Combat.hpp"
-#include "include/RiftShared/Physics/PhysicsWorld.hpp"      // <- new alias header
-#include "include/RiftShared/EntityState.hpp"      
-#include "include/RiftAbilities/RiftAbilities.hpp"
-#include "include/RiftAbilities/Hooks.hpp"
-#include "include/RiftState/RiftState.hpp"
+#include "include/RiftECS/RiftComponents/Components.hpp"
 
-namespace RiftCombat {
+namespace RF::Combat {
 
-    using EntityID = RF::EntityID;
-    using Vec3 = RF::Vec3;
+    struct Config {
+        float exitCombatTimeoutS = 2.5f;
+        float globalCooldownS = 0.5f;
 
-    struct NetBus {
-        virtual ~NetBus() = default;
-        virtual bool conn_to_player(uint32_t conn, EntityID& outPlayer) = 0;
-        virtual void send_to(uint32_t conn, const std::vector<std::uint8_t>& bytes) = 0;
+        // Regen (Fraction of Max per second)
+        float hpRegenOOC = 1.0f / 5.0f;  // 20% / sec
+        float hpRegenIC = 1.0f / 15.0f; // ~6.6% / sec
+        float willRegen = 1.0f / 4.0f;  // 25% / sec
+
+        // Basic Attack Will Loop
+        float onHitWillSelfMaxFrac = 0.04f; // 4% of self max
+        float onHitWillTargetMaxFrac = 0.03f; // 3% of target max (steal)
     };
 
-    struct PendingRiftInput {
-        Vec3 dir{ 0.f, 0.f, 0.f };
-    };
-
-    class Module {
+    class CombatLogic {
     public:
-        Module(RF::RiftState& state,
-            RiftPhysRust::World& phys,   // <- now your Rust-backed world
-            NetBus& bus,
-            RiftAbilities::Hooks hooks);
+        // Main Logic Tick - Processes Regen, GCDs, and Combat State Timers
+        static void Tick(float dt, const Config& cfg,
+            ECS::StatsComponent& stats,
+            ECS::CombatComponent& combat);
 
-        void on_rift_dir_intent(uint32_t conn, const Vec3& dir);
-        void on_rift_activate(uint32_t conn);
-        void on_solar_burst(uint32_t conn);
-        void on_basic_attack(uint32_t conn);
+        // State Transitions
+        static void EnterCombat(ECS::CombatComponent& combat);
+        static void OnAttackCommand(ECS::CombatComponent& actor, bool viableTarget);
 
-        void npc_melee_swing(EntityID npc, float range, int dmg);
-        void npc_hitscan(EntityID npc, Vec3 target, float range, int dmg);
-        void npc_fire_bow(EntityID npc, Vec3 target, float range, int dmg);
+        // Combat Mechanics
+        static void ProcessHit(const Config& cfg,
+            ECS::StatsComponent& attackerStats, ECS::CombatComponent& attackerCombat,
+            ECS::StatsComponent& defenderStats, ECS::CombatComponent& defenderCombat);
 
-    private:
-        void do_riftstep(uint32_t conn, EntityID eid, const Vec3& dirIn);
-
-        RF::RiftState& state_;
-        RF::PhysicsWorld& phys_;    // <- backed by RiftPhysRust::World under the hood
-        NetBus& bus_;
-        RiftAbilities::Hooks hooks_;
-        std::unordered_map<uint32_t, PendingRiftInput> pending_;
+        static void ApplyDamage(const Config& cfg, float amount,
+            ECS::StatsComponent& targetStats,
+            ECS::CombatComponent& targetCombat);
     };
 
-} // namespace RiftCombat
+} // namespace RF::Combat

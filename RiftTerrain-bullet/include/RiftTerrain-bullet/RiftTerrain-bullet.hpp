@@ -1,4 +1,13 @@
-// RiftTerrain-bullet/include/RiftTerrain-bullet/RiftTerrain-bullet.hpp
+// ============================================================================
+// File: RiftTerrain-bullet/include/RiftTerrain-bullet/RiftTerrain-bullet.hpp
+// Canonical Terrain (Bullet heightfields) for RiftPhys
+// Canonical: Left-Handed (LH) + Y-up
+//   - World up axis: +Y
+//   - Ground plane: X/Z
+//   - Tiles map onto world X/Z plane
+//   - Heights are meters along +Y
+// ============================================================================
+
 #pragma once
 
 #include <cstdint>
@@ -7,10 +16,20 @@
 #include <unordered_map>
 #include <memory>
 
-#include "include/RiftPhysBullet/api/IRiftPhysics.hpp" // RiftPhys::HeightfieldInfo, HeightSampleType
+#include "include/RiftPhysBullet/api/IRiftPhysics.hpp"              // RiftPhys::HeightfieldInfo, HeightSampleType
+#include "include/RiftShared/Physics/WorldCoords.hpp"              // canonical world invariants
 
 namespace rterrain_bullet {
 
+    namespace WC = RF::Shared::Physics::WorldCoords;
+
+    static_assert(WC::kHandedness == WC::Handedness::Left, "Terrain requires canonical LH world.");
+    static_assert(WC::kUpAxisIndex == 1, "Terrain requires canonical Y-up world (upAxisIndex=1).");
+
+    // NOTE:
+    // We keep tx/ty naming for compatibility, but semantically:
+    //   tx => tile index along world X
+    //   ty => tile index along world Z
     struct TileKey {
         int tx{ 0 };
         int ty{ 0 };
@@ -19,48 +38,46 @@ namespace rterrain_bullet {
     struct TerrainConfig {
         std::string folder = ".\\data\\terrain";
 
-        // Contract
-        int   tileSpanMeters = 4096;   // 4096m tile span
-        float metersPerSample = 1.0f;  // 1m per sample
-        int   chunkSpanMeters = 256;   // 256m chunk span
+        // Contract (canonical world):
+        // - Tiles map onto world X/Z plane (meters).
+        // - Heights are meters along +Y.
+        int   tileSpanMeters = 4096;   // tile world span in meters (X/Z)
+        float metersPerSample = 1.0f;   // sample spacing in meters (X/Z)
+        int   chunkSpanMeters = 256;    // chunk world span in meters (X/Z)
 
-        // Raw layout
-        int tileSamplesX = 4097; // span/mps + 1
-        int tileSamplesY = 4097;
+        // Raw layout (0 means auto-detect in load_tile() when headerless)
+        int tileSamplesX = 4097; // bordered default: span/mps + 1
+        int tileSamplesZ = 4097;
 
         RiftPhys::HeightSampleType sampleType = RiftPhys::HeightSampleType::F32;
 
         bool fileHasHeaderWH = false;
-        bool borderedSamples = true;
+        bool borderedSamples = true; // if true, expects (span/mps + 1) samples per axis (e.g. 4097)
 
-        // HeightfieldInfo AABB hinting (Bullet uses these for internal bounds)
+        // Canonical height domain in meters (world Y). Used as bounds metadata.
         float minHeight = -512.0f;
         float maxHeight = 512.0f;
 
-        // Bullet Z-up
-        int upAxis = 2;
-
-        // Only used for U16
+        // Only used when sampleType == U16. Interprets raw sample units -> meters.
         float heightScale = 1.0f; // worldH = raw * heightScale
 
-        // Optional: diamond subdivision
+        // Optional: diamond subdivision switch (backend may ignore)
         bool flipQuadEdges = false;
     };
 
     struct ChunkKey {
         int tx{ 0 }, ty{ 0 };
-        int cx{ 0 }, cy{ 0 };
+        int cx{ 0 }, cy{ 0 }; // cx => chunk index along X, cy => chunk index along Z
     };
 
-    // Hash helpers
     struct ChunkKeyHash {
         std::size_t operator()(const ChunkKey& k) const noexcept {
-            // cheap stable mix
             std::uint64_t a = (std::uint64_t(std::uint32_t(k.tx)) << 32) ^ std::uint32_t(k.ty);
             std::uint64_t b = (std::uint64_t(std::uint32_t(k.cx)) << 32) ^ std::uint32_t(k.cy);
             return std::size_t(a ^ (b * 0x9E3779B97F4A7C15ull));
         }
     };
+
     inline bool operator==(const ChunkKey& a, const ChunkKey& b) noexcept {
         return a.tx == b.tx && a.ty == b.ty && a.cx == b.cx && a.cy == b.cy;
     }
@@ -72,10 +89,10 @@ namespace rterrain_bullet {
         std::vector<std::uint8_t> owned; // bytes for either F32 or U16
     };
 
-    // A tile owns the full heightmap
+    // A tile owns the full heightmap payload bytes (header excluded)
     struct TerrainTile {
         TileKey key{};
-        std::vector<std::uint8_t> raw; // bytes for entire 4097x4097
+        std::vector<std::uint8_t> raw;
     };
 
     class RiftTerrain {
@@ -87,10 +104,10 @@ namespace rterrain_bullet {
 
         const TerrainConfig& cfg() const noexcept { return cfg_; }
 
-        // Parse hm_{tx}_{ty}.raw from folder
+        // hm_{tx}_{ty}.raw (ty is Z-tile index under Y-up canonical)
         static bool ParseFilename(const std::string& name, int& outTx, int& outTy);
 
-        // Discover tiles by scanning folder for hm_#_#.raw
+        // Scan folder for hm_#_#.raw
         bool discover_tiles(std::vector<TileKey>& out) const;
 
         // Load a tile (cached). Returns nullptr if missing/corrupt.
@@ -100,42 +117,31 @@ namespace rterrain_bullet {
         void unload_tile(int tx, int ty);
 
         // Get chunk hf for (tile,chunk). Chunk is cached + owns memory.
-        // Returns nullptr if tile missing or chunk out of range.
         const TerrainChunk* get_chunk(int tx, int ty, int cx, int cy);
 
         // Utility
         int chunks_per_axis() const noexcept;
-        int chunk_samples() const noexcept; // 257 when 256m span @ 1mps
+        int chunk_samples() const noexcept; // 257 when bordered at 256m span @ 1mps
 
-        // World-space origin of a tile’s local (0,0) sample.
-        // You can define your world mapping here. Common:
-        // tileOrigin = (tx*tileSpan, ty*tileSpan, 0)
-        void tile_origin_world(int tx, int ty, float& ox, float& oy) const noexcept;
+        // Canonical world mapping (Y-up):
+        // tile origin = (tx*tileSpanMeters, 0, ty*tileSpanMeters)
+        void tile_origin_world(int tx, int ty, float& ox, float& oz) const noexcept;
 
-        // World-space origin for a chunk (cx,cy) in a tile
-        void chunk_origin_world(int tx, int ty, int cx, int cy, float& ox, float& oy) const noexcept;
+        // chunk origin = tile origin + (cx*chunkSpanMeters, 0, cy*chunkSpanMeters)
+        void chunk_origin_world(int tx, int ty, int cx, int cy, float& ox, float& oz) const noexcept;
 
     private:
         bool load_raw_file(const std::string& path, std::vector<std::uint8_t>& out) const;
-        bool validate_tile_bytes(std::size_t bytes) const noexcept;
 
         const TerrainChunk* build_chunk_from_tile(const TerrainTile& tile, int cx, int cy);
 
+        bool is_bordered() const noexcept;
+        int  base_chunk_samples() const noexcept;
+
         TerrainConfig cfg_{};
 
-        // Cache
         std::unordered_map<std::uint64_t, std::unique_ptr<TerrainTile>> tiles_;
         std::unordered_map<ChunkKey, std::unique_ptr<TerrainChunk>, ChunkKeyHash> chunks_;
-
-        bool is_bordered() const noexcept {
-            // Treat 4097x4097 as bordered (4096 span + duplicated last row/col)
-            return (cfg_.tileSamplesX == 4097 && cfg_.tileSamplesY == 4097);
-        }
-
-        int base_chunk_samples() const noexcept {
-            // 256 @ 256m span, 1mps
-            return int(cfg_.chunkSpanMeters / cfg_.metersPerSample);
-        }
     };
 
 } // namespace rterrain_bullet

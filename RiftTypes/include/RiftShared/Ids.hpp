@@ -9,10 +9,14 @@ namespace RF {
     using Tick = uint64_t;
     using ClientID = uint32_t;
     using UserID = uint64_t;
+    using CharID = uint64_t;
+
     using ZoneID = uint32_t;
 
     using AbilityID = uint32_t;  // hash of id_path or explicit numeric
     using StatusID = uint32_t;
+
+
     struct EntityID {
         uint32_t v{ 0 };
         constexpr bool valid() const noexcept { return v != 0; }

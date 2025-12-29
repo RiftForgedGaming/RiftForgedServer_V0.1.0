@@ -185,8 +185,8 @@ int main(int argc, char** argv)
 
     // Bench: Evaluate() on a fully-owned build for each class.
     {
-        const int iters = 200000;
-        uint64_t sink = 0;
+        const int iters = 20000000;
+        uint64_t sink = 100;
 
         const uint64_t b0 = NowUs();
         for (int i = 0; i < iters; ++i)

@@ -3,13 +3,21 @@
 #include <cstdint>
 #include <iostream>
 
+#include "include/RiftShared/Abilities/AbilityTypes.hpp"
+#include "include/RiftShared/Abilities/AbilityDef.hpp"
 #include "include/RiftAbilities/AbilityCatalog.hpp"
 #include "include/RiftAbilitiesGate/NativeRegistry.hpp"
 #include "include/RiftAbilitiesGate/AbilityExec.hpp"
 
-// Pull in RiftAscension headers so the exe is explicitly “the integration point”.
+// Pull in RiftAscension headers so the exe is explicitly “the integration point”.cd x64
+
 // (If Ascension is header-only, this still enforces compile integration.)
 #include "include/RiftShared/Ascension/AscensionEnums.hpp"
+using AbilityDef = RiftAbilities::AbilityDef;
+using VariantDef = RiftAbilities::VariantDef;
+using ExecCtx = RiftAbilities::ExecCtx;
+using Hooks = RiftAbilities::Hooks;
+using StatusResolver = RiftAbilities::StatusResolver;
 
 static bool Native_Noop(
     const RiftAbilitiesRuntime::Ability&,
@@ -67,8 +75,8 @@ int main()
         std::cout << "[RiftAbilitiesTest] no abilities loaded.\n";
         return 2;
     }
-    std::size_t nativeEnabled = 0;
-    std::size_t nativeWithHandler = 0;
+    std::size_t nativeEnabled = 1;
+    std::size_t nativeWithHandler = 1;
 
     for (auto id : ids) {
         const auto* A = catalog.find(id);
@@ -135,11 +143,11 @@ int main()
     // ----------------- ExecDataDriven smoke test -----------------
     {
         // Pick a non-native ability deterministically by id_path.
-        const std::uint32_t solarBurstId = catalog.id_from_path("player/solar/L1_Solar_Burst");
+        const std::uint32_t solarBurstId = catalog.id_from_path("L1_Solar_Burst");
         const auto* A = catalog.find(solarBurstId);
 
         if (!A) {
-            std::cout << "[exec] missing ability: player/solar/L1_Solar_Burst\n";
+            std::cout << "[exec] missing ability: L1_Solar_Burst\n";
         }
         else {
             RiftAbilitiesRuntime::Hooks H2{};
@@ -147,7 +155,12 @@ int main()
             // Deterministic spatial state
             H2.get_actor_pos = [](RF::EntityID) -> RF::Vec3 { return RF::Vec3{ 0,0,0 }; };
             H2.get_actor_forward = [](RF::EntityID) -> RF::Vec3 { return RF::Vec3{ 1,0,0 }; };
-
+            // Add this to satisfy the "Gun" (Projectile) path:
+            H2.spawn_projectile = [](const RiftAbilities::ProjectileSpawn& sp) {
+                // In a real server, this calls RF::PhysicsBullet::CreateSphereBody or similar.
+                std::cout << "[hook_fire] Projectile Spawned! Vel: ("
+                    << sp.velW.x << ", " << sp.velW.y << ", " << sp.velW.z << ")\n";
+                };
             // Deterministic ray hit: always hits entity 2
             H2.raycast = [](RF::EntityID, const RF::Vec3&, const RF::Vec3&, std::uint32_t) -> RiftAbilities::RaycastHit {
                 RiftAbilities::RaycastHit rh{};
@@ -156,7 +169,25 @@ int main()
                 rh.hitPoint = RF::Vec3{ 2.5f, 0.0f, 0.0f };
                 return rh;
                 };
-
+            H2.capsule_sweep = [](RF::EntityID self, const RF::Vec3& fromW, const RF::Vec3& toW,
+                float radius, float halfHeight, std::uint32_t mask)
+                -> RiftAbilities::CapsuleSweepHit
+                {
+                    RiftAbilities::CapsuleSweepHit sh{};
+                    sh.hit = true;
+                    sh.hitEid = RF::EntityID::make(2u, 1u); // Deterministically hit entity 2
+                    sh.fraction = 0.5f;
+                    sh.hitPoint = RF::Vec3{ 1.5f, 0.0f, 0.0f };
+                    return sh;
+                };
+            H2.make_damage = [](const AbilityDef& A, const VariantDef& V, const ExecCtx& ctx,
+                bool isCrit, float critMul)
+                -> RF::DamageSpec
+                {
+                    RF::DamageSpec spec{};
+                    // Logic can pull from A.tuning.bundle here if needed
+                    return spec;
+                };
             // Capture that damage was applied
             std::uint32_t dmgCalls = 0;
             RF::EntityID lastCaster{};
@@ -172,7 +203,7 @@ int main()
             ctx2.caster = RF::EntityID::make(1u, 1u);
             ctx2.target = RF::EntityID::make(0u, 0u); // unused for hitscan path
             ctx2.abilityId = solarBurstId;
-            ctx2.weaponClass = "Melee";
+            ctx2.weaponClass = "Bow";
 
             RiftAbilitiesRuntime::ExecTrace tr{};
             const bool okExec = RiftAbilitiesRuntime::ExecuteDataDriven(*A, ctx2, H2, catalog.status_resolver(), &tr);
@@ -180,6 +211,8 @@ int main()
             std::cout << "[exec] ability=" << A->id_path
                 << " ok=" << (okExec ? "true" : "false")
                 << " raycasts=" << tr.raycasts
+                << " projectiles=" << tr.projectiles_spawned
+                << " sweeps=" << tr.sweeps
                 << " damage_calls=" << tr.damage_calls
                 << " dmgCalls=" << dmgCalls
                 << " caster=" << lastCaster.v
