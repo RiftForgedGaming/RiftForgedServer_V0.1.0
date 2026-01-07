@@ -730,7 +730,7 @@
         if (blen && body) { const uint8_t* p = (const uint8_t*)body; out.insert(out.end(), p, p + blen); }
         g_tx.enqueue(std::move(out), kind, true);
     }
-    static void SendSessionToken(const std::array<uint8_t, 16>& sid) { SendRawFrame(RWire::Kind::C2S_SessionToken, sid.data(), 16u); }
+    //static void SendSessionToken(const std::array<uint8_t, 16>& sid) { SendRawFrame(RWire::Kind::C2S_SessionToken, sid.data(), 16u); }
 
     static bool DecodeSnapshot(const uint8_t* body, size_t blen, std::unordered_map<uint32_t, MiniT>& out) {
         if (blen < 18) return false;
@@ -929,11 +929,6 @@
 
         DrawRect2D(x, y, panelW, panelH, RGBA(0, 0, 0, 200));
 
-        // Still no text, so keep detail in logs for now
-        spdlog::info("[inv/UI] show panel rows={} Active L{} {}",
-            (unsigned)g_invRows.size(),
-            (unsigned)activeLoadout,
-            activeSetB ? "B" : "A");
     }
 
     static void DrawProgressBarsTopCenter(uint16_t scrW, uint16_t scrH)
@@ -1322,8 +1317,8 @@
     int main(int argc, char** argv)
     {
         // --- Parse CLI ---
-        const char* host = "155.138.129.238";
-        uint16_t    port = 10101;
+        const char* host = "127.0.0.1";
+        uint16_t    port = 10102;
         std::string rpakPath = "rift.assets.rpak";
         std::string sessionGuidStr;
 
@@ -1382,10 +1377,10 @@
         // Hello + Token
         struct ClientHelloBody { uint16_t proto, caps; uint32_t clientBuild, launcherBuild; } hello{};
         hello.proto = 2; hello.caps = 0; hello.clientBuild = 1021; hello.launcherBuild = 1005;
-        SendRawFrame(RWire::Kind::C2S_ClientHello, &hello, sizeof(hello));
+        SendRawFrame(RWire::Kind::C2S_JoinRequest, &hello, sizeof(hello));
         net.hello_sent = true;
-        if (net.hasSessionSid) SendSessionToken(net.sessionSid);
-        else spdlog::warn("Session token missing; Join will be ignored by server.");
+        //if (net.hasSessionSid) SendSessionToken(net.sessionSid);
+        //else spdlog::warn("Session token missing; Join will be ignored by server.");
 
         // --- Window + DX11 renderer (your rr_dx11) ---
         if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) { spdlog::critical("SDL_Init failed: {}", SDL_GetError()); return 12; }
@@ -1572,8 +1567,8 @@
                                 }
                                 for (int i = 0; i < 200 && !net.connected.load(); ++i) { (void)rift_client_poll(net.h, 5); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
                                 g_tx.start(net.h); g_rx.start(net.h);
-                                SendRawFrame(RWire::Kind::C2S_ClientHello, &hello, sizeof(hello));
-                                if (net.hasSessionSid) SendSessionToken(net.sessionSid);
+                                SendRawFrame(RWire::Kind::C2S_JoinRequest, &hello, sizeof(hello));
+                                //if (net.hasSessionSid) SendSessionToken(net.sessionSid);
                                 auto t = std::chrono::steady_clock::now();
                                 net.last_packet = net.last_snapshot = net.last_pong = t;
                                 net.lowSnapAccumS = 0.0; net.awaiting_respawn.store(false); net.idle_overlay.store(true);

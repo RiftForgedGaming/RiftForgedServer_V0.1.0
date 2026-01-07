@@ -44,7 +44,7 @@
     #include <condition_variable>
     #include <deque>
     #include <sodium.h>
-    #include "DB.hpp"
+    //#include "DB.hpp"
 #include <nlohmann/json.hpp>
     // === feature toggles for incremental split ===
 #define RFS_USE_SHARDWORLD 1   // 0 = keep current world code; 1 = use ShardWorld surface
@@ -1681,93 +1681,82 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
                         On(m);
                         handled = true;
                     }
-                    else if (H.kind == (uint16_t)RWire::Kind::C2S_RedeemKey) {
-                        C2S::RedeemKeyMsg m = C2S::RedeemKeyMsg::Unpack(H.body, H.len);
-                        On(m);
-                        handled = true;
-                    }
-                    if (H.kind == (uint16_t)RWire::Kind::C2S_SessionToken) {
-                        if (H.len == 16 && H.body) {
-                            int64_t userId = 0;
-                            if (DB::validateSessionGUID(reinterpret_cast<const uint8_t*>(H.body), userId)) {
-                                auto& g = gate_[current_conn_];
-                                g.token_ok = true;
-                                g.userId = (uint64_t)userId;
-                                conn2user_[current_conn_] = static_cast<uint64_t>(userId);
+                    //else if (H.kind == (uint16_t)RWire::Kind::C2S_RedeemKey) {
+                    //    C2S::RedeemKeyMsg m = C2S::RedeemKeyMsg::Unpack(H.body, H.len);
+                    //    On(m);
+                    //    handled = true;
+                    //}
+                    if (H.kind == (uint16_t)RWire::Kind::C2S_JoinRequest) {
+                        // 1. DETERMINISTIC IDENTITY ASSIGNMENT
+                        // We map connection ID directly to user/char IDs for in-house testing.
+                        uint64_t userId = (uint64_t)current_conn_;
+                        uint64_t charId = (uint64_t)current_conn_;
 
-                                int64_t charId = 0;
-                                if (DB::getOrCreateCharacter(userId, charId)) {
-                                    conn2char_[current_conn_] = (uint64_t)charId;
-                                    shard_.set_conn_identity(current_conn_, (uint64_t)userId, (uint64_t)charId);
-                                    // Only spawn AFTER we know the charId, so we can hydrate position/progression.
-                                    RF::EntityID player = spawn_player_for(current_conn_, /*charId=*/(uint64_t)charId);
-                                    uint64_t cid = charId;
-                                    auto& cs = g_chars[cid];
-                                    if (cs.bag.view().grid.empty()) {
-                                        cs.bag = RiftBag::Bag({}, &kValidator);
-                                        uint32_t slot;
-                                        cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_SWORD_OF_WILL"), "seed", &slot);
-                                        cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_RIFLE_OF_WILL"), "seed", &slot);
-                                        cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_BOW_OF_WILL"), "seed", &slot);
-                                        // Equip Sword into L0/A/Left by default if you want:
-                                        auto iid = cs.bag.view().grid[0] ? cs.bag.view().grid[0]->iid : 0;
-                                        (void)cs.bag.equipWeapon(0, RiftBag::SetAB::A, RiftBag::Hand::Left, iid, /*lvl*/1);
-                                    }
+                        auto& g = gate_[current_conn_];
+                        g.hello_ok = true;
+                        g.token_ok = true; // Bypassing DB validation
+                        g.userId = userId;
+                        conn2user_[current_conn_] = userId;
+                        conn2char_[current_conn_] = charId;
+                        shard_.set_conn_identity(current_conn_, userId, charId);
 
-                                    // Load progression + quests
-                                    DB::AscSnapshot asc{}; std::vector<DB::QuestRow> qs;
-                                    if (DB::loadCharacter(charId, asc, qs)) {
-                                        // copy into your in-memory structures
-                                        AscCharState& ds = ascension_.ofChar((uint64_t)charId);
-                                        ds.cl = asc.cl; ds.cx = asc.cx; ds.rl = asc.rl; ds.rx = asc.rx;
-                                        ds.nodes.clear();
-                                        for (auto& kv : asc.nodes) ds.nodes[kv.first].rank = kv.second;
+                        // 2. SPAWN PLAYER
+                        // spawn_player_for now returns the EID and sets up the physics controller.
+                        RF::EntityID player = spawn_player_for(current_conn_, charId);
+                        uint64_t cid = charId;
+                        auto& cs = g_chars[cid];
 
-                                        // (optional) copy quest rows into quests_[charId]
-                                        auto& qv = quests_[(uint64_t)charId];
-                                        qv.clear();
-                                        for (auto& q : qs) qv.push_back({ (uint32_t)q.questId, "", (uint32_t)q.progress, 0u, q.done });
-                                    }
+                        // 3. INITIALIZE VOLATILE STATE (STARTER KIT)
+                        if (cs.bag.view().grid.empty()) {
+                            cs.bag = RiftBag::Bag({}, &kValidator);
+                            uint32_t slot;
+                            cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_SWORD_OF_WILL"), "seed", &slot);
+                            cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_RIFLE_OF_WILL"), "seed", &slot);
+                            cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_BOW_OF_WILL"), "seed", &slot);
 
-                                    // Inventory: use (userId,charId) — see section 2 below
-                                    seed_inventory_for(current_conn_, (uint64_t)userId, (uint64_t)charId);
-
-                                    // Progress HUD after hydration
-                                    send_progress_hud(current_conn_, it_or_first_owned(current_conn_));
-
-                                    // JoinSuccess (if not already sent)
-                                    S2C::S2C_JoinSuccess ok{
-                                        (uint64_t)eid_u32(it_or_first_owned(current_conn_)),
-                                        (uint16_t)(1'000'000 / RFK::DT_US),
-                                        RWire::kVersion,
-                                        0u
-                                    };
-                                    {
-                                        const uint32_t myNetId = RFNet::to_net_id(it_or_first_owned(current_conn_));
-                                        std::vector<uint8_t> raw;
-                                        raw.reserve(8 + 4);
-                                        RWire::Header hh{ (uint16_t)RWire::Kind::S2C_JoinSuccess, RWire::kVersion, 4u };
-                                        RWire::PackHeader(raw, hh);
-                                        RiftHandler::Wire::PackScalarLE(raw, myNetId);
-                                        net_.send_to(current_conn_, raw.data(), (uint32_t)raw.size());
-                                    }
-
-                                    std::vector<uint8_t> b; RiftHandler::Pack(b, ok);
-                                    net_.send_to(current_conn_, b.data(), (uint32_t)b.size());
-                                }
-                                else {
-                                    // token OK but couldn’t get/create character
-                                    S2C::S2C_JoinFailed fail{}; fail.reason_code = 2002; // CHAR_CREATE_FAILED
-                                    std::vector<uint8_t> b; RiftHandler::Pack(b, fail);
-                                    net_.send_to(current_conn_, b.data(), (uint32_t)b.size());
-                                }
-                            }
-                            else {
-                                S2C::S2C_JoinFailed fail{}; fail.reason_code = 2001; // AUTH_EXPIRED_OR_REVOKED
-                                std::vector<uint8_t> b; RiftHandler::Pack(b, fail);
-                                net_.send_to(current_conn_, b.data(), (uint32_t)b.size());
-                            }
+                            auto iid = cs.bag.view().grid[0] ? cs.bag.view().grid[0]->iid : 0;
+                            (void)cs.bag.equipWeapon(0, RiftBag::SetAB::A, RiftBag::Hand::Left, iid, 1);
                         }
+
+                        // 4. HYDRATE PROGRESSION (Bypassing DB::loadCharacter)
+                        AscCharState& ds = ascension_.ofChar(cid);
+                        ds.cl = 1; ds.cx = 0; ds.rl = 1; ds.rx = 0; // Default fresh state
+                        ds.nodes.clear();
+
+                        auto& qv = quests_[cid];
+                        qv.clear();
+
+                        // 5. SYNCHRONIZE CLIENT
+                        seed_inventory_for(current_conn_, userId, charId);
+                        send_progress_hud(current_conn_, player);
+
+                        // 6. DISPATCH JOIN SUCCESS
+                        const uint32_t player_id = eid_u32(player);
+                        S2C::S2C_JoinSuccess ok{
+                            (uint64_t)player_id,
+                            (uint16_t)(1'000'000 / RFK::DT_US),
+                            RWire::kVersion,
+                            0u
+                        };
+
+                        // Pack NetID Header
+                        {
+                            const uint32_t myNetId = RFNet::to_net_id(player);
+                            std::vector<uint8_t> raw;
+                            raw.reserve(12);
+                            RWire::Header hh{ (uint16_t)RWire::Kind::S2C_JoinSuccess, RWire::kVersion, 4u };
+                            RWire::PackHeader(raw, hh);
+                            RiftHandler::Wire::PackScalarLE(raw, myNetId);
+                            net_.send_to(current_conn_, raw.data(), (uint32_t)raw.size());
+                        }
+
+                        // Pack JoinSuccess Body
+                        std::vector<uint8_t> b;
+                        RiftHandler::Pack(b, ok);
+                        net_.send_to(current_conn_, b.data(), (uint32_t)b.size());
+
+                        std::cout << "[join_request] conn=" << current_conn_ << " -> eid=" << player_id << " (DB BYPASS)\n";
+
                         handled = true;
                         continue;
                     }
@@ -2340,139 +2329,86 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
         void On(const C2S::LoginCredentialsMsg& m)
         {
-            // Rate-limit logins per-conn (simple token bucket or your RateGate)
+            // Rate-limit check remains valid (local state)
             auto& gate = inv_lane_[current_conn_];
-            if (!gate.take()) { send_login_result(current_conn_, 0, S2C::LoginFailReason::ServerBusy, nullptr, 0, 0, "", false); return; }
-
-            // 1) Lookup user creds
-            int64_t userId = 0;
-            std::string phc;
-            std::vector<uint8_t> argonRaw;
-            if (!DB::selectUserCredsByEmail(m.email, userId, phc, argonRaw)) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::BadCredentials, nullptr, 0, 0, "", false);
-                return;
-            }
-            // 2) Verify password
-            if (!verify_password_argon2(phc, m.password)) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::BadCredentials, nullptr, 0, 0, "", false);
-                return;
-            }
-
-            // 3) Entitlements
-            bool has = false;
-            if (!DB::userHasAccess(userId, m.channel, has) || !has) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::NoAccess, nullptr, 0, 0, "", false);
-                return;
-            }
-
-            // 4) Version gate
-            BuildInfo bi{};
-            if (!DB::getActiveBuild(m.channel, bi)) {
+            if (!gate.take()) {
                 send_login_result(current_conn_, 0, S2C::LoginFailReason::ServerBusy, nullptr, 0, 0, "", false);
                 return;
             }
-            if (!m.clientVersion.empty() && m.clientVersion != bi.version) {
-                send_update_directive_and_close(current_conn_, bi);
-                return;
-            }
 
-            // 5) Character + session
-            int64_t charId = 0;
-            if (!DB::getOrCreateCharacter(userId, charId)) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::ServerBusy, nullptr, 0, 0, "", false);
-                return;
-            }
-            // cache identity on this connection (lets RedeemKey work immediately)
-            conn2user_[current_conn_] = static_cast<uint64_t>(userId);
-            conn2char_[current_conn_] = static_cast<uint64_t>(charId);
-            std::string sid;
-            if (!DB::issueSession(userId, sid) || sid.size() < 36) { // GUID string expected
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::ServerBusy, nullptr, 0, 0, "", false);
-                return;
-            }
-            uint8_t sid16[16]{};
-            auto g = parseGuidStringToBytes(sid); // you already have this helper in the client; reuse server-side equivalent
-            std::memcpy(sid16, g.data(), 16);
+            // DETERMINISTIC BYPASS: Use a simple hash of the email or the connection ID
+            // This allows different "accounts" to persist during a single server run.
+            uint64_t userId = std::hash<std::string>{}(m.email);
+            uint64_t charId = userId; // 1:1 mapping for testing
 
-            // 6) Resolve username (optional: from Users table)
-            std::string username = m.email; // fallback if you don’t have a username field
-            // e.g. DB::getUsername(userId, username);
+            // Cache identity on this connection
+            conn2user_[current_conn_] = userId;
+            conn2char_[current_conn_] = charId;
 
-            // 7) Respond to launcher with session
-            send_login_result(current_conn_, 1, S2C::LoginFailReason::OK, sid16, (uint64_t)userId, (uint64_t)charId, username, true);
+            // FAKE SESSION: Generate a dummy 16-byte GUID
+            uint8_t sid16[16];
+            std::memset(sid16, 0xAA, 16);
+            std::memcpy(sid16, &userId, sizeof(userId)); // Embed userId in the SID for tracking
 
-            // Launcher side: will disconnect and start the game client with --session=<sid>
+            // Respond with success immediately
+            std::string username = m.email;
+            send_login_result(current_conn_, 1, S2C::LoginFailReason::OK, sid16, userId, charId, username, true);
+
+            std::cout << "[login_bypass] Email: " << m.email << " -> Assigned UserId: " << userId << "\n";
         }
         void On(const C2S::SessionResumeMsg& m)
         {
-            // Version check
-            BuildInfo bi{};
-            if (!DB::getActiveBuild(m.channel, bi)) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::ServerBusy, nullptr, 0, 0, "", false);
-                return;
-            }
-            if (!m.clientVersion.empty() && m.clientVersion != bi.version) {
-                send_update_directive_and_close(current_conn_, bi);
-                return;
-            }
+            // Version check: For in-house testing, we usually bypass this or hardcode success.
+            // If you need it, compare against a hardcoded constant instead of DB::getActiveBuild.
 
-            // Validate session
-            int64_t userId = 0;
-            if (!DB::validateSessionGUID(m.sessionGuid, userId) || userId == 0) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::BadCredentials, nullptr, 0, 0, "", false);
-                return;
-            }
+            // DETERMINISTIC RESUME: 
+            // If the launcher passed a session that we embedded the userId into (above):
+            uint64_t userId;
+            std::memcpy(&userId, m.sessionGuid, sizeof(userId));
+            uint64_t charId = userId;
 
-            // Entitlements
-            bool has = false;
-            if (!DB::userHasAccess(userId, m.channel, has) || !has) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::NoAccess, nullptr, 0, 0, "", false);
-                return;
-            }
+            // Cache identity
+            conn2user_[current_conn_] = userId;
+            conn2char_[current_conn_] = charId;
 
-            // Character
-            int64_t charId = 0;
-            if (!DB::getOrCreateCharacter(userId, charId)) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::ServerBusy, nullptr, 0, 0, "", false);
-                return;
-            }
-            conn2user_[current_conn_] = static_cast<uint64_t>(userId);
-            conn2char_[current_conn_] = static_cast<uint64_t>(charId);
+            // Resolve username (fallback to ID string)
+            std::string username = "User_" + std::to_string(userId);
+
             // Echo session back, include identity
-            std::string username; /* DB::getUsername(userId, username)  */
-            send_login_result(current_conn_, 1, S2C::LoginFailReason::OK, m.sessionGuid, (uint64_t)userId, (uint64_t)charId, username, true);
+            send_login_result(current_conn_, 1, S2C::LoginFailReason::OK, m.sessionGuid, userId, charId, username, true);
+
+            std::cout << "[session_resume_bypass] Resumed UserId: " << userId << " via GUID bypass.\n";
         }
+        //void On(const C2S::RedeemKeyMsg& m)
+        //{
+        //    // You need the authenticated user for redeem; simplest is require a prior OK login on this conn,
+        //    // OR extend RedeemKeyMsg to include sessionGuid and validate it here again.
 
-        void On(const C2S::RedeemKeyMsg& m)
-        {
-            // You need the authenticated user for redeem; simplest is require a prior OK login on this conn,
-            // OR extend RedeemKeyMsg to include sessionGuid and validate it here again.
+        //    // Example if you cached user per-conn after a successful login:
+        //    auto it = conn2char_.find(current_conn_);
+        //    if (it == conn2char_.end()) {
+        //        send_login_result(current_conn_, 0, S2C::LoginFailReason::BadCredentials, nullptr, 0, 0, "", false);
+        //        return;
+        //    }
+        //    uint64_t charId = it->second;
+        //    // resolve userId back from charId if needed, or cache conn -> userId
+        //    auto itu = conn2user_.find(current_conn_);
+        //    if (itu == conn2user_.end()) {
+        //        send_login_result(current_conn_, 0, S2C::LoginFailReason::BadCredentials, nullptr, 0, 0, "", false);
+        //        return;
+        //    }
+        //    uint64_t userId = itu->second;
+        //    conn2user_[current_conn_] = (uint64_t)userId;
 
-            // Example if you cached user per-conn after a successful login:
-            auto it = conn2char_.find(current_conn_);
-            if (it == conn2char_.end()) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::BadCredentials, nullptr, 0, 0, "", false);
-                return;
-            }
-            uint64_t charId = it->second;
-            // resolve userId back from charId if needed, or cache conn -> userId
-            auto itu = conn2user_.find(current_conn_);
-            if (itu == conn2user_.end()) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::BadCredentials, nullptr, 0, 0, "", false);
-                return;
-            }
-            uint64_t userId = itu->second;
-            conn2user_[current_conn_] = (uint64_t)userId;
-
-            std::string reason;
-            if (!DB::redeemKey((int64_t)userId, m.code, reason)) {
-                send_login_result(current_conn_, 0, S2C::LoginFailReason::NoAccess, nullptr, 0, 0, "", false);
-                return;
-            }
-            // Now the user has access; return ok (session issuance stays in LoginCredentials handler)
-            uint8_t dummy[16]{}; // not issuing new session here
-            send_login_result(current_conn_, 1, S2C::LoginFailReason::OK, dummy, (uint64_t)userId, (uint64_t)charId, /*username*/"", true);
-        }
+        //    std::string reason;
+        //    if (!DB::redeemKey((int64_t)userId, m.code, reason)) {
+        //        send_login_result(current_conn_, 0, S2C::LoginFailReason::NoAccess, nullptr, 0, 0, "", false);
+        //        return;
+        //    }
+        //    // Now the user has access; return ok (session issuance stays in LoginCredentials handler)
+        //    uint8_t dummy[16]{}; // not issuing new session here
+        //    send_login_result(current_conn_, 1, S2C::LoginFailReason::OK, dummy, (uint64_t)userId, (uint64_t)charId, /*username*/"", true);
+        //}
 
         void On(const C2S::MovementInputMsg& m) override {
             const float strafe = m.local_direction_intent.x;
@@ -2662,20 +2598,74 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
         }
 
 
-        void On(const C2S::JoinRequestMsg& /*m*/) override {
-            // Do NOT spawn here. We spawn after session token (C2S_SessionToken).
-            const auto first = it_or_first_owned(current_conn_);
-            const uint32_t player_id = eid_u32(first);
+        void On(const C2S::JoinRequestMsg& m) override {
+            // 1. DETERMINISTIC IDENTITY
+            // For in-house testing, we map the connection ID to user/char IDs directly.
+            uint64_t userId = (uint64_t)current_conn_;
+            uint64_t charId = (uint64_t)current_conn_;
 
+            auto& g = gate_[current_conn_];
+            g.token_ok = true;
+            g.userId = userId;
+            conn2user_[current_conn_] = userId;
+            conn2char_[current_conn_] = charId;
+            shard_.set_conn_identity(current_conn_, userId, charId);
+
+            // 2. SPAWN
+            // We now call the spawn function we fixed earlier.
+            RF::EntityID player = spawn_player_for(current_conn_, charId);
+            uint32_t player_id = eid_u32(player);
+
+            // 3. HYDRATION (Bypassing DB)
+            auto& cs = g_chars[charId];
+            if (cs.bag.view().grid.empty()) {
+                cs.bag = RiftBag::Bag({}, &kValidator);
+                uint32_t slot;
+                cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_SWORD_OF_WILL"), "seed", &slot);
+                cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_RIFLE_OF_WILL"), "seed", &slot);
+                cs.bag.addToGrid(RiftBag::StableId("WEAPON:STARTER_BOW_OF_WILL"), "seed", &slot);
+
+                auto iid = cs.bag.view().grid[0] ? cs.bag.view().grid[0]->iid : 0;
+                (void)cs.bag.equipWeapon(0, RiftBag::SetAB::A, RiftBag::Hand::Left, iid, 1);
+            }
+
+            // Default Progression (Manual override of DB::loadCharacter)
+            AscCharState& ds = ascension_.ofChar(charId);
+            ds.cl = 1; ds.cx = 0; ds.rl = 1; ds.rx = 0;
+            ds.nodes.clear();
+
+            auto& qv = quests_[charId];
+            qv.clear();
+
+            // 4. NETWORK SYNC
+            seed_inventory_for(current_conn_, userId, charId);
+            send_progress_hud(current_conn_, player);
+
+            // 5. JOIN SUCCESS
             S2C::S2C_JoinSuccess ok{
-                static_cast<uint64_t>(player_id),
-                static_cast<uint16_t>(1'000'000 / RFK::DT_US),
+                (uint64_t)player_id,
+                (uint16_t)(1'000'000 / RFK::DT_US),
                 RWire::kVersion,
                 0u
             };
-            std::vector<uint8_t> bytes; RiftHandler::Pack(bytes, ok);
-            net_.send_to(current_conn_, bytes.data(), (uint32_t)bytes.size());
-            std::cout << "[join] conn=" << current_conn_ << " -> eid=" << player_id << "\n";
+
+            // Pack and send NetID header
+            {
+                const uint32_t myNetId = RFNet::to_net_id(player);
+                std::vector<uint8_t> raw;
+                raw.reserve(12);
+                RWire::Header hh{ (uint16_t)RWire::Kind::S2C_JoinSuccess, RWire::kVersion, 4u };
+                RWire::PackHeader(raw, hh);
+                RiftHandler::Wire::PackScalarLE(raw, myNetId);
+                net_.send_to(current_conn_, raw.data(), (uint32_t)raw.size());
+            }
+
+            // Pack and send JoinSuccess body
+            std::vector<uint8_t> b;
+            RiftHandler::Pack(b, ok);
+            net_.send_to(current_conn_, b.data(), (uint32_t)b.size());
+
+            std::cout << "[join_bypass] conn=" << current_conn_ << " -> userId=" << userId << " eid=" << player_id << "\n";
         }
 
         // Global GCD for action pacing
@@ -3405,39 +3395,45 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
 
 
         RF::EntityID spawn_player_for(RiftNetTransport::ConnId conn, uint64_t charId) {
-            // default safe probe
-            float sx = 0.0f, sy = RFK::TOPDOWN_PLANE_Y, searchR = 50.0f;
-            (void)pick_xy_over_terrain(sx, sy, searchR);
+            // 1. DETERMINISTIC FIXED SPAWN
+            // Define your test plaza or starting zone coordinates here.
+            // Replace these with known-good coordinates from your editor/client.
+            const float kSpawnX = 100.0f;
+            const float kSpawnY = 100.0f;
+            const float kSpawnYaw = 1.57f; // Facing North (PI/2)
 
             RF::Transform tSpawn{};
-            tSpawn.px = sx; tSpawn.py = sy; tSpawn.pz = ComputeSpawnZ(sx, sy); tSpawn.yaw = 0.0f;
+            tSpawn.px = kSpawnX;
+            tSpawn.py = kSpawnY;
 
-            // Try DB last pos
-            if (charId) {
-                DB::CharPos cp{};
-                if (DB::getCharacterLastPos((int64_t)charId, cp)) {
-                    tSpawn.px = cp.x; tSpawn.py = cp.y; tSpawn.pz = cp.z; tSpawn.yaw = cp.yaw;
-                    // Optionally validate against terrain
-                    tSpawn.pz = ComputeSpawnZ(tSpawn.px, tSpawn.py);
-                }
-            }
+            // We still call ComputeSpawnZ so the player isn't stuck inside or hovering above the floor,
+            // but we do it at our specific fixed XY.
+            tSpawn.pz = ComputeSpawnZ(kSpawnX, kSpawnY);
+            tSpawn.yaw = kSpawnYaw;
 
+            // 2. ENTITY CREATION
             RF::PlayerCreateParams pp{};
             pp.owner_id = RF::ClientID{ (uint32_t)conn };
             pp.initial_transform = tSpawn;
 
             RF::EntityID id = state_.create_player(pp);
             spawn_physics_for(id, pp.initial_transform);
+
 #if !defined(NDEBUG)
             if (auto* Tchk = tile_of_eid(eid_u32(id))) {
                 if (auto* Rchk = find_rb_in_tile(*Tchk, eid_u32(id))) {
-                    assert(Rchk->getUserIndex() == (int)eid_u32(id) && "UserIndex not set on dynamic capsule!");
+                    assert(Rchk->getUserIndex() == (int)eid_u32(id) && "UserIndex mismatch!");
                 }
             }
 #endif
 
+            // 3. REGISTRY
             owned_[conn] = { id };
             api_.tagAdd("player", id);
+
+            std::cout << "[spawn] Created player " << eid_u32(id)
+                << " at (" << tSpawn.px << ", " << tSpawn.py << ", " << tSpawn.pz << ")\n";
+
             return id;
         }
 
@@ -3483,84 +3479,58 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             net_.drain_conn_events(ces);
 
             for (const auto& ev : ces) {
-                if (ev.type == RiftNetTransport::ConnEvent::Connect) {
-                    const auto c = ev.conn;
+                const auto c = ev.conn;
 
-                    // ---- Connect: no spawn here ----
-                    // We’ll wait for C2S_SessionToken to validate and then:
-                    //   validateSessionGUID -> getOrCreateCharacter -> spawn_player_for(conn,charId)
-                    //   seed_inventory_for(conn) -> send_progress_hud -> S2C_JoinSuccess
-                    //
-                    // Clean any stale per-conn state (paranoia).
+                if (ev.type == RiftNetTransport::ConnEvent::Connect) {
+                    // ---- Connect: Preparation for JoinRequest ----
+                    // We no longer wait for SessionToken.
+                    // Spawning and ID assignment now happen in On(JoinRequestMsg).
+
                     owned_[c].clear();
                     inventories_.erase(c);
-                    // Optional: clear any provisional char mapping.
                     conn2char_.erase(c);
+                    conn2user_.erase(c);
+
                     shard_.on_connect(c);
-                    std::cout << "[conn] connect event (conn=" << c << "), awaiting SessionToken...\n";
+
+                    std::cout << "[conn] connect (conn=" << c << "), awaiting JoinRequest...\n";
                 }
-                else { // Disconnect
-                    const auto c = ev.conn;
+                else {
+                    // ---- Disconnect: Deterministic Cleanup ----
                     shard_.on_disconnect(c);
-                    // Resolve character id (if any was established after token)
+
+                    // Resolve character id for memory cleanup
                     uint64_t cid = 0;
-                    if (auto it = conn2char_.find(c); it != conn2char_.end()) cid = it->second;
-
-                    // ---- Save LAST POSE (before we destroy entities) ----
-                    if (cid) {
-                        auto itOwn = owned_.find(c);
-                        if (itOwn != owned_.end() && !itOwn->second.empty()) {
-                            RF::Transform tp{};
-                            if (state_.get_transform(itOwn->second.front(), tp)) {
-                                DB::CharPos cp{ tp.px, tp.py, tp.pz, tp.yaw, /*shard*/ 0 };
-                                (void)DB::setCharacterLastPos((int64_t)cid, cp);
-                            }
-                        }
+                    if (auto it = conn2char_.find(c); it != conn2char_.end()) {
+                        cid = it->second;
                     }
 
-                    // ---- Save progression/quests snapshot (best-effort) ----
-                    if (cid) {
-                        const AscCharState& ds = ascension_.ofChar(cid);
+                    // NOTE: DB::setCharacterLastPos and DB::saveCharacterJson REMOVED.
+                    // In a DB-less architecture, state is volatile and dies with the session.
 
-                        DB::AscSnapshot snap{};
-                        snap.cl = ds.cl; snap.cx = ds.cx;
-                        snap.rl = ds.rl; snap.rx = ds.rx;
-                        for (auto& kv : ds.nodes) {
-                            if (kv.second.rank) snap.nodes[kv.first] = kv.second.rank;
-                        }
-
-                        std::vector<DB::QuestRow> qs;
-                        if (auto itq = quests_.find(cid); itq != quests_.end()) {
-                            for (const auto& q : itq->second) {
-                                qs.push_back({ (int)q.id, (int)q.cur, q.done });
-                            }
-                        }
-
-                        const uint8_t* rv = nullptr;
-                        if (auto irv = rowver_.find(cid); irv != rowver_.end()) rv = irv->second.data();
-
-                        std::array<uint8_t, 8> newRv{};
-                        (void)DB::saveCharacterJson((int64_t)cid, snap, qs, rv, &newRv);
-                        rowver_[cid] = newRv;
-                        dirty_[cid] = false;
-                    }
-
-                    // ---- Cleanup entities & per-conn state ----
+                    // ---- Cleanup entities ----
                     if (auto it = owned_.find(c); it != owned_.end()) {
-                        for (auto id : it->second) destroy_entity(id);
+                        for (auto id : it->second) {
+                            destroy_entity(id);
+                        }
                         owned_.erase(it);
                     }
+
+                    // ---- Cleanup per-connection and per-character memory ----
                     inventories_.erase(c);
 
-                    // Clear character-side maps (optional; keeps memory tidy)
                     if (cid) {
                         ascension_.chars.erase(cid);
                         quests_.erase(cid);
                         rowver_.erase(cid);
                         dirty_.erase(cid);
+                        // Also clear the global char state if you want to reset every time
+                        g_chars.erase(cid);
                     }
+
                     conn2char_.erase(c);
                     conn2user_.erase(c);
+
                     std::cout << "[conn] cleanup (conn=" << c << ")\n";
                 }
             }
@@ -4391,23 +4361,15 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             return nullptr;
         }
 
-        // Build DB snapshot from our in-memory AscCharState
-        static DB::AscSnapshot ToDbAsc(const AscCharState& s) {
-            DB::AscSnapshot d{};
-            d.cl = s.cl; d.cx = s.cx; d.rl = s.rl; d.rx = s.rx;
-            for (auto& kv : s.nodes) if (kv.second.rank) d.nodes[kv.first] = kv.second.rank;
-            return d;
+        // DETERMINISTIC BYPASS: No actual DB snapshotting required for local testing.
+        static void ApplyDefaultAscState(AscCharState& s) {
+            s.cl = 1; s.cx = 0; s.rl = 1; s.rx = 0;
+            s.nodes.clear();
         }
 
-        // Apply DB snapshot into our in-memory AscCharState
-        static void FromDbAsc(const DB::AscSnapshot& d, AscCharState& s) {
-            s.cl = d.cl; s.cx = d.cx; s.rl = d.rl; s.rx = d.rx;
-            s.nodes.clear();
-            for (auto& kv : d.nodes) s.nodes[kv.first].rank = kv.second;
-        }
-        // ===== Auth helpers (private in RiftSyncServer) =====
-        bool verify_password_argon2(const std::string& phc, const std::string& password) {
-            return DB::verifyPHC(password, phc);
+        // Auth bypass: Password check is now a no-op that always succeeds.
+        bool verify_password_argon2(const std::string& /*phc*/, const std::string& /*password*/) {
+            return true;
         }
 
         void send_login_result(RiftNetTransport::ConnId conn,
@@ -4517,26 +4479,39 @@ static RiftAPI::API MakeLocalAPI(RF::RiftState& state, const PhysicsHooks& hooks
             }
         }
 
-        void send_update_directive_and_close(RiftNetTransport::ConnId conn, const BuildInfo& b)
-        {
-            S2C::S2C_UpdateDirective ud{};
-            ud.targetVersion = b.version;
-            ud.zipUrl = b.zipUrl;
-            // if your DB stores hex string, decode to 32 bytes; else copy binary
-            // fill ud.sha256[...] here
-            ud.bytes = (uint64_t)b.fileBytes;
+        //void send_update_directive_and_close(RiftNetTransport::ConnId conn, const BuildInfo& b)
+        //{
+        //    // DETERMINISTIC BYPASS:
+        //    // In local testing, we typically don't want to force-close or patch.
+        //    // However, we'll keep the packing logic in case you want to test the patcher flow.
+        //    S2C::S2C_UpdateDirective ud{};
+        //    ud.targetVersion = b.version;
+        //    ud.zipUrl = b.zipUrl;
 
-            std::vector<uint8_t> body; ud.Pack(body);
-            std::vector<uint8_t> frame;
-            RWire::PackHeader(frame, RWire::Kind::S2C_UpdateDirective, (uint32_t)body.size(), RWire::kVersion);
-            frame.insert(frame.end(), body.begin(), body.end());
-            net_.send_to(conn, frame.data(), (uint32_t)frame.size());
+        //    // b.fileBytes would usually come from a DB column; 
+        //    // here we just pass through what was provided in the struct.
+        //    ud.bytes = (uint64_t)b.fileBytes;
 
-            // close after directive to force patch
-            // (let your transport do a graceful close if available)
-            // optional: net_.close(conn);
-        }
+        //    // Optional: If testing the update UI, ensure SHA256 is zeroed or mocked
+        //    // std::memset(ud.sha256, 0, 32);
 
+        //    std::vector<uint8_t> body;
+        //    ud.Pack(body);
+
+        //    std::vector<uint8_t> frame;
+        //    frame.reserve(8 + body.size());
+        //    RWire::PackHeader(frame, RWire::Kind::S2C_UpdateDirective, (uint32_t)body.size(), RWire::kVersion);
+        //    frame.insert(frame.end(), body.begin(), body.end());
+
+        //    net_.send_to(conn, frame.data(), (uint32_t)frame.size());
+
+        //    // Best Practice: Log that an update was triggered
+        //    std::cout << "[update] Directive sent to conn=" << conn << " for version=" << b.version << "\n";
+
+        //    // In a local dev environment, you might want to comment out the close
+        //    // to prevent getting kicked if your version strings aren't perfectly aligned.
+        //    // net_.close(conn);
+        //}
         void on_kill_award_xp(RF::EntityID killer, RF::EntityID target, bool ranged)
         {
             // Map killer -> owning conn -> charId

@@ -2077,10 +2077,10 @@ namespace rr {
         float instArr[16];
         RMatToArray(instanceM, instArr);
 
-        spdlog::info("[rr/draw] worldCM T = ({:.2f},{:.2f},{:.2f})",
+       /* spdlog::info("[rr/draw] worldCM T = ({:.2f},{:.2f},{:.2f})",
             worldCM[12], worldCM[13], worldCM[14]);
         spdlog::info("[rr/draw] instanceBase T = ({:.2f},{:.2f},{:.2f})",
-            instArr[12], instArr[13], instArr[14]);
+            instArr[12], instArr[13], instArr[14]);*/
 
 
         // Palette: [0..ozzJ-1] joints, [ozzJ] = ROOT/unmapped slot
@@ -2110,11 +2110,11 @@ namespace rr {
         RMatToArray(instanceM, &palette[(size_t)ozzJ * 16u]);
 
         // Optional: hip debug
-        if (hipsIndex_ >= 0 && hipsIndex_ < ozzJ) {
+    /*    if (hipsIndex_ >= 0 && hipsIndex_ < ozzJ) {
             const float* H = &palette[(size_t)hipsIndex_ * 16u];
             spdlog::info("[rr/draw] hipBone[{}] T=({:.4f},{:.4f},{:.4f})",
                 hipsIndex_, H[12], H[13], H[14]);
-        }
+        }*/
 
         // Upload palette to structured buffer t0 (64 bytes per bone)
         setSkinnedPaletteCM(palette.data(), boneCount);
