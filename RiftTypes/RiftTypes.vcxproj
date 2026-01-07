@@ -129,7 +129,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftphys;c:\users\brinn\riftforged\riftstate;c:\users\brinn\riftforged\rifttypes</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftphys;c:\users\brinn\riftforged\riftstate;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\RMath</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
     </ClCompile>
@@ -144,9 +144,9 @@
     <ClInclude Include="include\RiftShared\Abilities\AbilityTypes.hpp" />
     <ClInclude Include="include\RiftShared\Abilities\IAbilityAccess.hpp" />
     <ClInclude Include="include\RiftShared\Abilities\StatusData.hpp" />
-    <ClInclude Include="include\RiftShared\Abilities\StatusTables.hpp" />
     <ClInclude Include="include\RiftShared\Ascension\Ascension.hpp" />
     <ClInclude Include="include\RiftShared\Ascension\AscensionEnums.hpp" />
+    <ClInclude Include="include\RiftShared\Ascension\AscensionEval.hpp" />
     <ClInclude Include="include\RiftShared\Ascension\AscensionEvalTypes.hpp" />
     <ClInclude Include="include\RiftShared\Ascension\AscensionIds.hpp" />
     <ClInclude Include="include\RiftShared\Ascension\AscensionSave.hpp" />
@@ -180,6 +180,7 @@
     <ClInclude Include="include\RiftShared\Statuses.hpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\Ascension\AscensionEval.cpp" />
     <ClCompile Include="src\Physics\PhysicsBridge.cpp" />
     <ClCompile Include="src\Physics\RiftMaterials.cpp" />
   </ItemGroup>

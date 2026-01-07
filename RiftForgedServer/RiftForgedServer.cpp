@@ -24,7 +24,7 @@ int main(int argc, char** argv)
     // Keep the cadence literal for now (match your prior 5555us idea).
     // If your Config stores hz instead of step_us, set hz and let the server derive step_us.
     cfg.phys_hz = 180.0;   // 1e6 / 5555 ~= 180
-    cfg.snapshot_hz = 30.0;    // pick something sane for bring-up
+    cfg.snapshot_hz = 60.0;    // pick something sane for bring-up
     cfg.outer_dt_us = 1000;    // outer loop pacing; can be 500-2000
     cfg.phys_step_us = 5555;    // fixed step in micros
     cfg.phys_max_catchup = 8;

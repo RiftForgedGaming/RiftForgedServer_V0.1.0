@@ -41,6 +41,7 @@ namespace RF::Inventory
         }
 
         // Convenience for Alpha
+
         ItemInstanceID main_hand() const noexcept { return get(EquipSlot::MainHand); }
         void set_main_hand(ItemInstanceID iid) noexcept { set(EquipSlot::MainHand, iid); }
         void clear_main_hand() noexcept { unequip(EquipSlot::MainHand); }

@@ -116,7 +116,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>RR_BUILD;RR_STATIC;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftRenderer;c:\users\brinn\riftforged\riftanimations;C:\Users\brinn\Source Builds\ozz-animation\include;c:\users\brinn\riftforged\rmath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftRenderer;c:\users\brinn\riftforged\riftanimations;C:\Users\brinn\Source Builds\ozz-animation\include;c:\users\brinn\riftforged\rmath;c:\users\brinn\riftforged\rifttypes;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>

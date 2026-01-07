@@ -10,13 +10,14 @@ namespace RiftAI {
         Faction faction{ Faction::Neutral };
         float aggroRange{ 0.f };
         float leashRange{ 25.f };
-        RiftAPI::Vec3 homePos{};
+        RF::Vec3 homePos{};
         RF::EntityID target{ 0 };
         float losLostTimer{ 0.f };
         float retargetTimer{ 0.f };
     };
 
-    enum class MonsterState : uint8_t { Idle, Wander, Chase, Attack, ReturnHome };
+    enum class MonsterState : uint8_t { 
+        Idle, Wander, Chase, Attack, ReturnHome };
     struct MonsterAI {
         MonsterState state{ MonsterState::Idle };
         float attackRange{ 1.8f };
@@ -35,7 +36,7 @@ namespace RiftAI {
         float speed{ 3.5f };
         float turnRate{ 6.0f };
         float radius{ 0.4f };
-        std::vector<RiftAPI::Vec3> path;
+        std::vector<RF::Vec3> path;
         int waypoint{ 0 };
         float replanTimer{ 0.f };
     };

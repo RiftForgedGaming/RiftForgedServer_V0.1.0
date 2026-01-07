@@ -1,11 +1,8 @@
-// RiftGameSim/src/RiftGameSim/Abilities/AbilityHooks.cpp
-
 #include "include/RiftGameSim/AbilityHooks.hpp"
-
 #include "include/RiftState/RiftState.hpp"
 #include "include/RiftWorld/RiftWorld.hpp"
 
-#include <algorithm> // clamp
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -42,27 +39,18 @@ namespace RF::GameSim {
 
     static RF::Vec3 ForwardFromYaw_(float yaw) noexcept
     {
-        // Z-up, yaw rotates in XY plane
+        // Y-up Canonical: Yaw rotates in the XZ plane.
+        // Forward (yaw=0) is +X, 90deg is +Z.
         const float c = std::cos(yaw);
         const float s = std::sin(yaw);
-        return RF::Vec3{ c, s, 0.0f };
+        return RF::Vec3{ c, 0.0f, s };
     }
-
-    // If RF::Transform has a yaw member, we’ll use it; otherwise default forward.
-    template <class T>
-    concept HasYawMember = requires(const T & t) { t.yaw; };
 
     static RF::Vec3 DeriveForward_(const RF::Transform& t) noexcept
     {
-        if constexpr (HasYawMember<RF::Transform>) {
-            return ForwardFromYaw_(t.yaw);
-        }
-        else {
-            return RF::Vec3{ 1,0,0 };
-        }
+        return ForwardFromYaw_(t.yaw);
     }
 
-    // SplitMix64 for deterministic pseudo-randomness (stable, fast).
     static std::uint64_t SplitMix64_(std::uint64_t x) noexcept
     {
         x += 0x9e3779b97f4a7c15ULL;
@@ -74,8 +62,7 @@ namespace RF::GameSim {
 
     static float HashToUnitFloat01_(std::uint64_t h) noexcept
     {
-        // Take 24 high-ish bits -> [0,1)
-        const std::uint32_t u = std::uint32_t(h >> 40); // 24 bits
+        const std::uint32_t u = std::uint32_t(h >> 40);
         return float(u) * (1.0f / float(1u << 24));
     }
 
@@ -90,10 +77,7 @@ namespace RF::GameSim {
         H.get_actor_pos = [&](RF::EntityID e) -> RF::Vec3 {
             RF::Transform t{};
             if (!state.get_transform(e, t)) return RF::Vec3{ 0,0,0 };
-
-            // Assumption: RiftState transform is physics-local (P-space). Convert to world-space.
-            const RF::Vec3 pP{ t.px, t.py, t.pz };
-            return RF::VAdd(pP, world.originW());
+            return world.ToWorld(t.GetPosition());
             };
 
         H.get_actor_forward = [&](RF::EntityID e) -> RF::Vec3 {
@@ -102,7 +86,7 @@ namespace RF::GameSim {
             return DeriveForward_(t);
             };
 
-        // -------- Spatial queries (RiftWorld = query truth) --------
+        // -------- Spatial queries --------
 
         H.raycast = [&](RF::EntityID self, const RF::Vec3& fromW, const RF::Vec3& toW, std::uint32_t mask)
             -> RiftAbilities::RaycastHit
@@ -111,10 +95,11 @@ namespace RF::GameSim {
                 d.fromW = fromW;
                 d.toW = toW;
                 d.ignore = self;
-                d.mask = mask; // currently RiftWorld ignores mask; kept for API stability
+                d.mask = mask;
 
                 RF::World::Hit hit{};
-                if (!world.RaycastWorld(d, hit)) return {};
+                // Corrected: Mapping to the updated Raycast method
+                if (!world.Raycast(d, hit)) return {};
                 return ToRayHit_EntityOnly(hit);
             };
 
@@ -126,88 +111,78 @@ namespace RF::GameSim {
             std::uint32_t mask)
             -> RiftAbilities::CapsuleSweepHit
             {
-                RF::World::CapsuleSweepDesc d{};
+                RF::World   ::CapsuleSweepDesc d{};
                 d.fromW = fromW;
                 d.toW = toW;
                 d.radius = radius;
                 d.halfHeight = halfHeight;
                 d.ignore = self;
-                d.mask = mask; // currently RiftWorld ignores mask; kept for API stability
+                d.mask = mask;
 
                 RF::World::Hit hit{};
+                // Corrected: Properly calling the sweep method
                 if (!world.CapsuleSweepWorld(d, hit)) return {};
                 return ToSweepHit_EntityOnly(hit);
             };
 
-        // These don’t exist in RiftWorld yet; return empty until you add broadphase helpers.
-        H.query_radial = [&](RF::EntityID /*self*/, const RF::Vec3& /*centerW*/, float /*radiusM*/)
-            -> std::vector<RiftAbilities::RadialHit>
-            {
-                return {};
+        // -------- Broadphase Helpers (Stubs) --------
+
+        H.query_radial = [&](RF::EntityID, const RF::Vec3&, float) -> std::vector<RiftAbilities::RadialHit> {
+            return {};
             };
 
-        H.query_cone = [&](RF::EntityID /*self*/, float /*rangeM*/, float /*arcDeg*/)
-            -> std::vector<RF::EntityID>
-            {
-                return {};
+        H.query_cone = [&](RF::EntityID, float, float) -> std::vector<RF::EntityID> {
+            return {};
             };
 
-        // -------- Stats / resources (stubbed) --------
+        // -------- Stats / Systems (Stubs) --------
 
-        H.get_class_base = [&](RF::EntityID /*e*/, const char* /*cls*/) -> float {
-            // Wire this to your progression/stat tables later.
-            return 1.0f;
+        H.get_class_base = [&](RF::EntityID, const char*) -> float { return 1.0f; };
+        H.get_boss_will = [&](RF::EntityID) -> int { return 0; };
+        H.has_status = [&](RF::EntityID, std::uint32_t) -> bool { return false; };
+        H.remove_status = [&](RF::EntityID, std::uint32_t) {};
+        H.apply_status = [&](RF::EntityID, std::uint32_t, float, float) {};
+
+        // -------- Damage & Combat (Stubs) --------
+
+        H.make_damage = [&](const RiftAbilities::AbilityDef&, const RiftAbilities::VariantDef&, const RiftAbilities::ExecCtx&, bool, float)
+            -> RF::DamageSpec { return RF::DamageSpec{}; };
+
+        H.apply_damage = [&](RF::EntityID, RF::EntityID, RF::DamageSpec) {};
+
+        H.spawn_projectile = [&](const RiftAbilities::ProjectileSpawn&) {};
+        // -------- Weapon / Variant Resolution --------
+
+        H.get_weapon_class = [&state](RF::EntityID caster) -> std::string {
+            // 1. Access the inventory component from ECS
+            auto* inv = state.ecs().get<RF::ECS::InventoryComponent>(caster);
+            if (!inv) return "Implement"; // Default to unarmed/spell casting
+
+            // 2. Identify what is currently in the Main Hand slot
+            auto mainHandIid = inv->save.equipped.main_hand();
+            if (mainHandIid == RF::Inventory::kInvalidItemInstance) return "Implement";
+
+            // 3. Find the specific weapon instance in the player's bag
+            const auto* weapon = inv->save.bag.find_weapon(mainHandIid);
+            if (!weapon) return "Implement";
+
+            // 4. Deterministic Mapping: Hash -> JSON Variant String
+            // These hashes correspond to your StarterSeed.hpp and Ability JSONs
+            static const std::uint32_t hBlade = RF::Fnv1a32("BladeWeapon");
+            static const std::uint32_t hGun = RF::Fnv1a32("Firearm");
+            static const std::uint32_t hBow = RF::Fnv1a32("Bow");
+
+            if (weapon->weaponClass == hBlade) return "Melee";
+            if (weapon->weaponClass == hGun)   return "Gun";
+            if (weapon->weaponClass == hBow)   return "Bow";
+
+            return "Implement";
             };
+        // -------- Deterministic RNG --------
 
-        H.get_boss_will = [&](RF::EntityID /*e*/) -> int {
-            // Wire this to your boss component later.
-            return 0;
-            };
-
-        // -------- Status systems (stubbed) --------
-
-        H.has_status = [&](RF::EntityID /*e*/, std::uint32_t /*sid*/) -> bool {
-            return false;
-            };
-
-        H.remove_status = [&](RF::EntityID /*e*/, std::uint32_t /*sid*/) {
-            };
-
-        H.apply_status = [&](RF::EntityID /*e*/, std::uint32_t /*sid*/, float /*durationS*/, float /*magOrStacks*/) {
-            };
-
-        // -------- Damage (stubbed) --------
-
-        H.make_damage = [&](const RiftAbilities::AbilityDef& /*A*/,
-            const RiftAbilities::VariantDef& /*V*/,
-            const RiftAbilities::ExecCtx& /*ctx*/,
-            bool /*isCrit*/,
-            float /*critMul*/)
-            -> RF::DamageSpec
-            {
-                // Host should build real DamageSpec from A.tuning.bundle + scalars + resist rules.
-                return RF::DamageSpec{};
-            };
-
-        H.apply_damage = [&](RF::EntityID /*src*/, RF::EntityID /*dst*/, RF::DamageSpec /*spec*/) {
-            // Wire to RiftCombat / RiftState component mutation later.
-            };
-
-        // -------- Projectile spawns (stubbed) --------
-
-        H.spawn_projectile = [&](const RiftAbilities::ProjectileSpawn& /*sp*/) {
-            // Wire to your projectile manager owned by RiftGameSim.
-            // (Projectile sim should tick deterministically and use world.RaycastWorld per segment.)
-            };
-
-        // -------- Crit / RNG (deterministic) --------
-
-        H.roll_crit = [&](RF::EntityID caster, std::uint32_t abilityId, std::uint64_t tick, float critChance)
-            -> bool
+        H.roll_crit = [&](RF::EntityID caster, std::uint32_t abilityId, std::uint64_t tick, float critChance) -> bool
             {
                 const float p = std::clamp(critChance, 0.0f, 1.0f);
-
-                // Stable seed: caster + ability + tick
                 std::uint64_t seed = 0xcbf29ce484222325ULL;
                 seed ^= std::uint64_t(caster.v) + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2);
                 seed ^= std::uint64_t(abilityId) + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2);
@@ -217,18 +192,12 @@ namespace RF::GameSim {
                 return r < p;
             };
 
-        H.crit_mul = [&]() -> float {
-            // Keep it simple until you add a stat-driven crit multiplier.
-            return 1.5f;
-            };
-
-        // -------- FX (stubbed) --------
-
-        H.push_fx = [&](RF::EntityID /*e*/, const RF::AbilityFX& /*fx*/) {
-            // Wire to your FX event emission later.
-            };
+        H.crit_mul = []() -> float { return 1.5f; };
+        H.push_fx = [&](RF::EntityID, const RF::AbilityFX&) {};
 
         return H;
+
     }
 
-} // namespace RF::GameSim
+
+} // namespace RF::GameSim  

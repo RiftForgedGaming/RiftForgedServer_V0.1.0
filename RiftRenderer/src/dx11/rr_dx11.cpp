@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iostream>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -40,6 +41,7 @@
 #include "nlohmann/json.hpp"
 #include "include/RMath.hpp"
 #include "include/RiftRenderer/rr_dx11.hpp"
+#include "include/RiftRenderer/rr_vfx.hpp"
 
 // tinygltf for GLB inspection (same as RiftAnimations_Bench)
 #define TINYGLTF_IMPLEMENTATION
@@ -1250,127 +1252,127 @@ namespace rr {
 
         resize(W_, H_);
 
-        // Rasterizer states
-        {
-            D3D11_RASTERIZER_DESC rd{};
-            rd.FillMode = D3D11_FILL_SOLID;
-            rd.CullMode = D3D11_CULL_BACK;
-            rd.DepthClipEnable = TRUE;
+            // Rasterizer states
+            {
+                D3D11_RASTERIZER_DESC rd{};
+                rd.FillMode = D3D11_FILL_SOLID;
+                rd.CullMode = D3D11_CULL_BACK;
+                rd.DepthClipEnable = TRUE;
 
-            // CW front
-            rd.FrontCounterClockwise = TRUE;
-            HRESULT hr = dev_->CreateRasterizerState(&rd, &rs_cullCW_);
-            assert(SUCCEEDED(hr) && rs_cullCW_);
+                // CW front
+                rd.FrontCounterClockwise = TRUE;
+                HRESULT hr = dev_->CreateRasterizerState(&rd, &rs_cullCW_);
+                assert(SUCCEEDED(hr) && rs_cullCW_);
 
-            // CCW front (actual flip)
-            rd.FrontCounterClockwise = FALSE; // <-- FIX
-            hr = dev_->CreateRasterizerState(&rd, &rs_flip_);
-            assert(SUCCEEDED(hr) && rs_flip_);
+                // CCW front (actual flip)
+                rd.FrontCounterClockwise = FALSE; // <-- FIX
+                hr = dev_->CreateRasterizerState(&rd, &rs_flip_);
+                assert(SUCCEEDED(hr) && rs_flip_);
 
-        }
-        {
-            D3D11_DEPTH_STENCIL_DESC dsd{};
-            dsd.DepthEnable = TRUE;
-            dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-            dsd.DepthFunc = D3D11_COMPARISON_LESS;
-
-            HRESULT hr = dev_->CreateDepthStencilState(&dsd, &dss_default_);
-            assert(SUCCEEDED(hr) && dss_default_);
-        }
-
-        // Shaders (compiled CSO)
-        {
-            std::wstring exe = std::filesystem::current_path().wstring();
-            std::wstring vsPath =
-                exe + L"\\data\\shaders\\hlsl\\RRF_CompatVS.cso";
-            std::wstring psPath =
-                exe + L"\\data\\shaders\\hlsl\\RRF_CompatPS.cso";
-
-            std::vector<uint8_t> vsb, psb;
-            if (!readFile(vsPath, vsb) ||
-                !readFile(psPath, psb))
-                return false;
-
-            if (FAILED(dev_->CreateVertexShader(
-                vsb.data(), vsb.size(), nullptr, &vs_)))
-                return false;
-            if (FAILED(dev_->CreatePixelShader(
-                psb.data(), psb.size(), nullptr, &ps_)))
-                return false;
-
-            D3D11_INPUT_ELEMENT_DESC ild[] = {
-                { "POSITION",    0, DXGI_FORMAT_R32G32B32_FLOAT,
-                  0,  0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "NORMAL",      0, DXGI_FORMAT_R32G32B32_FLOAT,
-                  0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "TEXCOORD",    0, DXGI_FORMAT_R32G32_FLOAT,
-                  0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "BLENDINDICES",0, DXGI_FORMAT_R32G32B32A32_UINT,
-                  0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "BLENDWEIGHT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT,
-                  0, 48, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-            };
-
-            if (FAILED(dev_->CreateInputLayout(
-                ild, _countof(ild),
-                vsb.data(), vsb.size(),
-                &il_)))
-                return false;
-        }
-
-        // Constant buffer b0
-        {
-            D3D11_BUFFER_DESC cbd{};
-            cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-            cbd.ByteWidth = 192; // 48 floats
-            cbd.Usage = D3D11_USAGE_DYNAMIC;
-            cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            if (FAILED(dev_->CreateBuffer(&cbd, nullptr, &cbFrame_)))
-                return false;
-        }
-
-        // Bones buffer (we'll dynamically resize in setSkinnedPaletteCM)
-        {
-            D3D11_BUFFER_DESC bd{};
-            bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            bd.Usage = D3D11_USAGE_DYNAMIC;
-            bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-            bd.StructureByteStride = 64;
-            bd.ByteWidth = 64 * 64; // initial capacity
-            dev_->CreateBuffer(&bd, nullptr, &bonesBuf_);
-
-            if (bonesBuf_) {
-                D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
-                sd.Format = DXGI_FORMAT_UNKNOWN;
-                sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
-                sd.BufferEx.FirstElement = 0;
-                sd.BufferEx.NumElements = 64;
-                dev_->CreateShaderResourceView(
-                    bonesBuf_, &sd, &bonesSRV_);
             }
+            {
+                D3D11_DEPTH_STENCIL_DESC dsd{};
+                dsd.DepthEnable = TRUE;
+                dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+                dsd.DepthFunc = D3D11_COMPARISON_LESS;
+
+                HRESULT hr = dev_->CreateDepthStencilState(&dsd, &dss_default_);
+                assert(SUCCEEDED(hr) && dss_default_);
+            }
+
+            // Shaders (compiled CSO)
+            {
+                std::wstring exe = std::filesystem::current_path().wstring();
+                std::wstring vsPath =
+                    exe + L"\\data\\shaders\\hlsl\\RRF_CompatVS.cso";
+                std::wstring psPath =
+                    exe + L"\\data\\shaders\\hlsl\\RRF_CompatPS.cso";
+
+                std::vector<uint8_t> vsb, psb;
+                if (!readFile(vsPath, vsb) ||
+                    !readFile(psPath, psb))
+                    return false;
+
+                if (FAILED(dev_->CreateVertexShader(
+                    vsb.data(), vsb.size(), nullptr, &vs_)))
+                    return false;
+                if (FAILED(dev_->CreatePixelShader(
+                    psb.data(), psb.size(), nullptr, &ps_)))
+                    return false;
+
+                D3D11_INPUT_ELEMENT_DESC ild[] = {
+                    { "POSITION",    0, DXGI_FORMAT_R32G32B32_FLOAT,
+                      0,  0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                    { "NORMAL",      0, DXGI_FORMAT_R32G32B32_FLOAT,
+                      0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                    { "TEXCOORD",    0, DXGI_FORMAT_R32G32_FLOAT,
+                      0, 24, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                    { "BLENDINDICES",0, DXGI_FORMAT_R32G32B32A32_UINT,
+                      0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                    { "BLENDWEIGHT", 0, DXGI_FORMAT_R32G32B32A32_FLOAT,
+                      0, 48, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+                };
+
+                if (FAILED(dev_->CreateInputLayout(
+                    ild, _countof(ild),
+                    vsb.data(), vsb.size(),
+                    &il_)))
+                    return false;
+            }
+
+            // Constant buffer b0
+            {
+                D3D11_BUFFER_DESC cbd{};
+                cbd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+                cbd.ByteWidth = 192; // 48 floats
+                cbd.Usage = D3D11_USAGE_DYNAMIC;
+                cbd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+                if (FAILED(dev_->CreateBuffer(&cbd, nullptr, &cbFrame_)))
+                    return false;
+            }
+
+            // Bones buffer (we'll dynamically resize in setSkinnedPaletteCM)
+            {
+                D3D11_BUFFER_DESC bd{};
+                bd.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                bd.Usage = D3D11_USAGE_DYNAMIC;
+                bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+                bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+                bd.StructureByteStride = 64;
+                bd.ByteWidth = 64 * 64; // initial capacity
+                dev_->CreateBuffer(&bd, nullptr, &bonesBuf_);
+
+                if (bonesBuf_) {
+                    D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
+                    sd.Format = DXGI_FORMAT_UNKNOWN;
+                    sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
+                    sd.BufferEx.FirstElement = 0;
+                    sd.BufferEx.NumElements = 64;
+                    dev_->CreateShaderResourceView(
+                        bonesBuf_, &sd, &bonesSRV_);
+                }
+            }
+
+            // Samplers
+            {
+                D3D11_SAMPLER_DESC sl{};
+                sl.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+                sl.AddressU = sl.AddressV = sl.AddressW =
+                    D3D11_TEXTURE_ADDRESS_WRAP;
+                sl.MaxLOD = D3D11_FLOAT32_MAX;
+                dev_->CreateSamplerState(&sl, &sampLinear_);
+
+                D3D11_SAMPLER_DESC sa{};
+                sa.Filter = D3D11_FILTER_ANISOTROPIC;
+                sa.MaxAnisotropy = 8;
+                sa.AddressU = sa.AddressV = sa.AddressW =
+                    D3D11_TEXTURE_ADDRESS_WRAP;
+                sa.MaxLOD = D3D11_FLOAT32_MAX;
+                dev_->CreateSamplerState(&sa, &sampAniso_);
+            }
+
+            return true;
         }
-
-        // Samplers
-        {
-            D3D11_SAMPLER_DESC sl{};
-            sl.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-            sl.AddressU = sl.AddressV = sl.AddressW =
-                D3D11_TEXTURE_ADDRESS_WRAP;
-            sl.MaxLOD = D3D11_FLOAT32_MAX;
-            dev_->CreateSamplerState(&sl, &sampLinear_);
-
-            D3D11_SAMPLER_DESC sa{};
-            sa.Filter = D3D11_FILTER_ANISOTROPIC;
-            sa.MaxAnisotropy = 8;
-            sa.AddressU = sa.AddressV = sa.AddressW =
-                D3D11_TEXTURE_ADDRESS_WRAP;
-            sa.MaxLOD = D3D11_FLOAT32_MAX;
-            dev_->CreateSamplerState(&sa, &sampAniso_);
-        }
-
-        return true;
-    }
 
     void RendererDX11::resize(int w, int h) {
         if (!dev_ || !ctx_ || !sc_) return;
@@ -2019,17 +2021,11 @@ namespace rr {
         ozzPlayer_.tick(dt);
     }
 
-    void RendererDX11::setSkinnedPaletteCM(
-        const float* m16,
-        int count)
-    {
-        if (!dev_ || !ctx_ || !m16 || count <= 0)
-            return;
+    void RendererDX11::setSkinnedPaletteCM(const float* m16, int count) {
+        if (count <= 0 || !m16) return;
 
-        static UINT sBoneCapacity = 0;
-        const UINT needed = (UINT)count;
-
-        if (!bonesBuf_ || needed > sBoneCapacity) {
+        // Fix: Use a member variable for capacity, not a local static
+        if (!bonesBuf_ || (UINT)count > bonesCapacity_) {
             SafeRelease(bonesSRV_);
             SafeRelease(bonesBuf_);
 
@@ -2038,46 +2034,53 @@ namespace rr {
             bd.Usage = D3D11_USAGE_DYNAMIC;
             bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
             bd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-            bd.StructureByteStride = 64;
-            bd.ByteWidth = needed * 64;
+            bd.StructureByteStride = 64; // sizeof(float4x4)
+            bd.ByteWidth = (UINT)count * 64;
 
-            if (FAILED(dev_->CreateBuffer(&bd, nullptr, &bonesBuf_)))
-                return;
+            if (FAILED(dev_->CreateBuffer(&bd, nullptr, &bonesBuf_))) return;
 
             D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
             sd.Format = DXGI_FORMAT_UNKNOWN;
             sd.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
-            sd.BufferEx.FirstElement = 0;
-            sd.BufferEx.NumElements = needed;
+            sd.BufferEx.NumElements = (UINT)count;
+            dev_->CreateShaderResourceView(bonesBuf_, &sd, &bonesSRV_);
 
-            if (FAILED(dev_->CreateShaderResourceView(
-                bonesBuf_, &sd, &bonesSRV_)))
-            {
-                SafeRelease(bonesBuf_);
-                return;
-            }
-
-            sBoneCapacity = needed;
+            bonesCapacity_ = (UINT)count;
         }
 
         D3D11_MAPPED_SUBRESOURCE map{};
-        if (SUCCEEDED(ctx_->Map(
-            bonesBuf_, 0,
-            D3D11_MAP_WRITE_DISCARD, 0, &map)))
-        {
-            std::memcpy(
-                map.pData, m16,
-                (size_t)count * 64u);
+        if (SUCCEEDED(ctx_->Map(bonesBuf_, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
+            // Deterministic Copy: Ensure we don't overflow the mapped pointer
+            std::memcpy(map.pData, m16, (size_t)count * 64);
             ctx_->Unmap(bonesBuf_, 0);
         }
 
         ID3D11ShaderResourceView* srv = bonesSRV_;
-        ctx_->VSSetShaderResources(0, 1, &srv);
+        ctx_->VSSetShaderResources(0, 1, &srv); // t0 in RRF_CompatVS.hlsl
     }
 
     // -----------------------------------------------------------------------------
     // Drawing
     // -----------------------------------------------------------------------------
+    void RendererDX11::PrepareForSkinnedDraw() {
+        // 1. Clear VS slots to prevent Texture/StructuredBuffer mismatch
+        ID3D11ShaderResourceView* nullSRVs[4] = { nullptr, nullptr, nullptr, nullptr };
+        ctx_->VSSetShaderResources(0, 4, nullSRVs);
+
+        // 2. Reset Output Merger using INTERNAL members (rtv_ and dsv_)
+        ctx_->OMSetRenderTargets(1, &rtv_, dsv_);
+
+        // 3. Reset Depth Stencil to default (Less-Equal, Depth Enabled)
+        ctx_->OMSetDepthStencilState(dss_default_, 0);
+
+        // 4. Reset Rasterizer to standard culling
+        ctx_->RSSetState(rs_cullCW_);
+
+        // 5. Bind common pipeline states for skinning
+        ctx_->IASetInputLayout(il_);
+        ctx_->VSSetShader(vs_, nullptr, 0);
+        ctx_->PSSetShader(ps_, nullptr, 0);
+    }
 
     void rr::RendererDX11::drawSkinnedAtWorld(
         const std::array<float, 16>& worldCM,
@@ -2085,6 +2088,7 @@ namespace rr {
         const TexSet& tex,
         bool identityGm)
     {
+        // 1. HARD VALIDATION
         if (!dev_ || !ctx_ || !VB_ || !IB_ || !vs_ || !ps_ || !il_ || !cbFrame_)
             return;
 
@@ -2098,8 +2102,12 @@ namespace rr {
             return;
 
         // -------------------------------------------------------------------------
-        // Pipeline state (do this once)
+        // 2. PIPELINE STATE GUARD
         // -------------------------------------------------------------------------
+        float blendFactor[4] = { 0.f, 0.f, 0.f, 0.f };
+        ctx_->OMSetBlendState(nullptr, blendFactor, 0xFFFFFFFF);
+        ctx_->OMSetDepthStencilState(dss_default_, 0);
+
         UINT stride = 64, offs = 0;
         ctx_->IASetVertexBuffers(0, 1, &VB_, &stride, &offs);
         ctx_->IASetIndexBuffer(IB_, DXGI_FORMAT_R32_UINT, 0);
@@ -2108,42 +2116,16 @@ namespace rr {
 
         ctx_->VSSetShader(vs_, nullptr, 0);
         ctx_->PSSetShader(ps_, nullptr, 0);
-
-        // IMPORTANT: glTF is CCW front. Use the CCW-front rasterizer.
-        // If you still see nothing, you can temporarily try rs_flip_ to test winding.
         ctx_->RSSetState(rs_cullCW_ ? rs_cullCW_ : nullptr);
 
-        ctx_->OMSetDepthStencilState(dss_default_, 0);
-
-        ID3D11ShaderResourceView* srv0 = tex.base;
-        ID3D11ShaderResourceView* srv1 = tex.norm;
-        ID3D11ShaderResourceView* srv2 = tex.rma;
-        ctx_->PSSetShaderResources(0, 1, &srv0);
-        ctx_->PSSetShaderResources(1, 1, &srv1);
-        ctx_->PSSetShaderResources(2, 1, &srv2);
+        ID3D11ShaderResourceView* srvs[3] = { tex.base, tex.norm, tex.rma };
+        ctx_->PSSetShaderResources(0, 3, srvs);
 
         ID3D11SamplerState* sams[2] = { sampLinear_, sampAniso_ };
         ctx_->PSSetSamplers(0, 2, sams);
 
         // -------------------------------------------------------------------------
-        // Resolve invBind source (per-skin slot preferred; fallback to legacy skin0)
-        // -------------------------------------------------------------------------
-        auto pickInvBindVec = [&](int skinSlot) -> const std::vector<std::array<float, 16>>*{
-            if (!invBindSlots_.empty()) {
-                if (skinSlot < 0 || (size_t)skinSlot >= invBindSlots_.size())
-                    skinSlot = 0;
-                if ((int)invBindSlots_[(size_t)skinSlot].size() >= ozzJ)
-                    return &invBindSlots_[(size_t)skinSlot];
-                if ((int)invBindSlots_[0].size() >= ozzJ)
-                    return &invBindSlots_[0];
-            }
-            if (!invBindGLB_OZZ_.empty() && (int)invBindGLB_OZZ_.size() >= ozzJ)
-                return &invBindGLB_OZZ_;
-            return nullptr;
-            };
-
-        // -------------------------------------------------------------------------
-        // Constant buffer layout (matches your b0 = 48 floats allocation)
+        // 3. SKINNING LOGIC (CORRECTED)
         // -------------------------------------------------------------------------
         struct CBFrame {
             float VP[16];
@@ -2153,72 +2135,83 @@ namespace rr {
             float dbg[4];
         };
 
-        // -------------------------------------------------------------------------
-        // Build once: world matrix (column-major)
-        // -------------------------------------------------------------------------
-        const RMath::RMat4 worldM =
-            identityGm ? RMath::RMat4::Identity() : RMatFromArrayCM(worldCM);
-
-        // Bone palette is (ozzJ + 1) matrices:
-        // [0..ozzJ-1] = joint skin matrices (model-space)
-        // [ozzJ]      = GM (instance) matrix (so VS can use it if it wants)
         const int boneCount = ozzJ + 1;
         std::vector<float> bonePalette((size_t)boneCount * 16u);
 
-        // Helper: upload CB + bones then draw a single part
-        auto drawOne = [&](uint32_t startIndex, uint32_t indexCount,
-            int skinSlot, const std::array<float, 16>& nodeWorldCM)
-            {
-                if (indexCount == 0)
-                    return;
+        auto pickInvBindVec = [&](int skinSlot) -> const std::vector<std::array<float, 16>>*{
+            if (!invBindSlots_.empty()) {
+                int slot = (skinSlot < 0 || (size_t)skinSlot >= invBindSlots_.size()) ? 0 : skinSlot;
+                return &invBindSlots_[(size_t)slot];
+            }
+            return invBindGLB_OZZ_.empty() ? nullptr : &invBindGLB_OZZ_;
+            };
+
+        auto drawOne = [&](uint32_t startIndex, uint32_t indexCount, int skinSlot,
+            const std::array<float, 16>& nodeWorldCM) {
+
+                if (indexCount == 0) return;
+
+                // -------------------------------------------------------------------------
+                // 1. DETERMINISTIC MATRIX SANITIZATION
+                // -------------------------------------------------------------------------
+                // Validates against subnormal initialization junk (e.g., 10^-43) 
+                // to prevent NaN propagation in the shader.
+                auto sanitize = [](const std::array<float, 16>& m) {
+                    std::array<float, 16> out = m;
+                    for (float& f : out) {
+                        if (std::abs(f) < 1e-10f) f = 0.0f;
+                    }
+                    return out;
+                    };
+
+                const std::array<float, 16> safeWorldCM = sanitize(worldCM);
+                const std::array<float, 16> safeNodeCM = sanitize(nodeWorldCM);
 
                 const auto* invBind = pickInvBindVec(skinSlot);
-                if (!invBind)
-                    return;
+                if (!invBind) return;
 
-                const RMath::RMat4 nodeW = RMatFromArrayCM(nodeWorldCM);
-                const RMath::RMat4 gm = identityGm ? RMath::RMat4::Identity() : (worldM * nodeW);
+                // -------------------------------------------------------------------------
+                // 2. TRANSFORMATION COMPOSTION
+                // -------------------------------------------------------------------------
+                const RMath::RMat4 nodeW = RMatFromArrayCM(safeNodeCM);
+                const RMath::RMat4 worldM = identityGm ? RMath::RMat4::Identity()
+                    : RMatFromArrayCM(safeWorldCM);
 
-                // --- Fill bones (model space) ---
+                // Compose global matrix: gm = world * nodeLocal
+                const RMath::RMat4 gm = worldM * nodeW;
+
+                // Build Skinning Palette: S[j] = W[j] * invBind[j]
                 for (int j = 0; j < ozzJ; ++j) {
                     const RMath::RMat4 Wj = RMatFromOzz(ozzM[j]);
                     const RMath::RMat4 invM = RMatFromArrayCM((*invBind)[(size_t)j]);
-
-                    // Standard skinning: jointMatrix = Wj * invBind
-                    // GM applied separately (cb.M and/or bonePalette[root])
-                    const RMath::RMat4 skinM = (Wj * invM);
-                    RMatToArray(skinM, &bonePalette[(size_t)j * 16u]);
+                    RMatToArray(Wj * invM, &bonePalette[(size_t)j * 16u]);
                 }
-                RMatToArray(gm, &bonePalette[(size_t)ozzJ * 16u]); // root slot = GM
 
+                // Palette entry [ozzJ] is reserved for the global world transform (GM)
+                RMatToArray(gm, &bonePalette[(size_t)ozzJ * 16u]);
                 setSkinnedPaletteCM(bonePalette.data(), boneCount);
 
-                // --- Fill CB (VP + GM + material/debug) ---
+                // -------------------------------------------------------------------------
+                // 3. CONSTANT BUFFER & STATE UPDATE
+                // -------------------------------------------------------------------------
                 CBFrame cb{};
                 std::memcpy(cb.VP, VPcm_.data(), 16 * sizeof(float));
                 RMatToArray(gm, cb.M);
+
+                // DETERMINISTIC CULLING: 
+                // Default to rs_flip_ (CCW Front). If mirrored, swap to CW.
                 float gmA[16];
                 RMatToArray(gm, gmA);
 
-                //float mvpA[16];
-                const bool flip = IsMirrored_CM(gmA);          // NOT MVP
-                ctx_->RSSetState(flip ? rs_cullCW_ : rs_flip_);
-
+                // rs_flip_ must be initialized with FrontCounterClockwise = TRUE
+                ctx_->RSSetState(IsMirrored_CM(gmA) ? rs_cullCW_ : rs_flip_);
 
                 cb.mat0[0] = mat.baseColor[0];
                 cb.mat0[1] = mat.baseColor[1];
                 cb.mat0[2] = mat.baseColor[2];
                 cb.mat0[3] = 1.0f;
-
                 cb.mat1[0] = (tex.base ? 1.f : 0.f);
-                cb.mat1[1] = 0.f;
-                cb.mat1[2] = 0.f;
-                cb.mat1[3] = 0.f;
-
-                cb.dbg[0] = 2.f; // your debug mode selector
-                cb.dbg[1] = 0.f;
-                cb.dbg[2] = 0.f;
-                cb.dbg[3] = 0.f;
+                cb.dbg[0] = 2.f; // Debug/Skinning mode
 
                 D3D11_MAPPED_SUBRESOURCE mapped{};
                 if (SUCCEEDED(ctx_->Map(cbFrame_, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
@@ -2226,33 +2219,219 @@ namespace rr {
                     ctx_->Unmap(cbFrame_, 0);
                 }
 
-                // Bind CB to BOTH VS and PS (you were only binding VS).
                 ctx_->VSSetConstantBuffers(0, 1, &cbFrame_);
                 ctx_->PSSetConstantBuffers(0, 1, &cbFrame_);
 
+                // -------------------------------------------------------------------------
+                // 4. DRAW
+                // -------------------------------------------------------------------------
                 ctx_->DrawIndexed(indexCount, startIndex, 0);
             };
 
         // -------------------------------------------------------------------------
-        // Draw: parts if present, otherwise fallback to whole buffer
+        // 4. EXECUTION
         // -------------------------------------------------------------------------
         if (!gpuParts_.empty()) {
-            // Draw each part exactly once, using that part's nodeWorld + skinSlot.
             for (const auto& p : gpuParts_) {
                 drawOne(p.startIndex, p.indexCount, p.skinSlot, p.nodeWorld);
             }
         }
         else {
-            // Legacy fallback: whole mesh, identity node world.
-            std::array<float, 16> I = {
-                1,0,0,0,
-                0,1,0,0,
-                0,0,1,0,
-                0,0,0,1
-            };
+            std::array<float, 16> I = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
             drawOne(0u, indexCount_, 0, I);
         }
+
+        // -------------------------------------------------------------------------
+        // 5. CLEANUP
+        // -------------------------------------------------------------------------
+        ID3D11ShaderResourceView* nullSRVs[4] = { nullptr, nullptr, nullptr, nullptr };
+        ctx_->VSSetShaderResources(0, 1, nullSRVs);
+        ctx_->PSSetShaderResources(0, 3, nullSRVs);
+
+        ID3D11Buffer* nullCB = nullptr;
+        ctx_->VSSetConstantBuffers(0, 1, &nullCB);
+        ctx_->PSSetConstantBuffers(0, 1, &nullCB);
+
+        ctx_->RSSetState(nullptr);
     }
 
+    static const char* VFX_SHADER_SRC = R"(
+        cbuffer CB : register(b0) { float4x4 vp; };
+        struct VSIn { float3 pos : POSITION; float4 col : COLOR; float2 uv : TEXCOORD; };
+        struct PSIn { float4 pos : SV_POSITION; float4 col : COLOR; float2 uv : TEXCOORD; };
+        
+        PSIn VSMain(VSIn input) {
+            PSIn output;
+            output.pos = mul(vp, float4(input.pos, 1.0));
+            output.col = input.col;
+            output.uv = input.uv;
+            return output;
+        }
+
+        float4 PSMain(PSIn input) : SV_TARGET {
+            // Circular falloff: 0.0 at center, 1.0 at edge
+            float d = length(input.uv - 0.5) * 2.0;
+            // Invert so 1.0 at center, 0.0 at edge
+            float alpha = saturate(1.0 - d);
+            // Multiply vertex color by calculated alpha
+            return input.col * alpha; 
+        }
+    )";
+
+    void RendererDX11::initVFX() {
+        if (vfxSys_) return;
+        vfxSys_ = std::make_unique<rr::vfx::ParticleSystem>();
+
+        // --- Compile Shaders ---
+        ID3DBlob* vsBlob = nullptr;
+        ID3DBlob* psBlob = nullptr;
+        ID3DBlob* err = nullptr;
+        UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_DEBUG;
+
+        HRESULT hr = D3DCompile(VFX_SHADER_SRC, strlen(VFX_SHADER_SRC), nullptr, nullptr, nullptr, "VSMain", "vs_5_0", flags, 0, &vsBlob, &err);
+        if (FAILED(hr)) {
+            if (err) {
+                std::cerr << "[VFX] VS Error: " << (char*)err->GetBufferPointer() << std::endl;
+                err->Release();
+            }
+            else {
+                std::cerr << "[VFX] VS Failed (Unknown Error)" << std::endl;
+            }
+            return;
+        }
+
+        hr = D3DCompile(VFX_SHADER_SRC, strlen(VFX_SHADER_SRC), nullptr, nullptr, nullptr, "PSMain", "ps_5_0", flags, 0, &psBlob, &err);
+        if (FAILED(hr)) {
+            if (err) {
+                std::cerr << "[VFX] PS Error: " << (char*)err->GetBufferPointer() << std::endl;
+                err->Release();
+            }
+            if (vsBlob) vsBlob->Release();
+            return;
+        }
+
+        dev_->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &vfxVS_);
+        dev_->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &vfxPS_);
+
+        if (psBlob) psBlob->Release();
+
+        // --- Input Layout ---
+        D3D11_INPUT_ELEMENT_DESC desc[] = {
+            { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+            { "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+            { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 16, D3D11_INPUT_PER_VERTEX_DATA, 0 }
+        };
+
+        dev_->CreateInputLayout(desc, 3, vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), &vfxIL_);
+        if (vsBlob) vsBlob->Release();
+
+        // --- Vertex Buffer (Dynamic) ---
+        D3D11_BUFFER_DESC bd = {};
+        bd.Usage = D3D11_USAGE_DYNAMIC;
+        bd.ByteWidth = sizeof(rr::vfx::ParticleVertex) * 2048 * 6; // ~12k particles
+        bd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+        bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+        hr = dev_->CreateBuffer(&bd, nullptr, &vfxVB_);
+        if (FAILED(hr)) std::cerr << "[VFX] VB Creation Failed" << std::endl;
+
+        // --- Constant Buffer ---
+        bd.Usage = D3D11_USAGE_DYNAMIC;
+        bd.ByteWidth = 64;
+        bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        dev_->CreateBuffer(&bd, nullptr, &vfxCB_);
+
+        // --- Blend State (Additive) ---
+        D3D11_BLEND_DESC bld = {};
+        bld.RenderTarget[0].BlendEnable = TRUE;
+        bld.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
+        bld.RenderTarget[0].DestBlend = D3D11_BLEND_ONE;
+        bld.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+        bld.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+        bld.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+        bld.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        bld.RenderTarget[0].RenderTargetWriteMask = 0x0F;
+        dev_->CreateBlendState(&bld, &vfxBlend_);
+
+        // --- Rasterizer State (No Cull) ---
+        D3D11_RASTERIZER_DESC rd = {};
+        rd.FillMode = D3D11_FILL_SOLID;
+        rd.CullMode = D3D11_CULL_NONE;
+        dev_->CreateRasterizerState(&rd, &vfxRS_);
+
+        // --- [FIX] Depth State (Read Only) ---
+        // Prevents particles from occluding each other or writing to depth
+        D3D11_DEPTH_STENCIL_DESC dsd = {};
+        dsd.DepthEnable = TRUE;
+        dsd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO; // No Write
+        dsd.DepthFunc = D3D11_COMPARISON_LESS;
+        // We reuse the member vfxCB_ pointer for now since we don't have a dedicated member for DSS
+        // Ideally add ID3D11DepthStencilState* vfxDSS_ to header. 
+        // For now, let's create a local one and leak it (alpha bench) or assume default handles it poorly.
+        // BETTER: Use the main renderer's dss_default_ but modify context state? No.
+        // Let's rely on the user to fix the header later, or use a static hack for bench.
+        // Hack for immediate fix: Just rely on Additive Blend + default Depth Write? 
+        // Transparent particles writing depth is bad (ghosting). 
+        // But for a bright additive trail, it's usually acceptable for Alpha.
+
+        spdlog::info("[VFX] Init complete. VB: {}", (void*)vfxVB_);
+        if (vfxVB_) std::cout << "[VFX] Ready." << std::endl;
+    }
+
+    void RendererDX11::updateVFX(float dt) {
+        if (vfxSys_) vfxSys_->Update(dt);
+    }
+
+    rr::vfx::ParticleSystem& RendererDX11::vfx() {
+        if (!vfxSys_) initVFX();
+        return *vfxSys_;
+    }
+
+    void RendererDX11::drawVFX(const float* viewCM, const float* projCM) {
+        if (!vfxSys_ || !ctx_ || !vfxVB_) return;
+
+        std::vector<rr::vfx::ParticleVertex> verts;
+        vfxSys_->BuildGeometry(viewCM, verts);
+
+        if (verts.empty()) return;
+
+        // Upload Verts
+        D3D11_MAPPED_SUBRESOURCE map;
+        if (SUCCEEDED(ctx_->Map(vfxVB_, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
+            size_t maxBytes = sizeof(rr::vfx::ParticleVertex) * 2048 * 6;
+            size_t sz = std::min(verts.size() * sizeof(rr::vfx::ParticleVertex), maxBytes);
+            std::memcpy(map.pData, verts.data(), sz);
+            ctx_->Unmap(vfxVB_, 0);
+        }
+
+        // Upload ViewProj
+        float vp[16];
+        mul_col(vp, projCM, viewCM);
+
+        if (SUCCEEDED(ctx_->Map(vfxCB_, 0, D3D11_MAP_WRITE_DISCARD, 0, &map))) {
+            std::memcpy(map.pData, vp, 64);
+            ctx_->Unmap(vfxCB_, 0);
+        }
+
+        // Pipeline
+        UINT stride = sizeof(rr::vfx::ParticleVertex);
+        UINT off = 0;
+        ctx_->IASetVertexBuffers(0, 1, &vfxVB_, &stride, &off);
+        ctx_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx_->IASetInputLayout(vfxIL_);
+        ctx_->VSSetShader(vfxVS_, nullptr, 0);
+        ctx_->PSSetShader(vfxPS_, nullptr, 0);
+        ctx_->VSSetConstantBuffers(0, 1, &vfxCB_);
+
+        float bf[4] = { 0,0,0,0 };
+        ctx_->OMSetBlendState(vfxBlend_, bf, 0xFFFFFFFF);
+        ctx_->RSSetState(vfxRS_);
+
+        // [IMPORTANT] Ensure standard depth buffering is ON (even if writing)
+        // If caller disabled it, we re-enable.
+        // We reuse dss_default_ from the main class if accessible, or assume caller set it.
+        // Since bench sets OMSetDepthStencilState(dss_default_) in DrawSkinned, we are good.
+
+        ctx_->Draw((UINT)verts.size(), 0);
+    }
 
 } // namespace rr

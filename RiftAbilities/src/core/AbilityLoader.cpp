@@ -231,7 +231,34 @@ namespace RiftAbilities {
 
         a.riftstep = p;
     }
+    static void ParseTuning(const json& A, AbilityDef& a)
+    {
+        if (!A.contains("tuning") || !A["tuning"].is_object()) return;
+        const json& T = A["tuning"];
 
+        a.tuning.scalar_vs_class_base = T.value("scalar_vs_class_base", a.tuning.scalar_vs_class_base);
+
+        // Handle nested Damage Bundle
+        if (T.contains("bundle") && T["bundle"].is_object()) {
+            const json& B = T["bundle"];
+            a.tuning.bundle.physical = B.value("physical", a.tuning.bundle.physical);
+            a.tuning.bundle.radiant = B.value("radiant", a.tuning.bundle.radiant);
+            a.tuning.bundle.shock = B.value("shock", a.tuning.bundle.shock);
+            a.tuning.bundle.nature = B.value("nature", a.tuning.bundle.nature);
+            a.tuning.bundle.frost = B.value("frost", a.tuning.bundle.frost);
+        }
+
+        // DETERMINISTIC FIX: Load the multipliers map
+        if (T.contains("consume_muls") && T["consume_muls"].is_object()) {
+            a.tuning.consume_muls.clear();
+            const json& M = T["consume_muls"];
+            for (auto it = M.begin(); it != M.end(); ++it) {
+                if (it.value().is_number()) {
+                    a.tuning.consume_muls[it.key()] = it.value().get<float>();
+                }
+            }
+        }
+    }
     bool AppendAbilitiesFile(
         const std::string& path,
         std::unordered_map<uint32_t, AbilityDef>& outAbilities,
@@ -292,7 +319,10 @@ namespace RiftAbilities {
             a.name = A.value("name", a.id_path);
 
             a.className = A.value("class", A.value("class_name", ""));
-
+            std::string kindStr = A.value("ability_kind", "Kinetic");
+            if (kindStr == "Spell") a.kind = AbilityKind::Spell;
+            else if (kindStr == "Hybrid") a.kind = AbilityKind::Hybrid;
+            else a.kind = AbilityKind::Kinetic;
             a.level = A.value("level", 0);
             a.will_cost = A.value("will_cost", 0.0f);
             if (a.will_cost <= 0.0f && A.contains("cost") && A["cost"].is_object()) {
@@ -300,6 +330,7 @@ namespace RiftAbilities {
             }
             a.cooldown_s = A.value("cooldown_s", 0.0f);
 
+            ParseTuning(A, a);
             ParseAoe(A, a);
             ParseChain(A, a);
             ParseVariants(A, a);
@@ -388,4 +419,5 @@ namespace RiftAbilities {
         r.ok = anyAbilities && (!requireStatuses || stsOK);
         return r;
     }
+ 
 } // namespace RiftAbilities

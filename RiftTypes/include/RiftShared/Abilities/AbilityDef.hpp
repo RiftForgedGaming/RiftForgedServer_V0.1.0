@@ -79,9 +79,6 @@ namespace RiftAbilities {
         // Statuses applied by the ability (e.g., "Frozen", "Stunned")
         std::vector<StatusApplyDef> applies;  // List of statuses applied
 
-        // Consumed muls are part of ability tuning (consume_muls map)
-        std::unordered_map<std::string, float> consumes;
-
         // Native extensions, such as specific handler names (e.g., for special abilities like Riftstep)
         NativeBinding native{};               // Native extensions (e.g., special ability handlers)
         std::optional<RiftstepParams> riftstep; // Optional Riftstep parameters for teleportation abilities

@@ -6,19 +6,9 @@
 #include <string_view>
 
 #include "include/RiftShared/Saves/Inventory/InventorySave.hpp" // includes InventoryIds/BagSave/EquippedSave
-
+#include "include/RiftShared/StableId.hpp"
 namespace RF::Inventory
 {
-    // If you already have a canonical stable-hash function, delete this and use yours.
-    constexpr std::uint32_t fnv1a32(std::string_view s) noexcept
-    {
-        std::uint32_t h = 2166136261u;
-        for (unsigned char c : s) {
-            h ^= std::uint32_t(c);
-            h *= 16777619u;
-        }
-        return h;
-    }
 
     struct StarterWeaponDef
     {
@@ -45,12 +35,12 @@ namespace RF::Inventory
         for (const auto& w : weapons) {
             WeaponInstanceSave wi{};
             wi.iid = inv.alloc_iid();
-            wi.archetype = fnv1a32(w.archetype);
-            wi.weaponClass = fnv1a32(w.weaponClass);
+            wi.archetype = RF::Fnv1a32(w.archetype);
+            wi.weaponClass = RF::Fnv1a32(w.weaponClass);
             wi.flags = w.flags;
-            wi.parts[0] = fnv1a32(w.part_core);
-            wi.parts[1] = fnv1a32(w.part_hand);
-            wi.parts[2] = fnv1a32(w.part_mod);
+            wi.parts[0] = RF::Fnv1a32(w.part_core);
+            wi.parts[1] = RF::Fnv1a32(w.part_hand);
+            wi.parts[2] = RF::Fnv1a32(w.part_mod);
 
             if (!inv.bag.push_weapon(wi))
                 return false;

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "pch.h"
-#include "../../include/RiftMonsters/MonsterDefs.hpp"
+#include "include/RiftMonsters/MonsterDefs.hpp"
 #include <algorithm>
 #include <fstream>
 #include <sstream>

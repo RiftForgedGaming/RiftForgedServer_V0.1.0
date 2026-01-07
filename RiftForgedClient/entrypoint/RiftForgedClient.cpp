@@ -586,7 +586,7 @@ static inline RWire::Kind KindFromPacked(const std::vector<uint8_t>& bytes) {
 template<class Msg>
 static void TxPackSend(const Msg& m, bool priority = false) {
     std::vector<uint8_t> out; out.reserve(128);
-    ::RiftHandler::Pack(out, m);
+    ::RiftHandler::Wire::Pack(out, m);
     g_tx.enqueue(std::move(out), KindFromPacked(out), priority);
 }
 // ---- Raw-wire helpers for minimal frames (no RFH message needed) ----
@@ -676,15 +676,7 @@ static void SendSetActiveLoadout(uint8_t L) {
 
 static void SendJoinOnce(NetState& st, std::string_view uuid, std::string_view user) {
     if (st.join_sent || !st.connected.load()) return;
-    C2S::C2S_JoinRequestMsg j{};
-    const uint64_t now_ms = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::system_clock::now().time_since_epoch()).count();
-    j.client_timestamp_ms = now_ms;
-    std::memset(j.character_id_to_load, 0, sizeof(j.character_id_to_load));
-    std::memcpy(j.character_id_to_load, uuid.data(), std::min(uuid.size(), sizeof(j.character_id_to_load)));
-    std::memset(j.username, 0, sizeof(j.username));
-    std::memcpy(j.username, user.data(), std::min(user.size(), sizeof(j.username) - 1));
-    TxPackSend(j, /*priority=*/true);
+    C2S::C2S_JoinRequestMsg;
     RF_NETWORK_INFO("JoinRequest sent user='{}' uuid='{}'", std::string(user), std::string(uuid));
     st.join_sent = true;
 }

@@ -1,4 +1,4 @@
-// RiftTypes/include/RiftShared/Ascension/RiftProgressionSave.hpp
+// RiftTypes/include/RiftShared/Ascension/ProgressionSave.hpp
 
 #pragma once
 

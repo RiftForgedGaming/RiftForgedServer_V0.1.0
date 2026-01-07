@@ -105,6 +105,18 @@ namespace RF::Inventory
 
             return nullptr;
         }
+        // Add this helper inside BagSave struct
+        const WeaponInstanceSave* find_weapon_by_archetype(ItemArchetypeID arch) const noexcept
+        {
+            if (arch == kInvalidArchetype) return nullptr;
+
+            for (std::uint8_t i = 0; i < static_cast<std::uint8_t>(kMaxWeapons); ++i) {
+                if (weapons[i].valid() && weapons[i].archetype == arch) {
+                    return &weapons[i];
+                }
+            }
+            return nullptr;
+        }
     };
 
 } // namespace RF::Inventory

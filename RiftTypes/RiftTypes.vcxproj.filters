@@ -12,9 +12,6 @@
     <Filter Include="include\RiftShared">
       <UniqueIdentifier>{a4321c83-0b7b-45cc-b6a2-348e80c52ce4}</UniqueIdentifier>
     </Filter>
-    <Filter Include="include\RiftShared\Physics">
-      <UniqueIdentifier>{b5d64c75-c2f7-4197-84e7-049e6349c590}</UniqueIdentifier>
-    </Filter>
     <Filter Include="src\Physics">
       <UniqueIdentifier>{33f6979e-d317-406f-af62-488af5ba7ea0}</UniqueIdentifier>
     </Filter>
@@ -41,6 +38,12 @@
     </Filter>
     <Filter Include="include\RiftShared\Saves\Equipment">
       <UniqueIdentifier>{1097ab16-7b15-4adf-b959-db4a7ed8c641}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Abilities">
+      <UniqueIdentifier>{943bb47d-9f2b-4dbe-b8f2-500dfa84ba83}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\RiftShared\Physics">
+      <UniqueIdentifier>{b5d64c75-c2f7-4197-84e7-049e6349c590}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -91,9 +94,6 @@
     </ClInclude>
     <ClInclude Include="include\RiftShared\Ascension\ProgressionSave.hpp">
       <Filter>include\RiftShared\Ascension</Filter>
-    </ClInclude>
-    <ClInclude Include="include\RiftShared\Abilities\StatusTables.hpp">
-      <Filter>include\RiftShared\Abilities</Filter>
     </ClInclude>
     <ClInclude Include="include\RiftShared\Abilities\StatusData.hpp">
       <Filter>include\RiftShared\Abilities</Filter>
@@ -158,6 +158,9 @@
     <ClInclude Include="include\RiftShared\Abilities\AbilityTypes.hpp">
       <Filter>include\RiftShared\Abilities</Filter>
     </ClInclude>
+    <ClInclude Include="include\RiftShared\Ascension\AscensionEval.hpp">
+      <Filter>include\RiftShared\Ascension</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\Physics\RiftMaterials.cpp">
@@ -165,6 +168,9 @@
     </ClCompile>
     <ClCompile Include="src\Physics\PhysicsBridge.cpp">
       <Filter>src\Physics</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Ascension\AscensionEval.cpp">
+      <Filter>src\Abilities</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

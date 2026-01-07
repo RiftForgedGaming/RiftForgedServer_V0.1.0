@@ -15,6 +15,7 @@ namespace RiftAbilitiesGate {
         RF::EntityID caster;
         RF::EntityID target;
         float damageBonus{ 0.0f };
+        float casterCritBase{ 0.0f };
         bool isCrit{ false };
         bool isValid{ true };  // Whether the ability is valid to use
 

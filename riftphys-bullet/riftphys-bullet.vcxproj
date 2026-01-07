@@ -127,7 +127,7 @@
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftphys-bullet\src\third_party\bullet\include\bullet;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\riftphys-bullet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftphys-bullet\src\third_party\bullet\include\bullet;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\riftphys-bullet;c:\users\brinn\riftforged\rmath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>

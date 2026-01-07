@@ -1,86 +1,86 @@
-// ============================================================================
-// File: riftphys-bullet/include/api/RiftPhysicsAPI.hpp
-// Bullet-backed implementation of the IRiftPhysics contract.
-// Canonical: LH + Y-up enforced at compile-time and runtime.
-// ============================================================================
-
+// RiftPhysicsAPI.hpp
 #pragma once
 
-#include "include/RiftPhysBullet/api/IRiftPhysics.hpp"
-
-#include <memory>
-#include <unordered_map>
-#include <vector>
-#include <cstdint>
-
-// Bullet only here.
+#include "IRiftPhysics.hpp"
+#include "BulletCollision/CollisionShapes/btHeightfieldTerrainShape.h"
 #include <btBulletDynamicsCommon.h>
-#include <BulletCollision/CollisionDispatch/btCollisionWorld.h>
+#include <unordered_map>
+#include <memory>
 
-namespace RiftPhys {
+namespace RF::Physics {
+    using EID = RF::EntityID;
+
+    struct PhysicsActor {
+        EID eid;
+        std::unique_ptr<btRigidBody> body;
+        std::unique_ptr<btCollisionShape> shape;
+        std::unique_ptr<btMotionState> motion;
+        Velocity pendingVelocity{};
+        bool hasVelocityIntent{ false };
+
+        explicit PhysicsActor(EID id) : eid{ id } {}
+    };
 
     class BulletPhysics final : public IRiftPhysics {
     public:
-        BulletPhysics() = default;
-        ~BulletPhysics() override { shutdown(); }
-
-        void init() override;
-        void shutdown() override;
-
-        EID create_static(EID eid, const ShapeDesc&, const Pose&) override;
-        EID create_heightfield(EID eid, const HeightfieldInfo&, const Pose&) override;
-        EID create_body(EID eid, const RigidBodyDesc&, const Pose&) override;
-
+        BulletPhysics();
+        ~BulletPhysics() override;
+        void create_heightfield(EID eid, const HeightfieldInfo& info, const RF::Vec3& centerW, MaterialId material) override;
+        void rebase_world(const RF::Vec3& delta) override;
+        void begin_build() override;
+        void end_build() override;
+        void step_fixed() override;
+        void begin_query() override;
+        void end_query() override;
+        std::vector<SyncState> sync_to_state() override;
+        void create_dynamic(EID eid, const Pose& pose, float mass) override;
         void destroy(EID eid) override;
+        void set_linear_velocity(EID eid, const Velocity& v) override;
 
-        void step(float dt) override;
+        // [FIX] Updated signature to match IRiftPhysics (added mask)
+        bool raycast(
+            float ox, float oy, float oz,
+            float dx, float dy, float dz,
+            float maxDist,
+            RaycastHit& outHit,
+            EID ignore = RF::kInvalidEID,
+            uint32_t mask = 0xFFFFFFFF
+        ) override;
 
-        void shift_origin(float dx, float dy, float dz) override;
+        Velocity get_linear_velocity(EID eid) override;
+        bool raycast_ignored(float ox, float oy, float oz, float dx, float dy, float dz, float maxDist, RaycastHit& outHit, EID ignore);
+        void consume_contacts(std::vector<ContactEvent>& out) override;
 
-        void set_velocity(EID eid, float vx, float vy, float vz) override;
-        void set_pose_kinematic(EID eid, const Pose&) override;
-        bool get_pose(EID eid, Pose& out) const override;
+        // [FIX] Updated signature to match IRiftPhysics (added mask)
+        bool capsule_cast(
+            const RF::Vec3& from,
+            const RF::Vec3& to,
+            float radius,
+            float halfHeight,
+            EID ignore,
+            RaycastHit& outHit,
+            uint32_t mask = 0xFFFFFFFF
+        ) override;
 
-        bool raycast(const float* o3, const float* d3_unit, float maxT,
-            EID ignoreEid, RayHit& out) override;
-
-        bool sweep_capsule(float radius, float height,
-            const Pose& from, const Pose& to,
-            EID ignoreEid,
-            SweepHit& out) override;
-
-        void fetch_contacts(std::vector<ContactPair>& out) override;
-
+        void* get_raw_body(uint32_t eid_v) override;
+        void teleport_actor(EID eid, const Vec3& pos);
     private:
-        btDefaultCollisionConfiguration* m_cfg = nullptr;
-        btCollisionDispatcher* m_disp = nullptr;
-        btBroadphaseInterface* m_broad = nullptr;
-        btConstraintSolver* m_solver = nullptr;
-        btDiscreteDynamicsWorld* m_world = nullptr;
+        static constexpr float FIXED_DT = 1.0f / 60.0f;
+        static constexpr float EPSILON = 1e-6f;
+        static constexpr float MAX_RAY_DIST = 10000.0f;
+        Phase m_phase{ Phase::Sync };
+        std::unordered_map<uint32_t, std::unique_ptr<PhysicsActor>> m_actors;
 
-        std::vector<std::unique_ptr<btCollisionShape>> m_shapes;
-        std::vector<std::unique_ptr<btMotionState>>    m_motionStates;
+        std::unique_ptr<btDefaultCollisionConfiguration>     m_cfg;
+        std::unique_ptr<btCollisionDispatcher>               m_disp;
+        std::unique_ptr<btBroadphaseInterface>               m_broad;
+        std::unique_ptr<btSequentialImpulseConstraintSolver> m_solver;
+        std::unique_ptr<btDiscreteDynamicsWorld>             m_world;
 
-        std::unordered_map<std::uint32_t, btRigidBody*>       m_bodies;
-        std::unordered_map<std::uint32_t, btCollisionObject*> m_statics;
+        std::vector<ContactEvent> m_contacts;
 
-        static constexpr std::uint32_t Key(EID eid) noexcept { return eid.v; }
-        static constexpr bool Valid(EID eid) noexcept { return eid.valid(); }
-
-        btRigidBody* getBody(EID eid) const;
-        btCollisionObject* getStatic(EID eid) const;
-        const btCollisionObject* getAnyObj(EID eid) const;
-
-        static btTransform toBtXf(const Pose& p);
-        static void fromBtXf(const btTransform& t, Pose& out);
-
-        static void applyMaterial(btCollisionObject* obj, const PhysMaterial& m);
-        static void applyMaterial(btRigidBody* body, const PhysMaterial& m);
-
-        void removeBody(EID eid);
-        void removeStatic(EID eid);
+        static float yaw_from_basis(const btMatrix3x3& b) noexcept;
+        void collect_contacts();
     };
 
-    std::unique_ptr<IRiftPhysics> MakeBulletPhysics();
-
-} // namespace RiftPhys
+} // namespace RF::Physics

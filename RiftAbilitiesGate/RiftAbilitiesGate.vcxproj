@@ -140,7 +140,7 @@
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
-      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\RiftAbilities;c:\users\brinn\riftforged\RiftAbilitiesgate;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\RiftAbilities;c:\users\brinn\riftforged\RiftAbilitiesgate;c:\users\brinn\riftforged\rmath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>

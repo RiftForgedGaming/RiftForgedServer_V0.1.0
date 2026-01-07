@@ -48,5 +48,5 @@ namespace RiftAbilitiesRuntime {
 
         return fn(A, ctx, H, SR);
     }
-
+    void RegisterAllNativeHandlers(NativeRegistry& reg);
 } // namespace RiftAbilitiesRuntime

@@ -45,7 +45,7 @@ namespace RF::ECS {
         anchors_.remove(id);
 
         // Physics
-        physHandles_.remove(id);
+        physics_.remove(id);
         physBodies_.remove(id);
         colliders_.remove(id);
 

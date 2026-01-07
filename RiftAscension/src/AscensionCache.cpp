@@ -1,10 +1,11 @@
 ﻿#include "pch.h"
 
-#include "../include/RiftAscension/AscensionCache.hpp"
-#include "../include/RiftAscension/AscensionJson.hpp" // LoadTreeFromFile
+#include "include/RiftAscension/AscensionCache.hpp"
+#include "include/RiftAscension/AscensionJson.hpp" // LoadTreeFromFile
 
 #include <stdexcept>
 #include <utility>
+#include <memory> // Required for std::unique_ptr
 
 namespace RF::Ascension {
 
@@ -42,26 +43,29 @@ namespace RF::Ascension {
         if (paths.rift.empty())    throw std::runtime_error("AscensionCache: missing JSON path for Rift");
     }
 
-    AscensionTreeDef AscensionCache::LoadOneFromPathOrThrow_(ClassId expectedCls, const std::string& path)
+    // Refactored to return unique_ptr to move heavy data to the HEAP
+    std::unique_ptr<AscensionTreeDef> AscensionCache::LoadOneFromPathOrThrow_(ClassId expectedCls, const std::string& path)
     {
         if (path.empty())
-            throw std::runtime_error("AscensionCache: missing JSON path for requested class");
+            throw std::runtime_error("AscensionCache: missing JSON path");
 
-        AscensionTreeDef def = LoadTreeFromFile(path);
+        // LoadTreeFromFile already returns a unique_ptr. Just take ownership.
+        std::unique_ptr<AscensionTreeDef> def = LoadTreeFromFile(path);
 
-        if (def.cls != expectedCls)
+        if (def->cls != expectedCls)
             throw std::runtime_error("AscensionCache: loaded tree class mismatch for path: " + path);
 
         return def;
     }
 
     void AscensionCache::LoadAllOrThrow_(
-        std::array<AscensionTreeDef, 4>& outTrees,
+        std::array<std::unique_ptr<AscensionTreeDef>, 4>& outTrees,
         std::array<bool, 4>& outLoaded) const
     {
         outLoaded = { false, false, false, false };
 
         // Fixed order => deterministic load order / deterministic failure point.
+        // Stack usage here is now minimal (just pointers)
         {
             const int idx = ClassIndexOrThrow(ClassId::Solar);
             outTrees[idx] = LoadOneFromPathOrThrow_(ClassId::Solar, PathForOrThrow(ClassId::Solar));
@@ -89,8 +93,8 @@ namespace RF::Ascension {
     {
         ValidatePathsOrThrow_(paths_);
 
-        // Strong exception safety for constructor initialization as well.
-        std::array<AscensionTreeDef, 4> newTrees{};
+        // The temporary array now holds pointers, avoiding stack overflow
+        std::array<std::unique_ptr<AscensionTreeDef>, 4> newTrees{};
         std::array<bool, 4> newLoaded{ false, false, false, false };
 
         LoadAllOrThrow_(newTrees, newLoaded);
@@ -102,16 +106,19 @@ namespace RF::Ascension {
     const AscensionTreeDef& AscensionCache::GetTree(ClassId cls) const
     {
         const int idx = ClassIndexOrThrow(cls);
-        if (!loaded_[idx])
+        if (!loaded_[idx] || !trees_[idx])
             throw std::runtime_error("AscensionCache: tree not loaded (was cache cleared?)");
 
-        return trees_[idx];
+        return *trees_[idx];
     }
 
     void AscensionCache::Clear()
     {
         loaded_ = { false, false, false, false };
-        trees_ = {};
+        // Resetting the pointers safely deallocates the heap memory
+        for (auto& t : trees_) {
+            t.reset();
+        }
     }
 
     void AscensionCache::ReloadAll()
@@ -119,7 +126,8 @@ namespace RF::Ascension {
         ValidatePathsOrThrow_(paths_);
 
         // Load into temporaries first (strong exception safety).
-        std::array<AscensionTreeDef, 4> newTrees{};
+        // If an exception occurs during LoadAllOrThrow_, trees_ remains untouched.
+        std::array<std::unique_ptr<AscensionTreeDef>, 4> newTrees{};
         std::array<bool, 4> newLoaded{ false, false, false, false };
 
         LoadAllOrThrow_(newTrees, newLoaded);

@@ -24,10 +24,10 @@
     <ClCompile Include="src\RiftAscensionGate\AscensionProfile.cpp">
       <Filter>src\RiftAscensionGate</Filter>
     </ClCompile>
-    <ClCompile Include="src\RiftAscensionGate\ViewModel.cpp">
+    <ClCompile Include="src\RiftAscensionGate\AscensionGate.cpp">
       <Filter>src\RiftAscensionGate</Filter>
     </ClCompile>
-    <ClCompile Include="src\RiftAscensionGate\AscensionGate.cpp">
+    <ClCompile Include="src\RiftAscensionGate\ViewModel.cpp">
       <Filter>src\RiftAscensionGate</Filter>
     </ClCompile>
   </ItemGroup>
@@ -55,6 +55,9 @@
     </ClInclude>
     <ClInclude Include="include\RiftAscensionGate\Gate.hpp">
       <Filter>include\RiftAscensionGate</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftAscensionGate\AscensionConfig.hpp">
+      <Filter>include</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

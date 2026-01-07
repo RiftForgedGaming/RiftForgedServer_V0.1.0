@@ -131,7 +131,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>C:\Users\brinn\RiftForged\RiftState;c:\users\brinn\riftforged\riftphys-bullet\src\third_party\bullet\include\bullet;c:\users\brinn\riftforged\riftphys-bullet;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\riftcalcs;c:\users\brinn\riftforged\riftecs;c:\users\brinn\riftforged\RiftPhysicsBridge-bullet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\Users\brinn\RiftForged\RiftState;c:\users\brinn\riftforged\riftphys-bullet\src\third_party\bullet\include\bullet;c:\users\brinn\riftforged\riftphys-bullet;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\riftcalcs;c:\users\brinn\riftforged\riftecs;c:\users\brinn\riftforged\RiftPhysicsBridge-bullet;c:\users\brinn\riftforged\rmath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>

@@ -124,7 +124,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\rifthandler;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include;C:\users\brinn\riftforged\riftanimations;C:\users\brinn\Source Builds\ozz-animation\include;C:\users\brinn\riftforged\RiftRenderer\;c:\users\brinn\riftforged\rmath;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\thirdparty\include;c:\users\brinn\riftforged\RiftForged_Alpha;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\riftnet;C:\users\brinn\riftforged\rifthandler;C:\Program Files\Git\vcpkg\installed\x64-windows-static\include;C:\users\brinn\riftforged\riftanimations;C:\users\brinn\Source Builds\ozz-animation\include;C:\users\brinn\riftforged\RiftRenderer\;c:\users\brinn\riftforged\rmath;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\thirdparty\include;c:\users\brinn\riftforged\RiftForged_Alpha;c:\users\brinn\riftforged\RMath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>

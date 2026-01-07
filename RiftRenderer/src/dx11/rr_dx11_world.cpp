@@ -166,108 +166,99 @@ namespace rr {
 
         impl_ = new Impl();
 
-        // constant buffer b0 (mvp)
+        // 1. Constant Buffer (MVP)
         {
             D3D11_BUFFER_DESC bd{};
             bd.ByteWidth = sizeof(CB_MVP);
             bd.Usage = D3D11_USAGE_DYNAMIC;
             bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
             bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-
             if (FAILED(dev_->CreateBuffer(&bd, nullptr, &impl_->cbMvp))) return false;
         }
 
-        // compile + create shaders
+        // 2. Shaders and Input Layouts
         ID3DBlob* trnVS = CompileHlsl(kTRN_Diffuse_VS, "main", "vs_5_0");
         ID3DBlob* trnPS = CompileHlsl(kTRN_Diffuse_PS, "main", "ps_5_0");
         ID3DBlob* skyVS = CompileHlsl(kSKY_VS, "main", "vs_5_0");
         ID3DBlob* skyPS = CompileHlsl(kSKY_PS, "main", "ps_5_0");
-        if (!trnVS || !trnPS || !skyVS || !skyPS) {
-            SafeRelease(trnVS); SafeRelease(trnPS); SafeRelease(skyVS); SafeRelease(skyPS);
-            return false;
-        }
 
-        if (FAILED(dev_->CreateVertexShader(trnVS->GetBufferPointer(), trnVS->GetBufferSize(), nullptr, &impl_->vsTrn))) return false;
-        if (FAILED(dev_->CreatePixelShader(trnPS->GetBufferPointer(), trnPS->GetBufferSize(), nullptr, &impl_->psTrn))) return false;
-        if (FAILED(dev_->CreateVertexShader(skyVS->GetBufferPointer(), skyVS->GetBufferSize(), nullptr, &impl_->vsSky))) return false;
-        if (FAILED(dev_->CreatePixelShader(skyPS->GetBufferPointer(), skyPS->GetBufferSize(), nullptr, &impl_->psSky))) return false;
+        if (!trnVS || !trnPS || !skyVS || !skyPS) return false;
 
-        // input layouts
-        {
-            D3D11_INPUT_ELEMENT_DESC trnIL[] = {
-                { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,  D3D11_INPUT_PER_VERTEX_DATA, 0 },
-                { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-            };
-            if (FAILED(dev_->CreateInputLayout(trnIL, 2, trnVS->GetBufferPointer(), trnVS->GetBufferSize(), &impl_->ilTrn))) return false;
+        dev_->CreateVertexShader(trnVS->GetBufferPointer(), trnVS->GetBufferSize(), nullptr, &impl_->vsTrn);
+        dev_->CreatePixelShader(trnPS->GetBufferPointer(), trnPS->GetBufferSize(), nullptr, &impl_->psTrn);
+        dev_->CreateVertexShader(skyVS->GetBufferPointer(), skyVS->GetBufferSize(), nullptr, &impl_->vsSky);
+        dev_->CreatePixelShader(skyPS->GetBufferPointer(), skyPS->GetBufferSize(), nullptr, &impl_->psSky);
 
-            D3D11_INPUT_ELEMENT_DESC skyIL[] = {
-                { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-            };
-            if (FAILED(dev_->CreateInputLayout(skyIL, 1, skyVS->GetBufferPointer(), skyVS->GetBufferSize(), &impl_->ilSky))) return false;
-        }
+        D3D11_INPUT_ELEMENT_DESC trnIL[] = {
+            { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0,  D3D11_INPUT_PER_VERTEX_DATA, 0 },
+            { "NORMAL",   0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        };
+        dev_->CreateInputLayout(trnIL, 2, trnVS->GetBufferPointer(), trnVS->GetBufferSize(), &impl_->ilTrn);
+
+        D3D11_INPUT_ELEMENT_DESC skyIL[] = {
+            { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        };
+        dev_->CreateInputLayout(skyIL, 1, skyVS->GetBufferPointer(), skyVS->GetBufferSize(), &impl_->ilSky);
 
         SafeRelease(trnVS); SafeRelease(trnPS); SafeRelease(skyVS); SafeRelease(skyPS);
 
-        // rasterizer states (EXPLICIT CW-front)
+        // 3. Rasterizer States (CCW-Front Alignment)
         {
             D3D11_RASTERIZER_DESC rd{};
             rd.FillMode = D3D11_FILL_SOLID;
             rd.CullMode = D3D11_CULL_BACK;
             rd.DepthClipEnable = TRUE;
 
-            // Match rr_dx11.cpp: CW is front => FrontCounterClockwise = FALSE
-            rd.FrontCounterClockwise = FALSE;
+            // Force CCW to be the front face to match rr_dx11.cpp
+            rd.FrontCounterClockwise = TRUE;
 
             if (FAILED(dev_->CreateRasterizerState(&rd, &impl_->rsTrn))) return false;
 
-            rd.CullMode = D3D11_CULL_NONE; // skybox inside cube
+            // Skybox needs to be visible from inside. 
+            // We use CULL_BACK with CCW winding (from inside perspective).
             if (FAILED(dev_->CreateRasterizerState(&rd, &impl_->rsSky))) return false;
         }
 
-        // depth states (create once; DO NOT recreate per-draw)
+        // 4. Depth Stencil States
         {
             D3D11_DEPTH_STENCIL_DESC dd{};
             dd.DepthEnable = TRUE;
             dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
             dd.DepthFunc = D3D11_COMPARISON_LESS;
-            if (FAILED(dev_->CreateDepthStencilState(&dd, &impl_->dssTrn))) return false;
+            dev_->CreateDepthStencilState(&dd, &impl_->dssTrn);
 
             dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
             dd.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
-            if (FAILED(dev_->CreateDepthStencilState(&dd, &impl_->dssSky))) return false;
+            dev_->CreateDepthStencilState(&dd, &impl_->dssSky);
         }
 
-        // sky cube geometry (positions only)
+        // 5. Sky Geometry (Winding adjusted for CCW-front culling from INSIDE)
         {
             struct V3 { float x, y, z; };
             constexpr float s = 1.0f;
             const V3 v[] = {
-                {-s,-s,-s},{-s,+s,-s},{+s,+s,-s},{+s,-s,-s},
-                {-s,-s,+s},{-s,+s,+s},{+s,+s,+s},{+s,-s,+s},
+                {-s,-s,-s}, {-s,+s,-s}, {+s,+s,-s}, {+s,-s,-s}, // 0,1,2,3 (-Z)
+                {-s,-s,+s}, {-s,+s,+s}, {+s,+s,+s}, {+s,-s,+s}  // 4,5,6,7 (+Z)
             };
+
+            // Indices re-ordered so triangles are CCW when viewed from (0,0,0)
             const std::uint16_t idx[] = {
-                0,1,2, 0,2,3, // -Z
-                4,6,5, 4,7,6, // +Z
-                4,5,1, 4,1,0, // -X
-                3,2,6, 3,6,7, // +X
-                1,5,6, 1,6,2, // +Y
-                4,0,3, 4,3,7, // -Y
+                0,2,1, 0,3,2, // -Z
+                4,5,6, 4,6,7, // +Z
+                4,1,5, 4,0,1, // -X
+                3,6,2, 3,7,6, // +X
+                1,6,5, 1,2,6, // +Y
+                4,3,0, 4,7,3  // -Y
             };
-            impl_->skyIndexCount = (std::uint32_t)(sizeof(idx) / sizeof(idx[0]));
+            impl_->skyIndexCount = 36;
 
-            D3D11_BUFFER_DESC vbd{};
-            vbd.ByteWidth = (UINT)sizeof(v);
-            vbd.Usage = D3D11_USAGE_IMMUTABLE;
-            vbd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-            D3D11_SUBRESOURCE_DATA vsd{ (void*)v, 0, 0 };
-            if (FAILED(dev_->CreateBuffer(&vbd, &vsd, &impl_->skyVB))) return false;
+            D3D11_BUFFER_DESC vbd{ sizeof(v), D3D11_USAGE_IMMUTABLE, D3D11_BIND_VERTEX_BUFFER };
+            D3D11_SUBRESOURCE_DATA vsd{ v };
+            dev_->CreateBuffer(&vbd, &vsd, &impl_->skyVB);
 
-            D3D11_BUFFER_DESC ibd{};
-            ibd.ByteWidth = (UINT)sizeof(idx);
-            ibd.Usage = D3D11_USAGE_IMMUTABLE;
-            ibd.BindFlags = D3D11_BIND_INDEX_BUFFER;
-            D3D11_SUBRESOURCE_DATA isd{ (void*)idx, 0, 0 };
-            if (FAILED(dev_->CreateBuffer(&ibd, &isd, &impl_->skyIB))) return false;
+            D3D11_BUFFER_DESC ibd{ sizeof(idx), D3D11_USAGE_IMMUTABLE, D3D11_BIND_INDEX_BUFFER };
+            D3D11_SUBRESOURCE_DATA isd{ idx };
+            dev_->CreateBuffer(&ibd, &isd, &impl_->skyIB);
         }
 
         return true;
@@ -353,6 +344,12 @@ namespace rr {
         ctx_->VSSetConstantBuffers(0, 1, &impl_->cbMvp);
 
         ctx_->DrawIndexed(impl_->skyIndexCount, 0, 0);
+        ID3D11Buffer* nullCB = nullptr;
+        ID3D11ShaderResourceView* nullSRV = nullptr;
+        ctx_->VSSetConstantBuffers(0, 1, &nullCB);
+        ctx_->PSSetShaderResources(0, 1, &nullSRV);
+        ctx_->VSSetShader(nullptr, nullptr, 0);
+        ctx_->PSSetShader(nullptr, nullptr, 0);
     }
 
     void WorldPassDX11::drawTerrain(const TerrainDrawDX11& t) {

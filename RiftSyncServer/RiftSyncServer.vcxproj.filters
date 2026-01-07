@@ -89,13 +89,13 @@
     <ClInclude Include="include\RiftSyncServer\RfhExtract.hpp">
       <Filter>include\RiftSyncServer</Filter>
     </ClInclude>
-    <ClInclude Include="include\RiftSyncServer\RiftSyncServer.hpp">
-      <Filter>include\RiftSyncServer</Filter>
-    </ClInclude>
     <ClInclude Include="include\RiftSyncServer\SyncServerConfig.hpp">
       <Filter>include\RiftSyncServer</Filter>
     </ClInclude>
     <ClInclude Include="include\RiftSyncServer\NetEventHandlers.hpp">
+      <Filter>include\RiftSyncServer</Filter>
+    </ClInclude>
+    <ClInclude Include="include\RiftSyncServer\RiftSyncServer.hpp">
       <Filter>include\RiftSyncServer</Filter>
     </ClInclude>
   </ItemGroup>

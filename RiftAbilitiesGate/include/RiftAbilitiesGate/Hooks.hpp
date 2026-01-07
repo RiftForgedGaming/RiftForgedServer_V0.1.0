@@ -74,7 +74,7 @@ namespace RiftAbilities {
     struct Hooks {
         std::function<float(EntityID, const char*)> get_class_base;
         std::function<int(EntityID)>                get_boss_will;
-
+        std::function<std::string(EntityID)> get_weapon_class;
         std::function<bool(EntityID, uint32_t)>               has_status;
         std::function<void(EntityID, uint32_t)>               remove_status;
         std::function<void(EntityID, uint32_t, float, float)> apply_status;
@@ -100,8 +100,8 @@ namespace RiftAbilities {
 
         std::function<void(const ProjectileSpawn&)> spawn_projectile;
 
-            std::function<void(EntityID, const RF::Transform&)> set_entity_transform;
-        // NOW PARSES because AbilityDef is known from AbilityDef.hpp include above
+        std::function<void(EntityID, const RF::Transform&)> set_entity_transform;
+
         std::function<DamageSpec(
             const AbilityDef& A,
             const VariantDef& V,

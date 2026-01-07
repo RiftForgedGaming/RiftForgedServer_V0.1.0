@@ -26,6 +26,9 @@
     <ClInclude Include="include\RiftAbilities\AbilityCatalog.hpp">
       <Filter>include\RiftAbilities</Filter>
     </ClInclude>
+    <ClInclude Include="..\RiftTypes\include\RiftShared\Abilities\StatusTables.hpp">
+      <Filter>include\RiftAbilities</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="src\RiftAbilities\StatusTables.cpp">

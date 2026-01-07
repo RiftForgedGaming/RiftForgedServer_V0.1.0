@@ -1,349 +1,210 @@
-// ============================================================================
-// File: RiftPhysicsBridge-bullet/src/RiftPhysicsBridge-bullet/PhysicsBridge-bullet.cpp
-// Canonical: Left-Handed (LH) + Y-up
-//   - Ground plane: X/Z
-//   - Yaw: radians about +Y
-//   - +yaw rotates +X toward +Z (LH)
-// ============================================================================
-
 #include "include/RiftPhysicsBridge-bullet/PhysicsBridge-bullet.hpp"
 
-#include <algorithm>
-#include <cmath>
-#include <cstdint>
-#include <vector>
+// REQUIRED: Bullet SDK Headers for types used in the bridge
+#include <btBulletDynamicsCommon.h>
+#include <BulletCollision/CollisionShapes/btCapsuleShape.h>
 
-using RF::Physics::MaterialId;
-using RF::Physics::MaterialDesc;
-using RF::Physics::MaterialTable;
+#include <cmath>
+#include <cassert>
 
 namespace RF::PhysicsBullet {
 
-    // ---------------- Backend EID <-> Frontend EID ----------------
-    static inline RiftPhys::EID ToPhysId(EID eid) noexcept {
-        RiftPhys::EID out{};
-        out.v = eid.v;
-        return out;
+    // Helper to resolve EID types
+    static inline RF::EntityID EidFromBits_(uint32_t v) {
+        RF::EntityID e; e.v = v; return e;
     }
 
-    static inline EID FromPhysId(RiftPhys::EID id) noexcept {
-        return EID{ id.v };
-    }
+    Phys::Pose ResolveSpawnPose(const PhysicsSpawnDesc& spawn) noexcept {
+        // Audit Requirement: Strict trigonometric rotation for Center of Mass (CoM)
+        const float s = std::sin(spawn.yaw);
+        const float c = std::cos(spawn.yaw);
 
-    static inline bool PhysValid(RiftPhys::EID id) noexcept {
-        return id.valid();
-    }
+        const float dx = spawn.centerOffsetLocal.x;
+        const float dz = spawn.centerOffsetLocal.z;
 
-    // ---------------- Pose conversions ----------------
-    Pose ToBulletPoseYawOnly(const RF::Transform& t) noexcept {
-        // Assumes RF::Transform is already canonical (LH + Y-up, yaw about +Y).
-        return Pose{ t.px, t.py, t.pz, t.yaw };
-    }
+        // Apply the audited rotation formula
+        float worldOffsetX = (dx * c) - (dz * s);
+        float worldOffsetZ = (dx * s) + (dz * c);
 
-    RF::Transform FromBulletPoseYawOnly(const Pose& p) noexcept {
-        RF::Transform t{};
-        t.px = p.px; t.py = p.py; t.pz = p.pz;
-        t.yaw = p.yaw;
-        return t;
-    }
-
-    // ---------------- Quaternion -> yaw (lossy, Y-up) ----------------
-    //
-    // Extracts yaw about +Y (canonical LH).
-    // For a rotation about Y only, matrix first column is:
-    //   [ cos(yaw) ]
-    //   [   0      ]
-    //   [ sin(yaw) ]   (LH)
-    //
-    // We compute that from quaternion -> basis vectors:
-    // forward(+Z) / right(+X) etc; using the standard quaternion->matrix terms.
-    float QuaternionToYaw_Lossy(const RF::Quaternion& q) noexcept {
-        // Standard quaternion terms.
-        const float xx = q.x * q.x;
-        const float yy = q.y * q.y;
-        const float zz = q.z * q.z;
-
-        const float xy = q.x * q.y;
-        const float xz = q.x * q.z;
-        const float yz = q.y * q.z;
-
-        const float wx = q.w * q.x;
-        const float wy = q.w * q.y;
-        const float wz = q.w * q.z;
-
-        // Column 0 (local +X in world) from quaternion->matrix:
-        // m00 = 1 - 2(yy+zz)
-        // m10 = 2(xy + wz)
-        // m20 = 2(xz - wy)
-        const float m00 = 1.0f - 2.0f * (yy + zz);
-        const float m20 = 2.0f * (xz - wy);
-
-        // Canonical LH yaw about Y uses local +X projected onto XZ:
-        // yaw = atan2(m20, m00)
-        return std::atan2(m20, m00);
-    }
-
-    // ---------------- Rotate around Y (XZ plane) ----------------
-    //
-    // Canonical LH yaw: +yaw rotates +X toward +Z.
-    // Rotation about Y:
-    //   x' =  c*x - s*z
-    //   z' =  s*x + c*z
-    //   y' =  y
-    RF::Vec3 RotateY(const RF::Vec3& v, float yaw) noexcept {
-        const float c = std::cos(yaw);
-        const float s = std::sin(yaw);
-        return RF::Vec3{ c * v.x - s * v.z, v.y, s * v.x + c * v.z };
-    }
-
-    Pose PivotToCenterYawOnly(const PhysicsSpawnDesc& spawn) noexcept {
-        const RF::Vec3 offsW = RotateY(spawn.centerOffsetLocal, spawn.yaw);
-
-        Pose p{};
-        p.px = spawn.position.x + offsW.x;
-        p.py = spawn.position.y + offsW.y;
-        p.pz = spawn.position.z + offsW.z;
+        Phys::Pose p;
+        p.x = spawn.position.x + worldOffsetX;
+        p.y = spawn.position.y + spawn.centerOffsetLocal.y; // Y-up (no rotation required)
+        p.z = spawn.position.z + worldOffsetZ;
         p.yaw = spawn.yaw;
+
         return p;
     }
 
-    static RiftPhys::PhysMaterial MatFromId(MaterialId id) noexcept {
-        const MaterialDesc& d = MaterialTable::Instance().Get(id);
-        RiftPhys::PhysMaterial m{};
-        m.friction = d.mu_dynamic;
-        m.restitution = d.restitution;
-        return m;
+    bool CreateBoxBody(Phys::IRiftPhysics& phys, EID eid, const PhysicsSpawnDesc& spawn,
+        const RF::Vec3& halfExtents, float mass) noexcept {
+        Phys::EID auditedEid = { static_cast<uint32_t>(eid.v) };
+        Phys::Pose centerPose = ResolveSpawnPose(spawn);
+
+        // Call audited core (Assumes Phase::Build is active)
+        phys.create_dynamic(auditedEid, centerPose, mass);
+        return true;
     }
 
-    // ---------------- Creation helpers ----------------
-    bool CreateStaticHeightfield(
-        RiftPhys::IRiftPhysics& phys,
-        EID eid,
-        const RiftPhys::HeightfieldInfo& hf,
-        const RF::Vec3& originOrTileSpace,
-        RiftPhys::PhysMaterial mat
-    ) noexcept {
-        if (!eid.valid()) return false;
+    void DestroyEntity(Phys::IRiftPhysics& phys, EID eid) noexcept {
+        phys.destroy({ static_cast<uint32_t>(eid.v) });
+    }
 
-        // Hard reject if someone tries to pass non-Y-up heightfields through this bridge.
-        // Canon: upAxis MUST be 1 (Y).
-        if (hf.upAxis != 1) return false;
+    void FetchNormalizedContacts(Phys::IRiftPhysics& phys, std::vector<Phys::ContactEvent>& out) noexcept {
+        phys.consume_contacts(out);
+    }
 
-        RiftPhys::HeightfieldInfo local = hf;
+    void SetLinearVelocity(Phys::IRiftPhysics& phys, EID eid, const RF::Vec3& v) noexcept {
+        phys.set_linear_velocity({ static_cast<uint32_t>(eid.v) }, { v.x, v.y, v.z });
+    }
+    void GetLinearVelocity(Phys::IRiftPhysics& phys, EID eid, RF::Vec3& outV) noexcept {
+        // 1. Call the interface which returns the 'Velocity' struct
+        // We must use the specific EID type the interface expects
+        RF::Physics::Velocity coreVel = phys.get_linear_velocity({ static_cast<uint32_t>(eid.v) });
 
-        // Optional override if caller supplied a non-default material.
-        if (mat.friction != 0.0f || mat.restitution != 0.0f) {
-            local.mat = mat;
+        // 2. Deterministically map the fields to the output Vec3
+        // This resolves the C2440 conversion error
+        outV.x = coreVel.vx;
+        outV.y = coreVel.vy;
+        outV.z = coreVel.vz;
+    }
+    inline Pose ToAuditedPose(const RF::Vec3& pos, float yaw) noexcept {
+        Pose p{};
+        p.x = pos.x; p.y = pos.y; p.z = pos.z; p.yaw = yaw;
+        return p;
+    }
+
+    inline RF::Transform FromAuditedPose(const Pose& p) noexcept {
+        const float half = p.yaw * 0.5f;
+        const RF::Quaternion q{ 0.0f, std::sin(half), 0.0f, std::cos(half) };
+        const RF::Vec3 t{ p.x, p.y, p.z };
+        return RF::Transform{ t, q };
+    }
+
+    bool CreateStaticHeightfield(Phys::IRiftPhysics& phys, EID eid,
+        const Phys::HeightfieldInfo& hf, const RF::Vec3& centerP, Phys::MaterialId material) noexcept {
+        phys.create_heightfield(eid, hf, centerP, material);
+        return true;
+    }
+
+    void Step(Phys::IRiftPhysics& phys, float dt) noexcept {
+        phys.begin_build();
+        phys.end_build();
+        phys.step_fixed();
+        phys.begin_query();
+        phys.end_query();
+    }
+
+    void ShiftOrigin(Phys::IRiftPhysics& phys, float dx, float dy, float dz) noexcept {
+        phys.rebase_world({ dx, dy, dz });
+    }
+
+    // [FIX] Added mask parameter
+    bool RaycastClosest(Phys::IRiftPhysics& phys, const RF::Vec3& origin, const RF::Vec3& dirUnit,
+        float maxDist, RaycastHit& out, EID ignore, uint32_t mask) noexcept {
+
+        Phys::RaycastHit coreHit;
+        // Interface handles "ignore" via internal filtering logic if implemented
+        // [FIX] Pass mask to phys.raycast
+        if (phys.raycast(origin.x, origin.y, origin.z, dirUnit.x, dirUnit.y, dirUnit.z, maxDist, coreHit, ignore, mask)) {
+            out.hit = true;
+            out.eid = EidFromBits_(coreHit.hit.v);
+            out.fraction = coreHit.t;
+            out.point = { coreHit.hx, coreHit.hy, coreHit.hz };
+            out.normal = { coreHit.nx, coreHit.ny, coreHit.nz };
+            return true;
         }
-
-        RiftPhys::Pose p{};
-        p.px = originOrTileSpace.x;
-        p.py = originOrTileSpace.y;
-        p.pz = originOrTileSpace.z;
-        p.yaw = 0.0f;
-
-        const RiftPhys::EID created = phys.create_heightfield(ToPhysId(eid), local, p);
-        return PhysValid(created);
+        return false;
     }
 
     bool CreateCapsuleBody(
-        RiftPhys::IRiftPhysics& phys,
+        Phys::IRiftPhysics& phys,
         EID eid,
         const PhysicsSpawnDesc& spawn,
         float radius,
         float height,
         float mass,
-        MaterialId matId,
-        bool dynamic,
-        bool kinematic,
-        bool ccd
+        Phys::MaterialId material
     ) noexcept {
-        if (!eid.valid()) return false;
-
-        RiftPhys::RigidBodyDesc rb{};
-        rb.dynamic = dynamic;
-        rb.mass = mass;
-        rb.kinematic = kinematic;
-        rb.ccd = ccd;
-
-        rb.shape.kind = RiftPhys::ShapeKind::Capsule;
-        rb.shape.x = radius;
-        rb.shape.y = height; // cylinder height (excludes hemispheres), Y-aligned
-        rb.shape.mat = MatFromId(matId);
-
-        const Pose center = PivotToCenterYawOnly(spawn);
-        const RiftPhys::EID created = phys.create_body(ToPhysId(eid), rb, center);
-        return PhysValid(created);
+        Phys::Pose pose = ResolveSpawnPose(spawn);
+        // Note: create_dynamic should be updated in the backend to handle shape descriptors
+        phys.create_dynamic({ static_cast<uint32_t>(eid.v) }, pose, mass);
+        return true;
     }
 
-    bool CreateBoxBody(
-        RiftPhys::IRiftPhysics& phys,
-        EID eid,
-        const PhysicsSpawnDesc& spawn,
-        const RF::Vec3& halfExtents,
-        float mass,
-        MaterialId matId,
-        bool dynamic,
-        bool kinematic,
-        bool ccd
-    ) noexcept {
-        if (!eid.valid()) return false;
-
-        RiftPhys::RigidBodyDesc rb{};
-        rb.dynamic = dynamic;
-        rb.mass = mass;
-        rb.kinematic = kinematic;
-        rb.ccd = ccd;
-
-        rb.shape.kind = RiftPhys::ShapeKind::Box;
-        rb.shape.x = halfExtents.x;
-        rb.shape.y = halfExtents.y;
-        rb.shape.z = halfExtents.z;
-        rb.shape.mat = MatFromId(matId);
-
-        const Pose center = PivotToCenterYawOnly(spawn);
-        const RiftPhys::EID created = phys.create_body(ToPhysId(eid), rb, center);
-        return PhysValid(created);
+    bool GetPose(Phys::IRiftPhysics& phys, EID eid, Phys::Pose& out) noexcept {
+        std::vector<Phys::SyncState> states = phys.sync_to_state();
+        for (const auto& s : states) {
+            if (s.eid.v == eid.v) {
+                out = s.pose;
+                return true;
+            }
+        }
+        return false;
     }
 
-    bool CreateSphereBody(
-        RiftPhys::IRiftPhysics& phys,
-        EID eid,
-        const PhysicsSpawnDesc& spawn,
-        float radius,
-        float mass,
-        MaterialId matId,
-        bool dynamic,
-        bool kinematic,
-        bool ccd
-    ) noexcept {
-        if (!eid.valid()) return false;
-
-        RiftPhys::RigidBodyDesc rb{};
-        rb.dynamic = dynamic;
-        rb.mass = mass;
-        rb.kinematic = kinematic;
-        rb.ccd = ccd;
-
-        rb.shape.kind = RiftPhys::ShapeKind::Sphere;
-        rb.shape.x = radius;
-        rb.shape.mat = MatFromId(matId);
-
-        const Pose center = PivotToCenterYawOnly(spawn);
-        const RiftPhys::EID created = phys.create_body(ToPhysId(eid), rb, center);
-        return PhysValid(created);
-    }
-
-    void DestroyEntity(RiftPhys::IRiftPhysics& phys, EID eid) noexcept {
-        if (eid.valid()) phys.destroy(ToPhysId(eid));
-    }
-
-    // ---------------- Simulation control ----------------
-    void Step(RiftPhys::IRiftPhysics& phys, float dt) noexcept {
-        phys.step(dt);
-    }
-
-    void ShiftOrigin(RiftPhys::IRiftPhysics& phys, float dx, float dy, float dz) noexcept {
-        phys.shift_origin(dx, dy, dz);
-    }
-
-    // ---------------- State access ----------------
-    bool GetPose(RiftPhys::IRiftPhysics& phys, EID eid, Pose& out) noexcept {
-        if (!eid.valid()) { out = Pose{}; return false; }
-        return phys.get_pose(ToPhysId(eid), out);
-    }
-
-    void SetPoseKinematic(RiftPhys::IRiftPhysics& phys, EID eid, const Pose& p) noexcept {
-        if (eid.valid()) phys.set_pose_kinematic(ToPhysId(eid), p);
-    }
-
-    void SetVelocity(RiftPhys::IRiftPhysics& phys, EID eid, const RF::Vec3& v) noexcept {
-        if (eid.valid()) phys.set_velocity(ToPhysId(eid), v.x, v.y, v.z);
-    }
-
-    // ---------------- Queries ----------------
-    bool RaycastClosest(
-        RiftPhys::IRiftPhysics& phys,
-        const RF::Vec3& origin,
+    // [FIX] Added mask parameter
+    bool CapsuleSweep(
+        Phys::IRiftPhysics& phys,
+        const RF::Vec3& originP,
         const RF::Vec3& dirUnit,
         float maxDist,
-        RaycastHit& out,
-        EID ignoreEid
-    ) noexcept {
-        out = RaycastHit{};
-
-        const float d2 = dirUnit.x * dirUnit.x + dirUnit.y * dirUnit.y + dirUnit.z * dirUnit.z;
-        if (d2 <= 1e-12f) return false;
-
-        RiftPhys::RayHit h{};
-        const float o3[3] = { origin.x, origin.y, origin.z };
-        const float d3[3] = { dirUnit.x, dirUnit.y, dirUnit.z };
-
-        if (!phys.raycast(o3, d3, maxDist, ToPhysId(ignoreEid), h)) return false;
-
-        out.hit = true;
-        out.eid = FromPhysId(h.eid);
-        out.fraction = h.t;
-        out.point = RF::Vec3{ h.px, h.py, h.pz };
-        out.normal = RF::Vec3{ h.nx, h.ny, h.nz };
-        return true;
-    }
-
-    bool CapsuleSweepClosest(
-        RiftPhys::IRiftPhysics& phys,
-        const RF::Vec3& from,
-        const RF::Vec3& to,
         float radius,
-        float height,
-        CapsuleSweepHit& out,
-        EID ignoreEid
+        float halfHeight,
+        RaycastHit& out,
+        EID ignore,
+        uint32_t mask
     ) noexcept {
-        out = CapsuleSweepHit{};
+        // 1. Calculate Target Point
+        const RF::Vec3 targetP = originP + (dirUnit * maxDist);
 
-        RiftPhys::SweepHit h{};
-        // Sweep is translational only here; yaw=0 by design for "movement capsule".
-        RiftPhys::Pose p0{ from.x, from.y, from.z, 0.0f };
-        RiftPhys::Pose p1{ to.x,   to.y,   to.z,   0.0f };
+        // 2. Map bridge hit to core hit structure
+        // Logic: We must bridge the two 'RaycastHit' types because they live in 
+        // different namespaces/projects to keep the Bridge decoupled from the Core.
+        Phys::RaycastHit coreHit{};
 
-        if (!phys.sweep_capsule(radius, height, p0, p1, ToPhysId(ignoreEid), h)) return false;
-
-        out.hit = true;
-        out.eid = FromPhysId(h.eid);
-        out.fraction = h.t;
-        out.startedOverlapping = h.startedOverlapping;
-        out.point = RF::Vec3{ h.px, h.py, h.pz };
-        out.normal = RF::Vec3{ h.nx, h.ny, h.nz };
-        return true;
-    }
-
-    void FetchContacts(RiftPhys::IRiftPhysics& phys, std::vector<std::pair<EID, EID>>& out) {
-        out.clear();
-
-        std::vector<RiftPhys::ContactPair> tmp;
-        phys.fetch_contacts(tmp);
-
-        out.reserve(tmp.size());
-        for (const auto& c : tmp) {
-            const EID a = FromPhysId(c.a);
-            const EID b = FromPhysId(c.b);
-            if (!a.valid() || !b.valid()) continue;
-
-            EID aa = a;
-            EID bb = b;
-            if (aa.v > bb.v) std::swap(aa, bb);
-            out.emplace_back(aa, bb);
+        // [FIX] Pass mask to phys.capsule_cast
+        if (phys.capsule_cast(originP, targetP, radius, halfHeight, ignore, coreHit, mask)) {
+            out.hit = true;
+            out.eid = EidFromBits_(coreHit.hit.v);
+            out.fraction = coreHit.t;
+            out.point = { coreHit.hx, coreHit.hy, coreHit.hz };
+            out.normal = { coreHit.nx, coreHit.ny, coreHit.nz };
+            return true;
         }
 
-        std::sort(out.begin(), out.end(),
-            [](const auto& lhs, const auto& rhs) {
-                if (lhs.first.v != rhs.first.v) return lhs.first.v < rhs.first.v;
-                return lhs.second.v < rhs.second.v;
-            });
-
-        out.erase(std::unique(out.begin(), out.end(),
-            [](const auto& lhs, const auto& rhs) {
-                return lhs.first == rhs.first && lhs.second == rhs.second;
-            }), out.end());
+        return false;
     }
+    void SetPoseKinematic(Phys::IRiftPhysics& phys, EID eid, const Pose& pose) noexcept {
+        // 1. Retrieve the internal Bullet body pointer via the API
+        void* raw_ptr = phys.get_raw_body(eid.v);
+        if (!raw_ptr) return;
+
+        btRigidBody* body = static_cast<btRigidBody*>(raw_ptr);
+
+        // 2. Build the Bullet transform from our Pose
+        btTransform xform;
+        xform.setOrigin(btVector3(pose.x, pose.y, pose.z));
+
+        btQuaternion q;
+        q.setRotation(btVector3(0, 1, 0), pose.yaw);
+        xform.setRotation(q);
+
+        // 3. Update both the Simulation transform and the MotionState
+        // Kinematic bodies require MotionState updates to properly update 
+        // the broadphase and trigger collisions at the NEW location.
+        body->setWorldTransform(xform);
+        if (body->getMotionState()) {
+            body->getMotionState()->setWorldTransform(xform);
+        }
+
+        // 4. Force-clear velocities to prevent the solver from applying 
+        // "pseudo-velocity" based on the teleport distance.
+        body->setLinearVelocity(btVector3(0, 0, 0));
+        body->setAngularVelocity(btVector3(0, 0, 0));
+
+        // 5. Activate the body (Kinematic bodies can go to sleep)
+        body->activate(true);
+    }
+
 
 } // namespace RF::PhysicsBullet

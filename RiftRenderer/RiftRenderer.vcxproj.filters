@@ -90,6 +90,9 @@
     <ClInclude Include="include\RiftRenderer\rr_dx11.hpp">
       <Filter>include\RiftRenderer</Filter>
     </ClInclude>
+    <ClInclude Include="include\RiftRenderer\rr_vfx.hpp">
+      <Filter>include\RiftRenderer</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="pch.cpp">
@@ -137,10 +140,10 @@
     <ClCompile Include="src\dx11\rr_dx11.cpp">
       <Filter>src\dx11</Filter>
     </ClCompile>
-    <ClCompile Include="src\dx11\rr_dx11_skybox.cpp">
+    <ClCompile Include="src\dx11\rr_dx11_core.cpp">
       <Filter>src\dx11</Filter>
     </ClCompile>
-    <ClCompile Include="src\dx11\rr_dx11_terrain.cpp">
+    <ClCompile Include="src\dx11\rr_dx11_loader.cpp">
       <Filter>src\dx11</Filter>
     </ClCompile>
     <ClCompile Include="src\dx11\rr_dx11_world.cpp">
@@ -151,6 +154,9 @@
     </ClCompile>
     <ClCompile Include="src\dx11\rr_api_dx11.cpp">
       <Filter>src\dx11</Filter>
+    </ClCompile>
+    <ClCompile Include="src\rr_vfx.cpp">
+      <Filter>src</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

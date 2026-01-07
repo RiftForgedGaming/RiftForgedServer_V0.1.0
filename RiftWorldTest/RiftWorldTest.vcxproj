@@ -116,7 +116,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\RiftState;c:\users\brinn\riftforged\RiftShard-bullet;c:\users\brinn\riftforged\riftphys-bullet;c:\users\brinn\riftforged\RiftPhysicsBridge-bullet;c:\users\brinn\riftforged\RiftTypes;c:\users\brinn\riftforged\RiftTerrain-bullet;c:\users\brinn\riftforged\riftworld;c:\users\brinn\riftforged\RiftECS;c:\users\brinn\riftforged\riftphys-bullet\src\third_party\bullet\include\bullet;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\RiftState;c:\users\brinn\riftforged\RiftShard-bullet;c:\users\brinn\riftforged\riftphys-bullet;c:\users\brinn\riftforged\RiftPhysicsBridge-bullet;c:\users\brinn\riftforged\RiftTypes;c:\users\brinn\riftforged\RiftTerrain-bullet;c:\users\brinn\riftforged\riftworld;c:\users\brinn\riftforged\RiftECS;c:\users\brinn\riftforged\riftphys-bullet\src\third_party\bullet\include\bullet;c:\users\brinn\riftforged\rmath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>

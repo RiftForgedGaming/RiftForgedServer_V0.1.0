@@ -94,11 +94,11 @@
     <Filter Include="src\transport\txengine">
       <UniqueIdentifier>{b34fec74-daa7-4397-a907-561bcae3d6aa}</UniqueIdentifier>
     </Filter>
-    <Filter Include="src\api">
-      <UniqueIdentifier>{48bacf1f-e524-4e42-9963-9af79b70c0dc}</UniqueIdentifier>
-    </Filter>
     <Filter Include="src\abi">
       <UniqueIdentifier>{2fca99a1-84c0-4ca0-b733-39f9dbff33a1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\api">
+      <UniqueIdentifier>{48bacf1f-e524-4e42-9963-9af79b70c0dc}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>

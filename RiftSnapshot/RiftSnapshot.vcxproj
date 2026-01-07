@@ -135,7 +135,7 @@
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftState;c:\Program Files\Git\vcpkg\installed\x64-windows\include\sodium;C:\users\brinn\riftforged\RiftSnapshot;c:\users\brinn\riftforged\RiftECS;c:\users\brinn\riftforged\rifttypes;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\RiftState;c:\Program Files\Git\vcpkg\installed\x64-windows\include\sodium;C:\users\brinn\riftforged\RiftSnapshot;c:\users\brinn\riftforged\RiftECS;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\RMath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>

@@ -158,7 +158,7 @@ namespace RF {
         if (!rig_ || !clip_) return;
 
         // Early-out if ratio unchanged (prevents redundant sampling when driving GPU-only skinning)
-        if (ratio == lastRatio_) return;
+        //if (ratio == lastRatio_) return;
         lastRatio_ = ratio;
 
         // 1) sample clip → local SoA
@@ -200,18 +200,14 @@ bool RigPackage::load(const std::string& root,
         return rig.loadSkeleton(skelPath.string());
     };
 
-    // 1) primary: root/skeletonRel
-    std::filesystem::path skel0 = ResolveUnder(rootPath, skeletonRel);
+    std::filesystem::path skel =
+        ResolveUnder(rootPath, skeletonRel);
 
-    // 2) fallback: parent(root)/skeletonRel (covers root == ".../clips")
-    std::filesystem::path skel1 = ResolveUnder(rootPath.parent_path(), skeletonRel);
-
-    if (!tryLoadSkeleton(skel0)) {
-        if (!tryLoadSkeleton(skel1)) {
-            std::fprintf(stderr, "[ozz] FAILED skeleton load. root='%s' skeletonRel='%s'\n",
-                rootPath.string().c_str(), skeletonRel.c_str());
-            return false;
-        }
+    if (!tryLoadSkeleton(skel)) {
+        std::fprintf(stderr,
+            "[ozz] FAILED skeleton load. root='%s' skeletonRel='%s'\n",
+            rootPath.string().c_str(), skeletonRel.c_str());
+        return false;
     }
 
     int loaded = 0, missing = 0, bad = 0;

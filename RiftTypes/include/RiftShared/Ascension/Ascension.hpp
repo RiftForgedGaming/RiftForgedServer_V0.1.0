@@ -3,5 +3,6 @@
 #include <cstdint>
 
 namespace RF {
-    static constexpr std::uint16_t kAscensionNodeCount = 96;
+    static constexpr std::uint16_t kMaxNodesPerTree = 96;
+    static constexpr std::uint16_t kAscensionNodeCount = 768;
 }

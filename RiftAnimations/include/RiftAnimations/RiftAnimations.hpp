@@ -106,7 +106,8 @@ namespace RF {
         // `skeletonRel` is relative to `root` unless absolute; default matches your Godot export.
         bool load(const std::string& root,
             const std::vector<std::pair<std::string, std::string>>& nameToFile,
-            const std::string& skeletonRel = "Animations/AnimationLibrary_Godot_Standard/skeleton.ozz");
+            const std::string& skeletonRel = "skeleton.ozz");
+
     };
 
 } // namespace RF

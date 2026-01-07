@@ -132,7 +132,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\RiftAbilities;C:\users\brinn\riftforged\RiftTypes;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\RiftAbilities;C:\users\brinn\riftforged\RiftTypes;c:\users\brinn\riftforged\rmath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
@@ -144,6 +144,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="..\RiftTypes\include\RiftShared\Abilities\StatusTables.hpp" />
     <ClInclude Include="include\RiftAbilities\AbilityCatalog.hpp" />
     <ClInclude Include="include\RiftAbilities\AbilityLoader.hpp" />
   </ItemGroup>

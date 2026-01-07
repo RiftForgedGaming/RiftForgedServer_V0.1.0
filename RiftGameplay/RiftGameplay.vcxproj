@@ -129,7 +129,7 @@
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
-      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifttypes;C:\users\brinn\riftforged\riftabilities;C:\users\brinn\riftforged\riftstate;C:\users\brinn\riftforged\riftphys;C:\users\brinn\riftforged\riftshard;C:\users\brinn\riftforged\riftcalcs;C:\users\brinn\riftforged\riftterrain;C:\users\brinn\riftforged\riftabilitiesgate;C:\users\brinn\riftforged\riftascensiongate;c:\users\brinn\riftforged\RiftECS;c:\users\brinn\riftforged\RiftGameplay;c:\users\brinn\riftforged\riftbag;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>C:\users\brinn\riftforged\rifttypes;C:\users\brinn\riftforged\riftabilities;C:\users\brinn\riftforged\riftstate;C:\users\brinn\riftforged\riftphys;C:\users\brinn\riftforged\riftshard;C:\users\brinn\riftforged\riftcalcs;C:\users\brinn\riftforged\riftterrain;C:\users\brinn\riftforged\riftabilitiesgate;C:\users\brinn\riftforged\riftascensiongate;c:\users\brinn\riftforged\RiftECS;c:\users\brinn\riftforged\RiftGameplay;c:\users\brinn\riftforged\riftbag;c:\users\brinn\riftforged\RMath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>

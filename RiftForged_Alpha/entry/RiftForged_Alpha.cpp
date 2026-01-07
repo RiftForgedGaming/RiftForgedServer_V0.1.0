@@ -524,30 +524,23 @@ static void SendMovementRawWithFlags(RiftForgedAlpha::NetClient& net, ClientRunt
 {
     if (!st.moveLimiter.consume()) return;
 
-    std::vector<uint8_t> body; body.reserve(41);
+    C2S::C2S_MovementInputMsg msg{};
+    msg.client_timestamp_ms = (std::uint64_t)SDL_GetTicks64();
+    msg.input_sequence = ++st.input_seq;
 
-    auto put_u8 = [&](uint8_t v) { body.push_back(v); };
-    auto put_u32 = [&](uint32_t v) { for (int i = 0; i < 4; i++) put_u8(uint8_t((v >> (8 * i)) & 0xFF)); };
-    auto put_u64 = [&](uint64_t v) { for (int i = 0; i < 8; i++) put_u8(uint8_t((v >> (8 * i)) & 0xFF)); };
-    auto put_f32 = [&](float f) { uint32_t u; std::memcpy(&u, &f, 4); put_u32(u); };
+    // Use the struct fields from c2s_messages.hpp
+    msg.local_direction_intent.x = strafe;
+    msg.local_direction_intent.y = 0.0f;
+    msg.local_direction_intent.z = forward;
 
-    const uint64_t nowMs = (uint64_t)SDL_GetTicks64();
-    put_u64(nowMs);
-    put_u32(++st.input_seq);
+    msg.aim_direction.x = aimX;
+    msg.aim_direction.y = 0.0f;
+    msg.aim_direction.z = aimZ;
 
-    // World-space move vector (Y-up): (strafe, 0, forward)
-    put_f32(strafe); put_f32(0.0f); put_f32(forward);
+    msg.is_sprinting = sprint ? 1 : 0;
 
-    // Aim direction (Y-up): (aimX, 0, aimZ)
-    put_f32(aimX); put_f32(0.0f); put_f32(aimZ);
-
-    // reserved u32 so base size is 40 bytes
-    put_u32(0u);
-
-    static constexpr uint8_t MF_SPRINT = 0x01;
-    if (sprint) put_u8(MF_SPRINT);
-
-    net.SendRawFrame(RWire::Kind::C2S_MovementInput, body.data(), (uint32_t)body.size(), false);
+    // Now call the standard Send() which prepends the RWire header
+    net.Send(msg, false);
 }
 
 static void SendBasicAttack(RiftForgedAlpha::NetClient& net, ClientRuntime& st) {
@@ -1031,7 +1024,8 @@ float4 main(PSIn i) : SV_Target { return i.col; }
 
         float bf[4] = { 0,0,0,0 };
         g_ctx->OMSetBlendState(g_bsAlpha.Get(), bf, 0xffffffff);
-
+        g_ctx->RSSetState(nullptr);
+        g_ctx->OMSetDepthStencilState(nullptr, 0);
         g_ctx->DrawIndexed(6, 0, 0);
     }
 } // namespace ui2d
@@ -1055,7 +1049,7 @@ struct TerrainCfg {
     float mps = 1.0f;
     std::string pattern = "hm_{x}_{y}.raw";
     float heightRange = 1.0f;
-    float heightOffset = -16.50f;
+    float heightOffset = -12.5;
     int   stride = 16;
 };
 
@@ -1306,8 +1300,8 @@ float4 main(PSIn i) : SV_Target {
                 uint32_t v1 = v0 + 1;
                 uint32_t v2 = (uint32_t)((z + 1) * VX + x);
                 uint32_t v3 = v2 + 1;
-                idx.push_back(v0); idx.push_back(v2); idx.push_back(v1);
-                idx.push_back(v1); idx.push_back(v2); idx.push_back(v3);
+                idx.push_back(v0); idx.push_back(v1); idx.push_back(v2);
+                idx.push_back(v1); idx.push_back(v3); idx.push_back(v2);
             }
         }
         g_terrainIndexCount = (UINT)idx.size();
@@ -1374,7 +1368,7 @@ float4 main(PSIn i) : SV_Target {
         rs.FillMode = D3D11_FILL_SOLID;
         rs.CullMode = D3D11_CULL_BACK;
         rs.DepthClipEnable = TRUE;
-        rs.FrontCounterClockwise = FALSE; // CW front (matches our grid indices)
+        rs.FrontCounterClockwise = TRUE; // CW front (matches our grid indices)
         dev->CreateRasterizerState(&rs, g_rsCullBack.ReleaseAndGetAddressOf());
         rs.CullMode = D3D11_CULL_NONE;
         dev->CreateRasterizerState(&rs, g_rsCullNone.ReleaseAndGetAddressOf());
@@ -1448,6 +1442,12 @@ float4 main(PSIn i) : SV_Target {
         ctx->VSSetConstantBuffers(0, 1, g_cbVS.GetAddressOf());
 
         ctx->DrawIndexed(g_terrainIndexCount, 0, 0);
+        ctx->VSSetShader(nullptr, nullptr, 0);
+        ctx->PSSetShader(nullptr, nullptr, 0);
+        ID3D11Buffer* nullCB = nullptr;
+        ctx->VSSetConstantBuffers(0, 1, &nullCB);
+        ctx->OMSetDepthStencilState(nullptr, 0);
+        ctx->RSSetState(nullptr);
     }
 
 } // namespace simpledx
@@ -1470,32 +1470,18 @@ static inline std::array<float, 16> MakeWorldCM_YUpLH(
     float yawOffsetRadians = 0.0f)
 {
     const float y = yawRadians + yawOffsetRadians;
-
-    // Forward is +Z when yaw=0 (canonical contract).
-    const float fx = std::sinf(y);
-    const float fz = std::cosf(y);
-
-    // Orthonormal basis (right, up, forward)
-    const float rx = fz;
-    const float rz = -fx;
-
-    const float ux = 0.0f, uy = 1.0f, uz = 0.0f;
-
     const float s = uniformScale;
+    const float cosY = std::cosf(y);
+    const float sinY = std::sinf(y);
 
-    std::array<float, 16> M = {
-        // col0: right
-        rx * s, 0.0f,  rz * s, 0.0f,
-        // col1: up
-        ux * s, uy * s, uz * s, 0.0f,
-        // col2: forward
-        fx * s, 0.0f,  fz * s, 0.0f,
-        // col3: translation
-        px,     py,     pz,     1.0f
+    // Return the Column-Major matrix: [Right, Up, Forward, Translation]
+    return {
+        cosY * s,  0,        -sinY * s, 0,  // Col 0
+        0,         s,         0,        0,  // Col 1
+        sinY * s,  0,         cosY * s, 0,  // Col 2
+        px,        py,        pz,       1   // Col 3
     };
-    return M;
 }
-
 // Try to obtain device/context from rr::RendererDX11 without assuming exact API names.
 // If your rr exposes different getters, add them here (no other behavior changes needed).
 // rr_dx11.hpp exposes getDxHandles(DxHandles&). Use that. No guessing API names.
@@ -1563,7 +1549,9 @@ static bool InitSkinnedRenderer(
     }
 
     // ---- Rig / clips ----
-    const std::string rigRoot = (exe / "data" / "Animations" / "AnimationLibrary_Godot_Standard" / "clips").string();
+    const std::string rigRoot =
+        (exe / "data" / "Animations"
+            / "AnimationLibrary_Godot_Standard" /*/ "clips"*/).string();
 
     const std::vector<std::pair<std::string, std::string>> clips = {
         { "Idle_Loop", "Idle_Loop.ozz" },
@@ -1696,15 +1684,13 @@ struct RenderHost {
     }
 };
 
-// =======================================================
 // MAIN
-// =======================================================
 int main(int argc, char** argv) {
     // CLI
     const char* host = "127.0.0.1";
     uint16_t port = 10102;
     std::string sessionGuidStr;
-
+    bool drawTerrain = true;
     bool useRelativeMouse = true;
     bool vsync = false;
     SkinnedRenderState gSkin{};
@@ -1851,8 +1837,8 @@ int main(int argc, char** argv) {
     // Camera controls (orbit-ish).
     float camYaw = 0.0f;
     float camPitch = -0.35f;
-    float camRadius = 55.0f;
-    float camHeight = 18.0f;
+    float camRadius = 15.0f;
+    float camHeight = 7.0f;
 
     auto lastFrame = std::chrono::steady_clock::now();
 
@@ -1880,8 +1866,19 @@ int main(int argc, char** argv) {
                 break;
 
             case SDL_MOUSEMOTION:
+                // Accumulate Yaw (Horizontal)
                 aimYaw += (float)e.motion.xrel * 0.005f;
+                // Keep yaw in [0, 2PI] range for determinism
+                if (aimYaw > 6.28318f) aimYaw -= 6.28318f;
+                if (aimYaw < 0.0f) aimYaw += 6.28318f;
+
                 camYaw = aimYaw;
+
+                // Accumulate Pitch (Vertical)
+                camPitch += (float)e.motion.yrel * 0.005f;
+                // Clamp pitch to avoid flipping the camera at the poles
+                if (camPitch > 1.5f) camPitch = 1.5f;   // ~85 degrees
+                if (camPitch < -1.5f) camPitch = -1.5f;
                 break;
 
             case SDL_MOUSEBUTTONDOWN:
@@ -1894,6 +1891,7 @@ int main(int argc, char** argv) {
                 if (e.key.keysym.sym == SDLK_EQUALS || e.key.keysym.sym == SDLK_PLUS) camRadius = std::max(10.0f, camRadius - 3.0f);
                 if (e.key.keysym.sym == SDLK_MINUS) camRadius = std::min(400.0f, camRadius + 3.0f);
                 if (e.key.keysym.sym == SDLK_SPACE) SendRiftStepIntent(net, rt);
+                if (e.key.keysym.sym == SDLK_t) drawTerrain = !drawTerrain;  // TOGGLE TERRAIN
                 break;
             default:
                 break;
@@ -1936,6 +1934,10 @@ int main(int argc, char** argv) {
         const uint32_t myId = (uint32_t)rt.my_id.load(std::memory_order_acquire);
         if (myId != 0) {
             auto it = rt.ents.find(myId);
+            if (it == rt.ents.end() && !rt.ents.empty()) {
+                it = rt.ents.begin();
+                spdlog::warn("my_id {} not found, defaulting to ent {}", myId, it->first);
+            }
             if (it != rt.ents.end()) {
                 target = RMath::RVec3{ it->second.px, it->second.py, it->second.pz };
             }
@@ -1946,16 +1948,14 @@ int main(int argc, char** argv) {
 
         float camX = target.x - fwdx * camRadius;
         float camZ = target.z - fwdz * camRadius;
+        // Vertical offset: use target.y (the server's py)
         float camY = target.y + camHeight + std::sinf(camPitch) * camRadius * 0.35f;
 
         float view[16], proj[16];
-        LookAtLH_CM(view,
-            camX, camY, camZ,
-            target.x, target.y, target.z,
-            0.0f, 1.0f, 0.0f);
+        LookAtLH_CM(view, camX, camY, camZ, target.x, target.y, target.z, 0.0f, 1.0f, 0.0f);
 
         const float aspect = float(std::max(1, rh.w)) / float(std::max(1, rh.h));
-        PerspectiveFovLH_CM(proj, 60.0f * 0.017453292519943295769f, aspect, 0.05f, 4000.0f);
+        PerspectiveFovLH_CM(proj, 60.0f * 0.017453292519943295769f, aspect, 0.1f, 100.0f);
 
         // Sky wants view without translation
         float viewNoTrans[16];
@@ -1966,40 +1966,93 @@ int main(int argc, char** argv) {
         const float clear[4] = { 0.05f, 0.06f, 0.08f, 1.0f };
         rh.beginFrame(clear);
 
+        // In render section
         if (rh.extrasOK) {
             simpledx::DrawSky(rh.ctx, viewNoTrans, proj);
-            simpledx::DrawTerrain(rh.ctx, view, proj);
+
+            if (drawTerrain) {
+                simpledx::DrawTerrain(rh.ctx, view, proj);
+            }
 
             ui2d::SetContext(rh.ctx, rh.w, rh.h);
         }
-
-        // Skinned draw (if rr is active).
         if (gSkin.ready) {
+            // VP matrix
             std::array<float, 16> vp_cm{};
             MatMulCM(vp_cm.data(), proj, view);
-
             gSkin.rr.setViewProjCM(vp_cm);
 
-            // Advance animation once per frame
+            // Advance animation
             gSkin.rr.tickAnimation(dtSec);
 
+            // ---- Force pipeline state ----
+            float blendFactor[4] = { 0,0,0,0 };
+            rh.ctx->OMSetBlendState(nullptr, blendFactor, 0xffffffff);
+            rh.ctx->OMSetDepthStencilState(nullptr, 0);
+            rh.ctx->RSSetState(nullptr);
+
+            // Re-assert viewport
+            D3D11_VIEWPORT vp{};
+            vp.Width = float(rh.w);
+            vp.Height = float(rh.h);
+            vp.MinDepth = 0.0f;
+            vp.MaxDepth = 1.0f;
+            vp.TopLeftX = 0;
+            vp.TopLeftY = 0;
+            rh.ctx->RSSetViewports(1, &vp);
+            ID3D11RenderTargetView* rtv = nullptr;
+            ID3D11DepthStencilView* dsv = nullptr;
+
+            rr::DxHandles dxh{};
+            if (gSkin.rr.getDxHandles(dxh)) {
+                rtv = dxh.rtv;
+                dsv = dxh.dsv;
+            }
+
+            rh.ctx->OMSetRenderTargets(1, &rtv, dsv);
+            gSkin.rr.PrepareForSkinnedDraw();
+
+            // ---- Create world matrix using std::array ----
+            constexpr float kModelScale = 10.0f;       // large enough
+            constexpr float kYawOffset = 0.0f;
             const uint32_t myId2 = (uint32_t)rt.my_id.load(std::memory_order_acquire);
             auto itMe = rt.ents.find(myId2);
+            const MiniT& me = itMe->second;
+
+            // Returns std::array<float,16>
+            constexpr float kModelYOffset = 0.0f;
+            const float relX = me.px - camX;
+            const float relY = me.py - camY;
+            const float relZ = me.pz - camZ;
+            float px = 0, py = 0, pz = 0, pyaw = 0;
+
             if (itMe != rt.ents.end()) {
-                const MiniT& me = itMe->second;
-
-                constexpr float kModelScale = 1.0f;
-                constexpr float kYawOffset = 0.0f; // set to 3.14159265f if facing backward
-
-                const auto worldCM = MakeWorldCM_YUpLH(
-                    me.px, me.py, me.pz,
-                    me.yaw,
-                    kModelScale,
-                    kYawOffset);
-
-                gSkin.rr.drawSkinnedAtWorld(worldCM, gSkin.mat, gSkin.tex, /*identityGm=*/false);
+                px = itMe->second.px;
+                py = itMe->second.py;
+                pz = itMe->second.pz;
+                pyaw = itMe->second.yaw;
+                // spdlog::info("Model at x={} y={} z={}", px, py, pz);
             }
+            else {
+                // Fallback: Draw at origin so we know the renderer is working
+                py = 0.0f;
+                spdlog::info("Drawing at origin");
+            }
+            std::array<float, 16> worldCM = MakeWorldCM_YUpLH(
+                me.px,
+                me.py + kModelYOffset,
+                me.pz,
+                me.yaw,
+                kModelScale,
+                kYawOffset
+            );
+
+            spdlog::info("Model at x={} y={} z={}", me.px, me.py, me.pz);
+
+            // ---- Draw ----
+            gSkin.rr.drawSkinnedAtWorld(worldCM, gSkin.mat, gSkin.tex, false);
         }
+
         else if (rh.extrasOK) {
             // Fallback debug: project entities and draw dots
             if (!rt.ents.empty()) {
@@ -2021,6 +2074,11 @@ int main(int argc, char** argv) {
         }
 
         if (rh.extrasOK) {
+            // FORCE RESET before UI
+            rh.ctx->VSSetShader(nullptr, nullptr, 0);
+            rh.ctx->PSSetShader(nullptr, nullptr, 0);
+            ID3D11Buffer* nullCB = nullptr;
+            rh.ctx->VSSetConstantBuffers(0, 1, &nullCB);
             DrawHUD_MyBars(rt.ents, myId, (uint16_t)rh.w, (uint16_t)rh.h);
 
             // Mini connection/status strip (rect only, no text)
@@ -2032,6 +2090,7 @@ int main(int argc, char** argv) {
 
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+
 
     net.Disconnect();
 

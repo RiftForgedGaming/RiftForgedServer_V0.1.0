@@ -116,7 +116,7 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftabilities;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\RiftAbilitiesGate;c:\users\brinn\riftforged\RiftAscensionGate;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>c:\users\brinn\riftforged\riftabilities;c:\users\brinn\riftforged\rifttypes;c:\users\brinn\riftforged\RiftAbilitiesGate;c:\users\brinn\riftforged\RiftAscensionGate;c:\users\brinn\riftforged\rmath;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>

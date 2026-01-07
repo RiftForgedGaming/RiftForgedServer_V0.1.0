@@ -3,6 +3,7 @@
 #pragma once
 
 #include "include/RiftAbilitiesGate/Hooks.hpp"
+#include "include/RiftShared/StableId.hpp"
 
 namespace RF { class RiftState; }
 namespace RF::World { class RiftWorld; }

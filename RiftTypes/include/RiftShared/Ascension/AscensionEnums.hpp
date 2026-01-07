@@ -1,4 +1,4 @@
-// RiftAscension/include/RiftAscension/AscensionEnums.hpp (Again could go in RiftTypes/include/RiftShared/Ascenion?)
+// RiftShared/include/Ascension/AscensionEnums.hpp 
 #pragma once
 #include <cstdint>
 

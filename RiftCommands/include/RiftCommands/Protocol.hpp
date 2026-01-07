@@ -246,19 +246,26 @@ namespace riftcmd {
 
         switch (c.op) {
         case Op::Spawn: {
-            const uint32_t n = std::max(1u, c.spawn.count);
-            const float R = std::max(0.f, c.spawn.radius);
+            const uint32_t n = (std::max)(1u, c.spawn.count);
+            const float R = (std::max)(0.f, c.spawn.radius);
             for (uint32_t i = 0; i < n; ++i) {
-                float t = (R > 0.f) ? (float)i / std::max(1u, n - 1) : 0.f;
+                float t = (R > 0.f && n > 1) ? (float)i / (float)(n - 1) : 0.f;
                 float ang = 6.2831853f * t;
                 float r = (R > 0.f) ? R * ((n == 1) ? 0.f : (0.25f + 0.75f * t)) : 0.f;
-                Vec3 p{ c.spawn.pos.x + r * std::cos(ang),
-                        c.spawn.pos.y + r * std::sin(ang),
-                        c.spawn.pos.z };
-                RF::Transform xf{ p.x, p.y, p.z, c.spawn.yaw };
+
+                Vec3 p{ c.spawn.pos.x + r * std::cosf(ang),
+                        c.spawn.pos.y, // Usually Y is up, radius spread should be on XZ plane
+                        c.spawn.pos.z + r * std::sinf(ang) };
+
+                // FIX: Initialize Transform via members to match RiftState expectations
+                RF::Transform xf;
+                xf.px = (double)p.x;
+                xf.py = (double)p.y;
+                xf.pz = (double)p.z;
+                xf.yaw = (double)c.spawn.yaw;
 
                 SpawnParams sp{};
-                sp.archetype = c.spawn.archetype;         // no .v
+                sp.archetype = c.spawn.archetype;
                 sp.xform = xf;
                 sp.tag = c.spawn.tag.empty() ? nullptr : c.spawn.tag.c_str();
 
